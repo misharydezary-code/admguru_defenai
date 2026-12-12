@@ -1,0 +1,3065 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SMART Teacher - Sistem Manajemen Administrasi Rapih dan Tertib</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- SweetAlert2 -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <!-- SheetJS (xlsx) untuk Export/Import Excel -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+
+    <!-- html2pdf untuk Export PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Animate.css -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" />
+
+    <!-- Memuat file style.css -->
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <script>
+        // Inline script to prevent theme flickering on load
+        (function () {
+            const savedTheme = localStorage.getItem('admguru-theme');
+            if (savedTheme === 'light') {
+                document.body.classList.add('light-mode');
+            }
+        })();
+    </script>
+
+    <!-- Theme Toggle Button -->
+    <div class="theme-toggle-wrapper">
+        <button id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleTheme()" title="Ganti Tema">
+            <svg id="theme-toggle-icon" width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <!-- Ikon akan diset oleh script -->
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+            </svg>
+        </button>
+    </div>
+
+    <!-- Visme-Style Login Page -->
+    <div id="login-wrapper" class="login-wrapper">
+        <div class="login-left">
+            <!-- Asset 3D placeholder (using local or a nice placeholder if local isn't possible in web view) -->
+            <div class="login-illustration-container">
+                <img src="https://cdn-icons-png.flaticon.com/512/4144/4144781.png" alt="3D Character"
+                    class="login-illustration" />
+            </div>
+            <div class="login-left-content">
+                <h1>SMART Teacher</h1>
+                <p>Sistem Manajemen Administrasi Rapih dan Tertib</p>
+            </div>
+        </div>
+        <div class="login-right">
+            <div class="login-card">
+                <!-- Branding Header: Logo & Nama Sekolah -->
+                <div class="login-school-brand">
+                    <div class="login-school-logo-wrapper" id="login-school-logo-wrapper">
+                        <img id="login-school-logo" src="" alt="Logo Sekolah" style="display: none;"
+                            onerror="this.style.display='none'; var fb = document.getElementById('login-school-icon-fallback'); if(fb) fb.style.display='flex';">
+                        <div id="login-school-icon-fallback" class="login-school-icon-fallback">
+                            <span>🏫</span>
+                        </div>
+                    </div>
+                    <div class="login-school-info">
+                        <h3 id="login-school-name" class="login-school-name">Nama Sekolah</h3>
+                        <span class="login-school-subtitle">Sistem Administrasi Guru</span>
+                    </div>
+                </div>
+
+                <h2>Welcome Back!</h2>
+                <p class="login-subtitle">Silakan masuk ke akun Anda</p>
+                <form id="login-form">
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" id="login-username" required placeholder="Masukkan username (admin)">
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" id="login-password" required placeholder="Masukkan password (admin123)">
+                    </div>
+                    <button type="submit" class="btn-primary w-100 login-btn" id="btn-login-submit">
+                        <span class="icon">🔓</span> Login Sekarang
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App Container (Hidden initially) -->
+    <div class="app-container" id="main-app" style="display: none;">
+        <!-- Sidebar Overlay (Mobile) -->
+        <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="logo-icon">ST</div>
+                <h2>SMART Teacher</h2>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" data-target="dashboard">
+                    <span class="icon">📊</span> Dashboard
+                </a>
+
+                <div class="nav-section">Perencanaan</div>
+                <a href="#" class="nav-item" data-target="perencanaan-cp">
+                    <span class="icon">📋</span> CP & ATP
+                </a>
+                <a href="#" class="nav-item" data-target="perencanaan-modul">
+                    <span class="icon">📘</span> Modul Ajar
+                </a>
+
+                <div class="nav-section">Pelaksanaan</div>
+                <a href="#" class="nav-item" data-target="pelaksanaan-datasiswa">
+                    <span class="icon">👥</span> Data Siswa
+                </a>
+                <a href="#" class="nav-item" data-target="pelaksanaan-jurnal">
+                    <span class="icon">📝</span> Jurnal Mengajar
+                </a>
+                <a href="#" class="nav-item" data-target="pelaksanaan-cetak-jurnal">
+                    <span class="icon">🖨️</span> Riwayat & Cetak
+                </a>
+                <a href="#" class="nav-item" data-target="pelaksanaan-rekap">
+                    <span class="icon">📅</span> Rekap Presensi
+                </a>
+                <a href="#" class="nav-item" data-target="pelaksanaan-g7kaih">
+                    <span class="icon">🌟</span> Observasi G7KAIH
+                </a>
+
+                <div class="nav-section">Penilaian</div>
+                <a href="#" class="nav-item" data-target="penilaian-buku-nilai">
+                    <span class="icon">📈</span> Buku Nilai
+                </a>
+                <a href="#" class="nav-item" data-target="penilaian-rekap-nilai">
+                    <span class="icon">📑</span> Rekap Nilai
+                </a>
+                <a href="#" class="nav-item" data-target="penilaian-rapor">
+                    <span class="icon">🎓</span> Rapor & Narasi
+                </a>
+
+                <div class="nav-section">Guru Wali</div>
+                <a href="#" class="nav-item" data-target="guru-wali">
+                    <span class="icon">🧑‍🏫</span> Administrasi Guru Wali
+                </a>
+
+                <div class="nav-section">Analitik</div>
+                <a href="#" class="nav-item" data-target="analitik-progress">
+                    <span class="icon">📊</span> Analitik & Progress
+                </a>
+
+                <div class="nav-section" id="nav-section-pengaturan">Pengaturan</div>
+                <a href="#" class="nav-item" data-target="pengaturan" id="nav-item-pengaturan">
+                    <span class="icon">⚙️</span> Pengaturan Admin
+                </a>
+            </nav>
+
+            <div class="sidebar-footer" style="padding: 16px; border-top: 1px solid var(--border-color);">
+                <a href="#" class="nav-item" onclick="logout()" style="color: #ef4444; margin-bottom: 0;">
+                    <span class="icon" style="color: #ef4444;">🚪</span> Keluar
+                </a>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <!-- Topbar -->
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button class="hamburger-btn" id="hamburger-btn">
+                        <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M4 6h16M4 12h16M4 18h16"></path>
+                        </svg>
+                    </button>
+                    <div class="search-bar">
+                        <input type="text" placeholder="Cari data kelas, siswa, dll...">
+                    </div>
+                </div>
+                <div class="user-profile">
+                    <div class="avatar" id="topbar-avatar">A</div>
+                    <div style="display: flex; flex-direction: column; line-height: 1.2;">
+                        <span id="topbar-user-name" style="font-weight: 600;">Administrator</span>
+                        <span id="topbar-user-role"
+                            style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(0, 210, 255, 0.2); color: var(--primary-color); display: inline-block; width: fit-content; margin-top: 2px;">Admin</span>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Dynamic Views Container -->
+            <div class="content-area" id="content-area">
+
+                <!-- Dashboard View -->
+                <div class="view-section active" id="dashboard">
+                    <h1>Dashboard Utama</h1>
+                    <p class="subtitle">Ringkasan aktivitas dan administrasi Anda hari ini.</p>
+
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <h3>Total Kelas</h3>
+                            <div class="value" id="dash-total-kelas">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <h3>Total Siswa</h3>
+                            <div class="value" id="dash-total-siswa">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <h3>Modul Ajar</h3>
+                            <div class="value" id="dash-total-modul">0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Placeholder for other views -->
+                <!-- View: CP & ATP -->
+                <div class="view-section" id="perencanaan-cp">
+                    <div class="page-header">
+                        <div>
+                            <h1>Capaian & Alur Tujuan Pembelajaran</h1>
+                            <p class="subtitle">Kelola Capaian Pembelajaran dan susun Alur Tujuan Pembelajaran (ATP)
+                                Anda.</p>
+                        </div>
+                        <button class="btn-primary" onclick="showModalATP()">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 4v16m8-8H4"></path>
+                            </svg>
+                            Tambah ATP
+                        </button>
+                    </div>
+
+                    <!-- Filter Area -->
+                    <div class="filter-card">
+                        <div class="form-group">
+                            <label>Fase</label>
+                            <select id="filter-fase">
+                                <option value="">Memuat data...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Mata Pelajaran</label>
+                            <select id="filter-mapel">
+                                <option value="">Memuat data...</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="position: relative;">
+                            <label>Elemen</label>
+                            <div class="custom-select-wrapper" id="custom-elemen-wrapper">
+                                <div class="custom-select-trigger" id="custom-elemen-trigger">
+                                    <span id="custom-elemen-text">Pilih Elemen...</span>
+                                    <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M19 9l-7 7-7-7"></path>
+                                    </svg>
+                                </div>
+                                <div class="custom-select-options" id="custom-elemen-options">
+                                    <!-- options akan dimuat disini -->
+                                </div>
+                            </div>
+                            <input type="hidden" id="filter-elemen" value="">
+                        </div>
+                    </div>
+
+                    <!-- Teks CP (Read only) -->
+                    <div class="cp-display-card mt-24">
+                        <div class="card-header" style="border-bottom:none; margin-bottom:8px; padding-bottom:0;">
+                            <h3 style="color:var(--text-main);">Teks Capaian Pembelajaran Resmi</h3>
+                            <span class="badge-info"
+                                style="background:#4f46e5; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:600;">KURIKULUM
+                                MERDEKA</span>
+                        </div>
+                        <p class="cp-text" id="cp-text-display"
+                            style="color:var(--text-main); margin-top:12px; line-height:1.6;">
+                            Memuat data Capaian Pembelajaran dari server...
+                        </p>
+                    </div>
+
+                    <!-- Tabel ATP -->
+                    <div class="jurnal-card mt-24">
+                        <div class="card-header">
+                            <h3>Daftar Alur Tujuan Pembelajaran</h3>
+                            <button class="btn-secondary" onclick="loadDataATP()"
+                                style="padding: 6px 12px; font-size: 12px;">
+                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                    style="margin-right: 4px; vertical-align: text-bottom;">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+                                    </path>
+                                </svg>
+                                Muat Ulang
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <div class="atp-grid" id="atp-grid-container">
+                                <!-- Cards akan dimuat secara dinamis disini -->
+                                <div style="text-align: center; padding: 24px; color: var(--text-light);">Memuat data
+                                    ATP dari server...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Observasi G7KAIH -->
+                <div class="view-section" id="pelaksanaan-g7kaih">
+                    <div class="page-header">
+                        <div>
+                            <h1>Observasi G7KAIH</h1>
+                            <p class="subtitle">Catat perkembangan Gerakan 7 Kebiasaan Anak Indonesia Hebat.</p>
+                        </div>
+                        <button class="btn-primary" id="btn-simpan-g7kaih">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4">
+                                </path>
+                            </svg>
+                            Simpan Observasi
+                        </button>
+                    </div>
+
+                    <div class="jurnal-card">
+                        <form class="jurnal-form">
+                            <div class="form-group">
+                                <label>Tanggal Observasi</label>
+                                <input type="date" required id="g7-tanggal">
+                            </div>
+                            <div style="display:flex; gap:16px;">
+                                <div class="form-group" style="flex:1;">
+                                    <label>Kelas</label>
+                                    <select id="g7-kelas" class="dynamic-kelas-select" required>
+                                        <option value="" disabled selected>Pilih Kelas...</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="flex:1;">
+                                    <label>Pilih Menu</label>
+                                    <select id="g7-menu" class="dynamic-menu-select">
+                                        <option value="">Semua Menu</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group full-width">
+                                <label>Fokus Kebiasaan (G7KAIH)</label>
+                                <div class="g7-chips">
+                                    <button type="button" class="g7-chip active"
+                                        onclick="document.querySelectorAll('.g7-chip').forEach(c=>c.classList.remove('active')); this.classList.add('active');">1.
+                                        Bangun Pagi</button>
+                                    <button type="button" class="g7-chip"
+                                        onclick="document.querySelectorAll('.g7-chip').forEach(c=>c.classList.remove('active')); this.classList.add('active');">2.
+                                        Beribadah</button>
+                                    <button type="button" class="g7-chip"
+                                        onclick="document.querySelectorAll('.g7-chip').forEach(c=>c.classList.remove('active')); this.classList.add('active');">3.
+                                        Berolahraga</button>
+                                    <button type="button" class="g7-chip"
+                                        onclick="document.querySelectorAll('.g7-chip').forEach(c=>c.classList.remove('active')); this.classList.add('active');">4.
+                                        Makan Sehat</button>
+                                    <button type="button" class="g7-chip"
+                                        onclick="document.querySelectorAll('.g7-chip').forEach(c=>c.classList.remove('active')); this.classList.add('active');">5.
+                                        Gemar Membaca</button>
+                                    <button type="button" class="g7-chip"
+                                        onclick="document.querySelectorAll('.g7-chip').forEach(c=>c.classList.remove('active')); this.classList.add('active');">6.
+                                        Membantu Ortu</button>
+                                    <button type="button" class="g7-chip"
+                                        onclick="document.querySelectorAll('.g7-chip').forEach(c=>c.classList.remove('active')); this.classList.add('active');">7.
+                                        Menabung</button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="jurnal-card mt-24">
+                        <div class="card-header">
+                            <h3>Catatan Anekdotal Siswa</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 250px;">Nama Siswa</th>
+                                        <th>Catatan Perkembangan (Anekdotal)</th>
+                                        <th style="width: 140px;">Predikat</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="g7-student-tbody">
+                                    <tr>
+                                        <td colspan="3" style="text-align:center; padding:20px;">Silakan pilih kelas
+                                            terlebih dahulu.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div
+                            style="display: flex; justify-content: space-between; align-items: center; padding-top: 16px; border-top: 1px solid var(--border-color); margin-top: 16px;">
+                            <div id="g7-info" style="font-size: 14px; color: var(--text-light);">Menampilkan 0 data
+                            </div>
+                            <div style="display: flex; gap: 8px;">
+                                <button type="button" class="btn-secondary" id="g7-prev"
+                                    style="padding: 4px 12px;">Sebelumnya</button>
+                                <div id="g7-pages"
+                                    style="display: flex; gap: 4px; align-items: center; font-size: 14px; font-weight: 500;">
+                                </div>
+                                <button type="button" class="btn-secondary" id="g7-next"
+                                    style="padding: 4px 12px;">Selanjutnya</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Data Siswa -->
+                <div class="view-section" id="pelaksanaan-datasiswa">
+                    <div class="page-header">
+                        <div>
+                            <h1>Data Siswa</h1>
+                            <p class="subtitle">Lihat daftar siswa berdasarkan kelas.</p>
+                        </div>
+                        <div style="display: flex; gap: 8px;">
+                            <a href="https://docs.google.com/spreadsheets/d/1AYnqkN0rSdXNu_1uZZVnathmosXeYx8VAQIIzG2GvcA/copy"
+                                target="_blank" class="btn-secondary" style="text-decoration: none;"
+                                title="Unduh Template Excel">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                                </svg>
+                                Template Import
+                            </a>
+                            <button class="btn-secondary" onclick="document.getElementById('importSiswaFile').click()">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                                </svg>
+                                Import Excel
+                            </button>
+                            <input type="file" id="importSiswaFile" style="display:none;" accept=".xlsx, .xls, .csv">
+
+                            <button class="btn-secondary" onclick="exportExcelSiswa()">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                                </svg>
+                                Export Excel
+                            </button>
+                            <button class="btn-primary" onclick="openModalTambah()">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M12 4v16m8-8H4"></path>
+                                </svg>
+                                Tambah Siswa
+                            </button>
+                            <button id="btn-hapus-terpilih" class="btn-primary" onclick="hapusSiswaTerpilih()"
+                                style="background-color: #ef4444; display: none;">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16">
+                                    </path>
+                                </svg>
+                                Hapus Terpilih (<span id="count-terpilih">0</span>)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="filter-card">
+                        <div class="form-group">
+                            <label>Pilih Kelas</label>
+                            <select id="datasiswa-kelas" class="dynamic-kelas-select" required>
+                                <option value="" disabled selected>Pilih Kelas...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Pilih Menu</label>
+                            <select id="datasiswa-menu" class="dynamic-menu-select">
+                                <option value="">Semua Menu</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card mt-24">
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 40px; text-align: center;"><input type="checkbox"
+                                                id="selectAllSiswa" onclick="toggleSelectAllSiswa(this)"></th>
+                                        <th style="width: 50px;">No</th>
+                                        <th style="width: 150px;">NIS</th>
+                                        <th>Nama Siswa</th>
+                                        <th style="width: 150px;">Jenis Kelamin</th>
+                                        <th style="width: 100px;" class="col-menu">Menu</th>
+                                        <th style="width: 100px;">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="datasiswa-tbody">
+                                    <tr>
+                                        <td colspan="6" style="text-align:center; padding:20px;">Silakan pilih kelas
+                                            terlebih dahulu.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div
+                            style="display: flex; justify-content: space-between; align-items: center; padding-top: 16px; border-top: 1px solid var(--border-color); margin-top: 16px;">
+                            <div id="datasiswa-info" style="font-size: 14px; color: var(--text-light);">Menampilkan 0
+                                data</div>
+                            <div style="display: flex; gap: 8px;">
+                                <button class="btn-secondary" id="datasiswa-prev"
+                                    style="padding: 4px 12px;">Sebelumnya</button>
+                                <div id="datasiswa-pages"
+                                    style="display: flex; gap: 4px; align-items: center; font-size: 14px; font-weight: 500;">
+                                </div>
+                                <button class="btn-secondary" id="datasiswa-next"
+                                    style="padding: 4px 12px;">Selanjutnya</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Jurnal Mengajar -->
+                <div class="view-section" id="pelaksanaan-jurnal">
+                    <div class="page-header">
+                        <div>
+                            <h1>Jurnal Mengajar Harian</h1>
+                            <p class="subtitle">Catat aktivitas pembelajaran dan kehadiran siswa hari ini.</p>
+                        </div>
+                        <button class="btn-primary" id="btn-simpan-jurnal">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4">
+                                </path>
+                            </svg>
+                            Simpan Jurnal
+                        </button>
+                    </div>
+
+                    <div class="jurnal-card">
+                        <form class="jurnal-form" id="form-jurnal">
+                            <div class="form-group">
+                                <label>Tanggal</label>
+                                <input type="date" id="jurnal-tanggal" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Kelas</label>
+                                <select id="jurnal-kelas" class="dynamic-kelas-select" required>
+                                    <option value="" disabled selected>Pilih Kelas...</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Filter Menu (Opsional)</label>
+                                <select id="jurnal-menu" class="dynamic-menu-select">
+                                    <option value="">Semua Menu</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Jam Ke-</label>
+                                <input type="text" id="jurnal-jam" placeholder="Misal: 1-2" required>
+                            </div>
+                            <div class="form-group full-width">
+                                <label>Materi Pembelajaran / Topik Utama</label>
+                                <textarea id="jurnal-materi" rows="2"
+                                    placeholder="Contoh: Membahas struktur teks negosiasi beserta kaidah kebahasaannya..."
+                                    required></textarea>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="jurnal-card mt-24">
+                        <div class="card-header">
+                            <h3>Presensi Siswa</h3>
+                            <div class="legend">
+                                <span class="legend-item"><span class="dot dot-h"></span> Hadir</span>
+                                <span class="legend-item"><span class="dot dot-s"></span> Sakit</span>
+                                <span class="legend-item"><span class="dot dot-i"></span> Izin</span>
+                                <span class="legend-item"><span class="dot dot-a"></span> Alpha</span>
+                            </div>
+                        </div>
+
+                        <!-- List Siswa -->
+                        <div class="student-list" id="student-list-container">
+                            <div class="empty-state">Silakan pilih kelas terlebih dahulu untuk memuat daftar siswa.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Riwayat & Cetak Jurnal -->
+                <div class="view-section" id="pelaksanaan-cetak-jurnal">
+                    <div class="page-header">
+                        <div>
+                            <h1>Riwayat & Cetak Laporan Jurnal</h1>
+                            <p class="subtitle">Pratinjau laporan jurnal mengajar Anda dan cetak ke Microsoft Word.</p>
+                        </div>
+                        <button class="btn-primary" onclick="exportJurnalWord()" id="btn-export-jurnal"
+                            style="background-color: #2563eb;" disabled>
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4">
+                                </path>
+                            </svg>
+                            Unduh Word (.doc)
+                        </button>
+                    </div>
+
+                    <div class="filter-card" style="margin-bottom: 24px;">
+                        <div class="form-group">
+                            <label>Pilih Kelas</label>
+                            <select id="cetak-jurnal-kelas" class="dynamic-kelas-select" required>
+                                <option value="Semua Kelas">Semua Kelas</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Tanggal Awal</label>
+                            <input type="date" id="cetak-jurnal-start" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Tanggal Akhir</label>
+                            <input type="date" id="cetak-jurnal-end" required>
+                        </div>
+                        <div class="form-group" style="justify-content: flex-end;">
+                            <button id="btn-tampilkan-jurnal" class="btn-primary" onclick="previewCetakJurnal()"
+                                style="width: 100%; justify-content: center;">Tampilkan Laporan</button>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card" style="background-color: #f8fafc; border: 1px solid #e2e8f0;">
+                        <!-- Kertas Pratinjau -->
+                        <div id="jurnal-preview-container" contenteditable="true"
+                            style="background: white; padding: 40px; border-radius: 4px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); min-height: 500px; outline: none;">
+                            <div style="text-align: center; color: var(--text-light); margin-top: 200px;">
+                                Silakan pilih kelas dan rentang tanggal, lalu klik "Tampilkan Laporan" untuk memuat
+                                data.
+                            </div>
+                        </div>
+                        <div style="text-align: center; margin-top: 16px; color: var(--text-muted); font-size: 13px;">
+                            *Anda dapat mengklik area kertas putih di atas untuk mengedit teks secara manual sebelum
+                            diunduh.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Rekap Presensi -->
+                <div class="view-section" id="pelaksanaan-rekap">
+                    <div class="page-header">
+                        <div>
+                            <h1>Rekap Presensi Siswa</h1>
+                            <p class="subtitle">Pantau tingkat kehadiran siswa berdasarkan rentang waktu tertentu.</p>
+                        </div>
+                        <button class="btn-primary" id="btn-export-rekap" onclick="exportExcelRekap()">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4">
+                                </path>
+                            </svg>
+                            Export Excel
+                        </button>
+                    </div>
+
+                    <div class="filter-card">
+                        <div class="form-group">
+                            <label>Pilih Kelas</label>
+                            <select id="rekap-kelas" class="dynamic-kelas-select" required>
+                                <option value="" disabled selected>Pilih Kelas...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Tanggal Awal</label>
+                            <input type="date" id="rekap-start-date" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Tanggal Akhir</label>
+                            <input type="date" id="rekap-end-date" required>
+                        </div>
+                        <div class="form-group" style="justify-content: flex-end;">
+                            <button class="btn-primary" id="btn-tampilkan-rekap"
+                                style="width: 100%; justify-content: center;">Tampilkan Rekap</button>
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom: 24px;">
+                        <div class="g7-chips">
+                            <button class="g7-chip" onclick="setRekapQuickFilter('hari-ini')">Hari Ini</button>
+                            <button class="g7-chip" onclick="setRekapQuickFilter('minggu-ini')">Minggu Ini</button>
+                            <button class="g7-chip" onclick="setRekapQuickFilter('bulan-ini')">Bulan Ini</button>
+                            <button class="g7-chip" onclick="setRekapQuickFilter('tahun-ini')">Tahun Ini</button>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card">
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 50px;">No</th>
+                                        <th style="width: 80px;">Kelas</th>
+                                        <th style="width: 150px;">NIS</th>
+                                        <th>Nama Siswa</th>
+                                        <th style="text-align: center; width: 60px;">H</th>
+                                        <th style="text-align: center; width: 60px;">S</th>
+                                        <th style="text-align: center; width: 60px;">I</th>
+                                        <th style="text-align: center; width: 60px;">A</th>
+                                        <th style="text-align: center; width: 100px;">% Hadir</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rekap-table-body">
+                                    <tr>
+                                        <td colspan="9"
+                                            style="text-align: center; padding: 24px; color: var(--text-muted);">Silakan
+                                            pilih kelas dan rentang tanggal untuk melihat rekapitulasi kehadiran.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <!-- Pagination Rekap Presensi -->
+                        <div class="pagination"
+                            style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px;">
+                            <span class="pagination-info" id="rekap-info">Menampilkan 0-0 dari 0 data</span>
+                            <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                                <button class="btn-secondary" id="rekap-prev" style="padding: 6px 12px;"
+                                    disabled>Sebelumnya</button>
+                                <span class="pagination-pages" id="rekap-pages"
+                                    style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                                <button class="btn-secondary" id="rekap-next" style="padding: 6px 12px;"
+                                    disabled>Selanjutnya</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- View: Modul Ajar -->
+                <div class="view-section" id="perencanaan-modul">
+                    <div class="page-header">
+                        <div>
+                            <h1>Modul Ajar</h1>
+                            <p class="subtitle">Rancang dan kelola perangkat ajar Anda secara terstruktur.</p>
+                        </div>
+                        <button class="btn-primary" id="btn-tambah-modul" onclick="showFormModul('add')">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 4v16m8-8H4"></path>
+                            </svg>
+                            Buat Modul Baru
+                        </button>
+                    </div>
+
+                    <!-- List Modul Ajar -->
+                    <div id="list-modul-container">
+                        <div class="modul-grid" id="modul-grid-container">
+                            <!-- Cards akan dimuat secara dinamis disini -->
+                            <div
+                                style="grid-column: 1/-1; text-align: center; color: var(--text-light); padding: 24px;">
+                                Memuat data Modul Ajar dari server...</div>
+                        </div>
+                    </div>
+
+                    <!-- Form Buat Modul (Hidden by default) -->
+                    <div id="form-modul-container" style="display: none;">
+                        <div class="jurnal-card">
+                            <div class="card-header">
+                                <h3 id="form-modul-title">Formulir Modul Ajar Baru</h3>
+                                <button class="btn-icon" onclick="closeFormModul()">
+                                    <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M6 18L18 6M6 6l12 12"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                            <form class="jurnal-form" id="form-modul">
+                                <input type="hidden" id="modul-mode" value="add">
+                                <input type="hidden" id="modul-id-lama" value="">
+
+                                <div class="form-group full-width">
+                                    <label>Judul Modul</label>
+                                    <input type="text" id="modul-judul" placeholder="Misal: Modul 1 - Teks Anekdot"
+                                        required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Mata Pelajaran</label>
+                                    <input type="text" id="modul-mapel" placeholder="Misal: Bahasa Indonesia" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Fase / Kelas</label>
+                                    <input type="text" id="modul-fase" placeholder="Misal: Fase E / Kelas X" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Alokasi Waktu</label>
+                                    <input type="text" id="modul-waktu" placeholder="Misal: 8 JP" required>
+                                </div>
+                                <div class="form-group full-width">
+                                    <label>Upload File Modul (PDF/Word)</label>
+                                    <input type="file" id="modul-file" accept=".pdf,.doc,.docx">
+                                    <small style="color: var(--text-muted); margin-top: 4px; display: block;">Biarkan
+                                        kosong jika tidak ingin mengubah file saat edit.</small>
+                                </div>
+                                <div class="form-group full-width" style="margin-top: 16px;">
+                                    <button type="button" class="btn-primary" id="btnSimpanModul"
+                                        onclick="simpanModul()">
+                                        <svg width="20" height="20" fill="none" stroke="currentColor"
+                                            viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4">
+                                            </path>
+                                        </svg>
+                                        Simpan Modul Ajar
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <!-- View: Buku Nilai -->
+                <div class="view-section" id="penilaian-buku-nilai">
+                    <div class="page-header">
+                        <div>
+                            <h1>Buku Nilai (Asesmen)</h1>
+                            <p class="subtitle">Kelola nilai Formatif dan Sumatif siswa secara terpusat.</p>
+                        </div>
+                        <div style="display: flex; gap: 8px;">
+                            <button class="btn-secondary" onclick="document.getElementById('importNilaiFile').click()">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                                </svg>
+                                Import Excel
+                            </button>
+                            <input type="file" id="importNilaiFile" style="display:none;" accept=".xlsx, .xls, .csv">
+                            <button class="btn-secondary" id="btn-export-nilai" onclick="exportBukuNilai()">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z">
+                                    </path>
+                                </svg>
+                                Export Excel
+                            </button>
+                            <button class="btn-secondary" id="btn-muat-nilai"
+                                style="background-color: var(--secondary-color); color: white; border: none;">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+                                    </path>
+                                </svg>
+                                Tampilkan Nilai
+                            </button>
+                            <button class="btn-primary" id="btn-simpan-nilai">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4">
+                                    </path>
+                                </svg>
+                                Simpan Nilai
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="filter-card">
+                        <div class="form-group">
+                            <label>Kelas</label>
+                            <select id="nilai-kelas" class="dynamic-kelas-select" required>
+                                <option value="" disabled selected>Pilih Kelas...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Mata Pelajaran</label>
+                            <select id="nilai-mapel" required>
+                                <option>Bahasa Indonesia</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Filter Menu</label>
+                            <select id="nilai-menu" class="dynamic-menu-select">
+                                <option value="">Semua Menu</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Cari Nama Siswa</label>
+                            <input type="text" id="nilai-search" class="form-control" placeholder="Ketik nama siswa...">
+                        </div>
+                    </div>
+
+                    <!-- TP Manager -->
+                    <div class="filter-card mt-16"
+                        style="display: flex; flex-direction: column; gap: 12px; background: var(--bg-color); border: 1px dashed var(--border-color);">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <h3 style="font-size: 14px; font-weight: 600; color: var(--text-color); margin: 0;">Tujuan
+                                Pembelajaran (TP)</h3>
+                            <button class="btn-secondary" id="btn-add-tp" style="padding: 4px 12px; font-size: 12px;">+
+                                Tambah TP</button>
+                        </div>
+                        <div id="tp-manager-container" style="display: flex; flex-direction: column; gap: 8px;">
+                            <!-- TP inputs will be generated here -->
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card mt-24">
+                        <div class="buku-nilai-tabs" id="buku-nilai-tabs-container">
+                            <button class="bn-tab-btn active" onclick="switchAsesmenTab('Formatif', this)">Nilai
+                                Formatif</button>
+                            <button class="bn-tab-btn" onclick="switchAsesmenTab('Sumatif Akhir Bab', this)">Sumatif
+                                Akhir Bab</button>
+                            <button class="bn-tab-btn"
+                                onclick="switchAsesmenTab('Sumatif Akhir Semester', this)">Sumatif Akhir
+                                Semester</button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table grade-table">
+                                <thead>
+                                    <tr id="nilai-table-head">
+                                        <th style="width: 50px;">No</th>
+                                        <th style="width: 200px; text-align: left;">Nama Siswa</th>
+                                        <!-- Dynamic headers will be injected here -->
+                                        <th style="background:var(--primary-light);">Rata-rata</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="nilai-student-tbody">
+                                    <tr>
+                                        <td colspan="7" style="text-align:center; padding:20px;">Silakan pilih kelas
+                                            terlebih dahulu.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Pagination Nilai -->
+                        <div class="pagination"
+                            style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px;">
+                            <span class="pagination-info" id="nilai-info">Menampilkan 0-0 dari 0 data</span>
+                            <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                                <button class="btn-secondary" id="nilai-prev" style="padding: 6px 12px;"
+                                    disabled>Sebelumnya</button>
+                                <span class="pagination-pages" id="nilai-pages"
+                                    style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                                <button class="btn-secondary" id="nilai-next" style="padding: 6px 12px;"
+                                    disabled>Selanjutnya</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Rekap Nilai -->
+                <div class="view-section" id="penilaian-rekap-nilai">
+                    <div class="page-header">
+                        <div>
+                            <h1>Rekap Nilai</h1>
+                            <p class="subtitle">Kalkulasi dan rekapitulasi seluruh jenis asesmen menjadi Nilai Akhir
+                                (Leger).</p>
+                        </div>
+                        <div class="action-group"
+                            style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                            <button class="btn-secondary" onclick="openModalBobot()"
+                                style="display:flex; align-items:center; gap:6px;">
+                                <span class="icon">⚙️</span>
+                                Atur Bobot Nilai
+                            </button>
+                            <button class="btn-secondary" id="btn-tampilkan-rekap-nilai"
+                                style="display:flex; align-items:center; gap:6px; background-color: var(--secondary-color); color: white; border: none;">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+                                    </path>
+                                </svg>
+                                Tampilkan Nilai
+                            </button>
+                            <button class="btn-primary" onclick="exportExcelRekapNilai()"
+                                style="display:flex; align-items:center; gap:6px;">
+                                <span class="icon">📥</span>
+                                Export Excel
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="filter-card" style="margin-bottom: 24px;">
+                        <div class="form-group">
+                            <label>Pilih Kelas</label>
+                            <select id="rekap-nilai-kelas" class="dynamic-kelas-select" required>
+                                <option value="" disabled selected>Pilih Kelas...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Pilih Mata Pelajaran</label>
+                            <select id="rekap-nilai-mapel" required>
+                                <option value="" disabled selected>Pilih Mata Pelajaran...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Cari Nama Siswa</label>
+                            <input type="text" id="rekap-nilai-search" class="form-control"
+                                placeholder="Ketik nama siswa...">
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card">
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 50px;">No</th>
+                                        <th>Nama Siswa & NIS</th>
+                                        <th style="text-align: center;">Formatif<br><span
+                                                style="font-size: 11px; font-weight: 400; color: var(--text-muted);"
+                                                id="label-bobot-f">(30%)</span></th>
+                                        <th style="text-align: center;">Sumatif Akhir Bab<br><span
+                                                style="font-size: 11px; font-weight: 400; color: var(--text-muted);"
+                                                id="label-bobot-sm">(40%)</span></th>
+                                        <th style="text-align: center;">Sumatif Semester<br><span
+                                                style="font-size: 11px; font-weight: 400; color: var(--text-muted);"
+                                                id="label-bobot-sas">(30%)</span></th>
+                                        <th style="text-align: center; color: var(--primary-color);">Nilai
+                                            Akhir<br>(Rapor)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rekap-nilai-tbody">
+                                    <tr>
+                                        <td colspan="6"
+                                            style="text-align:center; padding:32px; color:var(--text-muted);">
+                                            Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Pagination Rekap Nilai -->
+                        <div class="pagination"
+                            style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px;">
+                            <span class="pagination-info" id="rekap-nilai-info">Menampilkan 0-0 dari 0 data</span>
+                            <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                                <button class="btn-secondary" id="rekap-nilai-prev" style="padding: 6px 12px;"
+                                    disabled>Sebelumnya</button>
+                                <span class="pagination-pages" id="rekap-nilai-pages"
+                                    style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                                <button class="btn-secondary" id="rekap-nilai-next" style="padding: 6px 12px;"
+                                    disabled>Selanjutnya</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Rapor & Narasi -->
+                <div class="view-section" id="penilaian-rapor">
+                    <div class="page-header">
+                        <div>
+                            <h1>Rapor & Narasi</h1>
+                            <p class="subtitle">Buat deskripsi capaian kompetensi secara otomatis (Kurikulum Merdeka).
+                            </p>
+                        </div>
+                    </div>
+                    <div class="filter-card">
+                        <div class="form-group">
+                            <label>Kelas</label>
+                            <select id="rapor-kelas" class="dynamic-kelas-select" onchange="renderRaporTable()"
+                                required>
+                                <option value="" disabled selected>Pilih Kelas...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Mata Pelajaran</label>
+                            <select id="rapor-mapel" onchange="renderRaporTable()" required>
+                                <option value="" disabled selected>Pilih Mata Pelajaran...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Filter Menu</label>
+                            <select id="rapor-menu" class="dynamic-menu-select" onchange="renderRaporTable()">
+                                <option value="">Semua Menu</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Cari Nama Siswa</label>
+                            <input type="text" id="rapor-search" class="form-control" placeholder="Ketik nama siswa..."
+                                onkeyup="renderRaporTable()">
+                        </div>
+                        <div class="form-group" style="display: flex; align-items: flex-end;">
+                            <button class="btn-secondary" id="btn-tampilkan-rapor"
+                                style="background-color: var(--secondary-color); color: white; border: none; height: 42px;">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                    style="margin-right: 6px; vertical-align: middle;">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+                                    </path>
+                                </svg>
+                                Tampilkan Nilai
+                            </button>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap;">
+                        <button class="btn-secondary" id="btn-auto-narasi-bulk"
+                            style="background:#f3f4f6; color:#374151; font-weight:600;" onclick="generateNarasiBulk()">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z">
+                                </path>
+                            </svg>
+                            Auto Generate Semua
+                        </button>
+                        <button class="btn-primary" id="btn-simpan-narasi-bulk" style="background:#10b981;"
+                            onclick="simpanSemuaNarasi()">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M5 13l4 4L19 7"></path>
+                            </svg>
+                            Simpan Semua Narasi
+                        </button>
+                        <button class="btn-secondary" onclick="exportExcelRapor()"
+                            style="display:flex; align-items:center; gap:6px; background-color: #10b981; color: white; border: none;">
+                            <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                            </svg>
+                            Export Excel
+                        </button>
+                    </div>
+
+                    <div class="jurnal-card">
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 40px; text-align: center;">
+                                            <input type="checkbox" id="selectAllRapor"
+                                                onclick="toggleSelectAllRapor(this)">
+                                        </th>
+                                        <th style="width: 180px;">Nama Siswa</th>
+                                        <th style="width: 80px; text-align:center;">Nilai Akhir</th>
+                                        <th>Capaian Tertinggi</th>
+                                        <th>Capaian Terendah</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rapor-tbody">
+                                    <tr>
+                                        <td colspan="4"
+                                            style="text-align: center; padding: 24px; color: var(--text-muted);">Silakan
+                                            pilih Kelas dan Mata Pelajaran terlebih dahulu.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <!-- Pagination Rapor -->
+                            <div class="pagination"
+                                style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px;">
+                                <span class="pagination-info" id="rapor-info">Menampilkan 0-0 dari 0 data</span>
+                                <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                                    <button class="btn-secondary" id="rapor-prev" style="padding: 6px 12px;"
+                                        disabled>Sebelumnya</button>
+                                    <span class="pagination-pages" id="rapor-pages"
+                                        style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                                    <button class="btn-secondary" id="rapor-next" style="padding: 6px 12px;"
+                                        disabled>Selanjutnya</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Analitik & Progress -->
+                <div class="view-section" id="analitik-progress">
+                    <div class="header-action-container">
+                        <div>
+                            <h1>Analitik & Progress</h1>
+                            <p class="subtitle">Pantau perkembangan akademik, absensi, dan G7KAIH siswa.</p>
+                        </div>
+                    </div>
+
+                    <!-- Filters -->
+                    <div class="filter-bar" style="margin-bottom: 20px;">
+                        <div class="form-group" style="margin: 0; min-width: 150px;">
+                            <label>Filter Kelas</label>
+                            <select id="analitik-kelas" onchange="window.triggerAnalitikUpdate()">
+                                <option value="">Pilih Kelas...</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin: 0; min-width: 200px;">
+                            <label>Filter Siswa</label>
+                            <select id="analitik-siswa" onchange="window.triggerAnalitikUpdate()">
+                                <option value="">Semua Siswa (Rata-rata)</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin: 0; min-width: 150px;">
+                            <label>Rentang Waktu</label>
+                            <select id="analitik-waktu" onchange="window.triggerAnalitikUpdate()">
+                                <option value="mingguan">Mingguan</option>
+                                <option value="bulanan" selected>Bulanan</option>
+                                <option value="tahunan">Tahunan</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-primary" onclick="window.fetchDataAnalitik()"
+                            style="align-self: flex-end; height: 40px;"
+                            title="Tarik data terbaru dari Spreadsheet jika ada perubahan">
+                            <span class="icon">🔄</span> Refresh Data
+                        </button>
+                    </div>
+
+                    <!-- KPI Summary Cards -->
+                    <div class="analitik-kpi-grid">
+                        <div class="kpi-card">
+                            <div class="kpi-card-header">
+                                <span class="kpi-card-title">Rerata Nilai</span>
+                                <span class="kpi-card-icon">🎓</span>
+                            </div>
+                            <div class="kpi-card-value" id="kpi-nilai">-</div>
+                            <div class="kpi-card-sub">
+                                <span id="kpi-nilai-status" class="kpi-badge kpi-badge-info">Target KKTP: 75</span>
+                            </div>
+                        </div>
+
+                        <div class="kpi-card">
+                            <div class="kpi-card-header">
+                                <span class="kpi-card-title">Tingkat Kehadiran</span>
+                                <span class="kpi-card-icon">📅</span>
+                            </div>
+                            <div class="kpi-card-value" id="kpi-kehadiran">-%</div>
+                            <div class="kpi-card-sub" id="kpi-kehadiran-detail">
+                                Total Hadir: -
+                            </div>
+                        </div>
+
+                        <div class="kpi-card">
+                            <div class="kpi-card-header">
+                                <span class="kpi-card-title">Indeks Karakter</span>
+                                <span class="kpi-card-icon">⭐</span>
+                            </div>
+                            <div class="kpi-card-value" id="kpi-karakter">- <small
+                                    style="font-size:14px; font-weight: normal; color:var(--text-muted);">/ 4.0</small>
+                            </div>
+                            <div class="kpi-card-sub">
+                                <span id="kpi-karakter-status" class="kpi-badge kpi-badge-success">-</span>
+                            </div>
+                        </div>
+
+                        <div class="kpi-card">
+                            <div class="kpi-card-header">
+                                <span class="kpi-card-title">Cakupan Data</span>
+                                <span class="kpi-card-icon">👥</span>
+                            </div>
+                            <div class="kpi-card-value" id="kpi-total-siswa">-</div>
+                            <div class="kpi-card-sub" id="kpi-total-sub">
+                                Siswa dalam filter
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Charts Panel -->
+                    <div class="jurnal-card">
+                        <div
+                            style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 14px; margin-bottom: 20px; flex-wrap: wrap; gap: 8px;">
+                            <div>
+                                <h2 style="margin: 0; font-size: 18px; color: var(--text-color); font-weight: 700;">📊
+                                    Panel Grafik & Analisis Perkembangan</h2>
+                                <p style="margin: 4px 0 0 0; font-size: 13px; color: var(--text-muted);">Visualisasi
+                                    tren akademik, proporsi presensi, dan pemetaan 7 kebiasaan karakter.</p>
+                            </div>
+                            <span class="chart-legend-pill" id="analitik-filter-pill">Filter: Semua Siswa</span>
+                        </div>
+
+                        <div class="charts-grid" style="margin-top: 0;">
+                            <!-- Chart 1: Akademik -->
+                            <div class="chart-card">
+                                <div class="chart-card-header">
+                                    <h3>📈 Kemajuan Akademik (0 - 100)</h3>
+                                    <span class="chart-legend-pill" style="color: #b45309; background: #fef3c7;">
+                                        <span
+                                            style="display:inline-block; width:12px; height:2px; background:#ef4444; border-top:2px dashed #ef4444; margin-right:4px;"></span>
+                                        Garis KKTP (75)
+                                    </span>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="chart-akademik"></canvas>
+                                </div>
+                                <div
+                                    style="font-size: 11px; color: var(--text-muted); margin-top: 10px; text-align: center;">
+                                    *Menampilkan rata-rata nilai per periode evaluasi berkala.
+                                </div>
+                            </div>
+
+                            <!-- Chart 2: Absensi -->
+                            <div class="chart-card">
+                                <div class="chart-card-header">
+                                    <h3>🍩 Distribusi Presensi</h3>
+                                    <span class="chart-legend-pill" id="badge-total-kehadiran">Total: - Data</span>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="chart-absensi"></canvas>
+                                </div>
+                                <div
+                                    style="font-size: 11px; color: var(--text-muted); margin-top: 10px; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
+                                    <span>🟢 Hadir</span>
+                                    <span>🟡 Sakit</span>
+                                    <span>🔵 Izin</span>
+                                    <span>🔴 Alpa</span>
+                                </div>
+                            </div>
+
+                            <!-- Chart 3: G7KAIH -->
+                            <div class="chart-card" style="grid-column: 1 / -1; margin-top: 12px;">
+                                <div class="chart-card-header"
+                                    style="justify-content: center; flex-direction: column; text-align: center; gap: 4px;">
+                                    <h3 style="font-size: 16px;">🕸️ Profil Pembiasaan Karakter & G7KAIH (Skor 1 - 4)
+                                    </h3>
+                                    <div style="font-size: 12px; color: var(--text-muted);">
+                                        Pemetaan 7 Dimensi Kebiasaan Baik & Kuat
+                                    </div>
+                                </div>
+                                <div class="chart-container" style="max-width: 620px; height: 320px; margin: 0 auto;">
+                                    <canvas id="chart-g7kaih"></canvas>
+                                </div>
+                                <!-- Legend Matrix Guide -->
+                                <div
+                                    style="display: flex; justify-content: center; gap: 16px; margin-top: 14px; flex-wrap: wrap; padding-top: 12px; border-top: 1px dashed var(--border-color); font-size: 12px;">
+                                    <span class="kpi-badge kpi-badge-danger">1.0 - 1.9 : Perlu Bimbingan (PB)</span>
+                                    <span class="kpi-badge kpi-badge-warning">2.0 - 2.9 : Cukup / Mulai Terlihat</span>
+                                    <span class="kpi-badge kpi-badge-info">3.0 - 3.4 : Baik / Berkembang</span>
+                                    <span class="kpi-badge kpi-badge-success">3.5 - 4.0 : Sangat Baik / Membudaya</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Pengaturan Admin -->
+                <div class="view-section" id="pengaturan">
+                    <div class="page-header">
+                        <div>
+                            <h1>Pengaturan Admin</h1>
+                            <p class="subtitle">Kelola identitas aplikasi, data profil sekolah, serta manajemen hak
+                                akses pengguna (Admin & Guru).</p>
+                        </div>
+                    </div>
+
+                    <!-- Sub-Tab Navigation Bar Pengaturan -->
+                    <div class="wali-tabs-wrapper mb-24">
+                        <button class="wali-tab-btn active" id="tab-btn-setting-sekolah"
+                            onclick="switchPengaturanTab('sekolah')">
+                            <span>⚙️</span> Identitas & Konfigurasi Sekolah
+                        </button>
+                        <button class="wali-tab-btn" id="tab-btn-setting-pengguna"
+                            onclick="switchPengaturanTab('pengguna')">
+                            <span>👥</span> Manajemen Data Pengguna (Admin & Guru)
+                        </button>
+                    </div>
+
+                    <!-- PANE 1: Identitas & Konfigurasi Sekolah -->
+                    <div id="pane-pengaturan-sekolah" class="pengaturan-pane active">
+                        <div class="jurnal-card">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                                <h3>Konfigurasi Identitas Sekolah & Aplikasi</h3>
+                                <button class="btn-primary" id="btn-simpan-pengaturan"
+                                    style="display: flex; align-items: center; gap: 6px;">
+                                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4">
+                                        </path>
+                                    </svg>
+                                    Simpan Pengaturan
+                                </button>
+                            </div>
+
+                            <form class="jurnal-form" id="form-pengaturan">
+                                <div class="form-group">
+                                    <label>Link Logo Aplikasi</label>
+                                    <input type="url" id="setting-Link Logo" placeholder="https://...">
+                                </div>
+                                <div class="form-group">
+                                    <label>Link Background Image Aplikasi</label>
+                                    <input type="url" id="setting-Link Background Image" placeholder="https://...">
+                                </div>
+                                <div class="form-group">
+                                    <label>Judul Aplikasi</label>
+                                    <input type="text" id="setting-Judul Aplikasi" placeholder="SMART Teacher">
+                                </div>
+                                <div class="form-group">
+                                    <label>Sub Judul Aplikasi</label>
+                                    <input type="text" id="setting-Sub Judul Aplikasi"
+                                        placeholder="Sistem Manajemen Administrasi Rapih dan Tertib">
+                                </div>
+
+                                <hr class="full-width"
+                                    style="border:0; border-top:1px solid var(--border-color); margin:12px 0;">
+
+                                <div class="form-group">
+                                    <label>Nama Sekolah</label>
+                                    <input type="text" id="setting-Nama Sekolah" placeholder="SMA Negeri 1">
+                                </div>
+                                <div class="form-group">
+                                    <label>Alamat Sekolah</label>
+                                    <input type="text" id="setting-Alamat Sekolah" placeholder="Jl. Pendidikan">
+                                </div>
+                                <div class="form-group">
+                                    <label>Nama Guru</label>
+                                    <input type="text" id="setting-Nama Guru" placeholder="Guru Hebat">
+                                </div>
+                                <div class="form-group">
+                                    <label>Nama Kepala Sekolah</label>
+                                    <input type="text" id="setting-Nama Kepala Sekolah" placeholder="Kepala Sekolah">
+                                </div>
+
+                                <hr class="full-width"
+                                    style="border:0; border-top:1px solid var(--border-color); margin:12px 0;">
+
+                                <div class="form-group">
+                                    <label>Link Upload Tanda Tangan Guru</label>
+                                    <input type="url" id="setting-Link TTD Guru" placeholder="https://...">
+                                </div>
+                                <div class="form-group full-width">
+                                    <label>Link TTD Kepala Sekolah</label>
+                                    <input type="url" id="setting-Link TTD Kepala Sekolah" placeholder="https://...">
+                                </div>
+
+                                <hr class="full-width"
+                                    style="border:0; border-top:1px solid var(--border-color); margin:12px 0;">
+
+                                <div class="form-group full-width">
+                                    <label>ID Folder Google Drive (Untuk File Modul ATP)</label>
+                                    <input type="text" id="setting-ID Folder Drive"
+                                        placeholder="Masukkan ID Folder Google Drive Anda">
+                                    <small
+                                        style="display:block; margin-top:4px; color:var(--text-light); font-size:12px;">Contoh:
+                                        1aBcDeFgHiJkLmNoPqRsTuVwXyZ</small>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- PANE 2: Manajemen Data Pengguna (Admin & Guru) -->
+                    <div id="pane-pengaturan-pengguna" class="pengaturan-pane" style="display: none;">
+                        <!-- Form Tambah / Edit Pengguna -->
+                        <div class="jurnal-card">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                                <h3 id="user-form-title">Tambah Akun Pengguna Baru</h3>
+                                <span style="font-size: 13px; color: var(--text-muted);">Akses Admin & Guru</span>
+                            </div>
+
+                            <form id="form-user-management" onsubmit="handleUserFormSubmit(event)">
+                                <input type="hidden" id="user-is-edit" value="false">
+                                <input type="hidden" id="user-old-username" value="">
+
+                                <div class="wali-grid-2">
+                                    <div class="form-group">
+                                        <label>Username <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="user-username" placeholder="Misal: bpk_ahmad / guru_ips"
+                                            required autocomplete="off">
+                                        <small style="color:var(--text-muted); font-size:11px;">Digunakan untuk login
+                                            (huruf kecil/angka tanpa spasi)</small>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Password <span style="color:#ef4444;">*</span></label>
+                                        <div style="position: relative; display: flex; align-items: center;">
+                                            <input type="password" id="user-password" placeholder="Masukkan password"
+                                                required style="padding-right: 40px; width: 100%;">
+                                            <button type="button"
+                                                onclick="togglePasswordVisibility('user-password', this)"
+                                                style="position: absolute; right: 10px; background: transparent; border: none; cursor: pointer; font-size: 16px; color: var(--text-muted);"
+                                                title="Lihat/Sembunyikan Password">
+                                                👁️
+                                            </button>
+                                        </div>
+                                        <small style="color:var(--text-muted); font-size:11px;">Password login
+                                            pengguna</small>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>Nama Lengkap & Gelar <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="user-nama" placeholder="Misal: Ahmad Fauzi, S.Pd."
+                                            required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Hak Akses / Role <span style="color:#ef4444;">*</span></label>
+                                        <select id="user-role" required>
+                                            <option value="Guru" selected>Guru (Akses Mengajar, Nilai, Rapor, Guru Wali)
+                                            </option>
+                                            <option value="Admin">Admin (Akses Penuh Seluruh Menu & Pengaturan Akun)
+                                            </option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button type="button" class="btn-secondary" onclick="resetUserForm()">Batal /
+                                        Reset</button>
+                                    <button type="submit" class="btn-primary" id="btn-submit-user">
+                                        <span class="icon">💾</span> Simpan Pengguna
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Card Tabel Data Pengguna -->
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                                <div>
+                                    <h3>Daftar Pengguna Aplikasi</h3>
+                                    <p class="subtitle" style="margin: 0;">Kelola akun admin dan guru yang memiliki
+                                        akses ke sistem.</p>
+                                </div>
+                                <div style="display: flex; gap: 10px; align-items: center;">
+                                    <input type="text" id="filter-user-search" placeholder="Cari nama / username..."
+                                        onkeyup="window.appData.userPage = 1; renderUserTable();"
+                                        style="padding: 6px 12px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main);">
+                                    <button class="btn-secondary" onclick="loadUserData(true)"
+                                        title="Segarkan Data Pengguna"
+                                        style="display: flex; align-items: center; gap: 4px; padding: 6px 12px;">
+                                        <span>🔄</span> Segarkan
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="table-container mt-16">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px; text-align: center;">No</th>
+                                            <th>Username</th>
+                                            <th>Password</th>
+                                            <th>Nama Lengkap</th>
+                                            <th style="width: 110px; text-align: center;">Hak Akses</th>
+                                            <th>Terakhir Diperbarui</th>
+                                            <th style="width: 100px; text-align: center;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-data-pengguna">
+                                        <tr>
+                                            <td colspan="7"
+                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                Memuat data pengguna...
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Pagination Data Pengguna (Batas 10 Data) -->
+                            <div class="pagination"
+                                style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px;">
+                                <span class="pagination-info" id="user-pagination-info">Menampilkan 0-0 dari 0
+                                    data</span>
+                                <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                                    <button class="btn-secondary" id="user-prev-btn" onclick="changeUserPage(-1)"
+                                        style="padding: 6px 12px;" disabled>Sebelumnya</button>
+                                    <span class="pagination-pages" id="user-pagination-pages"
+                                        style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                                    <button class="btn-secondary" id="user-next-btn" onclick="changeUserPage(1)"
+                                        style="padding: 6px 12px;" disabled>Selanjutnya</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Cetak & Riwayat Jurnal -->
+                <div class="view-section" id="pelaksanaan-cetak-jurnal">
+                    <div class="page-header">
+                        <div>
+                            <h1>Riwayat & Cetak Jurnal Mengajar</h1>
+                            <p class="subtitle">Pratinjau, sesuaikan, dan ekspor riwayat mengajar Anda ke Microsoft
+                                Word.</p>
+                        </div>
+                    </div>
+
+                    <div class="filter-card" style="display: flex; flex-wrap: wrap; gap: 16px;">
+                        <div class="form-group" style="flex: 1; min-width: 150px;">
+                            <label>Kelas</label>
+                            <select id="cetak-jurnal-kelas" class="dynamic-kelas-select">
+                                <option value="Semua Kelas">Semua Kelas</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="flex: 1; min-width: 150px;">
+                            <label>Tanggal Awal</label>
+                            <input type="date" id="cetak-jurnal-start">
+                        </div>
+                        <div class="form-group" style="flex: 1; min-width: 150px;">
+                            <label>Tanggal Akhir</label>
+                            <input type="date" id="cetak-jurnal-end">
+                        </div>
+                        <div class="form-group" style="display: flex; align-items: flex-end;">
+                            <button class="btn-primary" onclick="previewCetakJurnal()">Tampilkan Laporan</button>
+                        </div>
+                        <div class="form-group" style="display: flex; align-items: flex-end; margin-left: auto;">
+                            <button class="btn-primary" onclick="exportJurnalWord()" id="btn-export-jurnal"
+                                style="background-color: #2563eb;" disabled>
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                    style="margin-right: 6px;">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z">
+                                    </path>
+                                </svg>
+                                Unduh Word (.doc)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card mt-24">
+                        <div
+                            style="background: #e5e7eb; padding: 12px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; border-radius: 8px 8px 0 0;">
+                            <span style="font-size: 14px; font-weight: 500; color: var(--text-color);">Kertas Pratinjau
+                                (Anda bisa mengklik dan mengedit teks di area putih ini secara manual)</span>
+                        </div>
+                        <div id="jurnal-preview-container" contenteditable="true"
+                            style="padding: 40px; background: white; min-height: 500px; color: black; font-family: 'Times New Roman', Times, serif; outline: none; border: 1px solid var(--border-color); border-top: none; border-radius: 0 0 8px 8px; box-shadow: inset 0 0 10px rgba(0,0,0,0.02);">
+                            <div style="text-align: center; color: #9ca3af; font-family: sans-serif; margin-top: 50px;">
+                                Silakan pilih filter dan klik "Tampilkan Laporan"</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================================== -->
+                <!-- VIEW: ADMINISTRASI GURU WALI                               -->
+                <!-- ========================================================== -->
+                <div class="view-section" id="guru-wali">
+                    <div class="page-header">
+                        <div>
+                            <h1>Administrasi Guru Wali</h1>
+                            <p class="subtitle">Kelola profil murid wali, asesmen non-kognitif, rencana karir, jurnal
+                                pendampingan, catatan perkembangan, dan instrumen evaluasi secara terpadu.</p>
+                        </div>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn-secondary" onclick="refreshActiveWaliTab()"
+                                title="Muat ulang data tabel aktif" style="display:flex; align-items:center; gap:6px;">
+                                <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+                                    </path>
+                                </svg>
+                                Segarkan Data
+                            </button>
+                            <button class="btn-primary" onclick="exportWaliTabExcel()"
+                                title="Download sheet aktif ke format Excel (.xlsx)"
+                                style="display:flex; align-items:center; gap:6px; background-color:#10b981; border:none;">
+                                <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                                </svg>
+                                Export Excel
+                            </button>
+                            <button class="btn-primary" onclick="openWaliReportModal()"
+                                title="Cetak & Export Laporan Resmi ke Microsoft Word (.doc)"
+                                style="display:flex; align-items:center; gap:6px; background-color:#2563eb; border:none;">
+                                <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z">
+                                    </path>
+                                </svg>
+                                📄 Cetak / Export Word
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Sub-Tab Navigation Bar -->
+                    <div class="wali-tabs-wrapper">
+                        <button class="wali-tab-btn active" data-wali-tab="tab-profil"
+                            onclick="switchWaliTab('tab-profil')">
+                            <span>👤</span> Profil Murid
+                        </button>
+                        <button class="wali-tab-btn" data-wali-tab="tab-nonkognitif"
+                            onclick="switchWaliTab('tab-nonkognitif')">
+                            <span>🧠</span> Asesmen Non-Kognitif
+                        </button>
+                        <button class="wali-tab-btn" data-wali-tab="tab-karir" onclick="switchWaliTab('tab-karir')">
+                            <span>🎯</span> Rencana Karir
+                        </button>
+                        <button class="wali-tab-btn" data-wali-tab="tab-jurnal" onclick="switchWaliTab('tab-jurnal')">
+                            <span>📝</span> Jurnal Pendampingan
+                        </button>
+                        <button class="wali-tab-btn" data-wali-tab="tab-perkembangan"
+                            onclick="switchWaliTab('tab-perkembangan')">
+                            <span>📈</span> Catatan Perkembangan
+                        </button>
+                        <button class="wali-tab-btn" data-wali-tab="tab-kehadiran"
+                            onclick="switchWaliTab('tab-kehadiran')">
+                            <span>📅</span> Rekap Kehadiran
+                        </button>
+                        <button class="wali-tab-btn" data-wali-tab="tab-evaluasi"
+                            onclick="switchWaliTab('tab-evaluasi')">
+                            <span>📋</span> Instrumen & Evaluasi
+                        </button>
+                    </div>
+
+                    <!-- ============================================================== -->
+                    <!-- TAB 1: IDENTIFIKASI PROFIL MURID                               -->
+                    <!-- ============================================================== -->
+                    <div class="wali-tab-pane active" id="pane-tab-profil">
+                        <div class="jurnal-card">
+                            <div class="wali-section-title">
+                                <span>📝</span> Form Identifikasi Profil Murid
+                            </div>
+                            <form id="form-wali-profil" onsubmit="handleWaliFormSubmit('Wali_Profil_Murid', event)">
+                                <input type="hidden" id="profil-id" value="">
+
+                                <div class="wali-grid-3">
+                                    <div class="form-group">
+                                        <label>Kelas <span style="color:#ef4444;">*</span></label>
+                                        <select id="profil-kelas" class="dynamic-kelas-select"
+                                            onchange="syncWaliMuridDropdown('profil')" required>
+                                            <option value="" disabled selected>Pilih Kelas...</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Pilih Siswa (Auto-Fill)</label>
+                                        <select id="profil-siswa-picker"
+                                            onchange="autoFillWaliSiswa('profil', this.value)">
+                                            <option value="">-- Pilih dari Database Siswa --</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>NIS <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="profil-nis" placeholder="Nomor Induk Siswa" required>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-3 mt-16">
+                                    <div class="form-group">
+                                        <label>Nama Lengkap Murid <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="profil-nama" placeholder="Nama lengkap siswa" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Jenis Kelamin</label>
+                                        <select id="profil-jk">
+                                            <option value="L">Laki-laki (L)</option>
+                                            <option value="P">Perempuan (P)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Tempat, Tanggal Lahir (TTL)</label>
+                                        <input type="text" id="profil-ttl" placeholder="Contoh: Kalabahi, 15 Mei 2008">
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-4 mt-16">
+                                    <div class="form-group">
+                                        <label>Golongan Darah</label>
+                                        <select id="profil-goldarah">
+                                            <option value="-">- Belum Diketahui -</option>
+                                            <option value="A">A</option>
+                                            <option value="B">B</option>
+                                            <option value="AB">AB</option>
+                                            <option value="O">O</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Nama & Pekerjaan Ayah</label>
+                                        <input type="text" id="profil-ayah" placeholder="Misal: Budi (PNS / Petani)">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Status Ayah</label>
+                                        <select id="profil-ayah-status">
+                                            <option value="Masih Hidup">Masih Hidup</option>
+                                            <option value="Meninggal">Meninggal</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Nama & Pekerjaan Ibu</label>
+                                        <input type="text" id="profil-ibu" placeholder="Misal: Siti (Guru / IRT)">
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-4 mt-16">
+                                    <div class="form-group">
+                                        <label>Status Ibu</label>
+                                        <select id="profil-ibu-status">
+                                            <option value="Masih Hidup">Masih Hidup</option>
+                                            <option value="Meninggal">Meninggal</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Jumlah Saudara</label>
+                                        <input type="number" id="profil-saudara" min="0" placeholder="0">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Anak Ke-</label>
+                                        <input type="number" id="profil-anakke" min="1" placeholder="1">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Jarak Rumah ke Sekolah</label>
+                                        <input type="text" id="profil-jarak" placeholder="Misal: 2.5 km / 15 menit">
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-3 mt-16">
+                                    <div class="form-group">
+                                        <label>Transportasi ke Sekolah</label>
+                                        <input type="text" id="profil-transportasi"
+                                            placeholder="Misal: Sepeda Motor / Jalan Kaki / Angkot">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>No. HP Murid</label>
+                                        <input type="text" id="profil-hp-murid" placeholder="08xxxxxxxxxx">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>No. HP Orang Tua / Wali</label>
+                                        <input type="text" id="profil-hp-ortu" placeholder="08xxxxxxxxxx">
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button type="button" class="btn-secondary"
+                                        onclick="resetWaliForm('Wali_Profil_Murid')">Reset Form</button>
+                                    <button type="submit" class="btn-primary" id="btn-simpan-profil">
+                                        <span class="icon">💾</span> Simpan Profil Murid
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Filter Card & Preview Table -->
+                        <div class="filter-card mt-24">
+                            <div class="form-group">
+                                <label>Filter Kelas</label>
+                                <select id="filter-wali-profil-kelas" class="dynamic-kelas-select"
+                                    onchange="renderWaliTable('Wali_Profil_Murid')">
+                                    <option value="">Semua Kelas</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Cari Murid / NIS / Kontak</label>
+                                <input type="text" id="filter-wali-profil-search" placeholder="Ketik nama atau NIS..."
+                                    onkeyup="renderWaliTable('Wali_Profil_Murid')">
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center;">
+                                <h3>Data Profil Murid Wali Terdaftar</h3>
+                                <span id="count-wali-profil" style="font-size: 13px; color: var(--text-muted);">Total: 0
+                                    Murid</span>
+                            </div>
+                            <div class="table-responsive mt-16">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px; text-align:center;">No</th>
+                                            <th>Kelas</th>
+                                            <th>NIS</th>
+                                            <th>Nama Murid</th>
+                                            <th>L/P</th>
+                                            <th>TTL</th>
+                                            <th>Gol. Darah</th>
+                                            <th>Orang Tua (Ayah / Ibu)</th>
+                                            <th>Jarak & Transportasi</th>
+                                            <th>Kontak (Murid / Ortu)</th>
+                                            <th style="text-align: center; width: 100px;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-wali-profil">
+                                        <tr>
+                                            <td colspan="11"
+                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                Memuat data...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ============================================================== -->
+                    <!-- TAB 2: ASESMEN NON-KOGNITIF                                    -->
+                    <!-- ============================================================== -->
+                    <div class="wali-tab-pane" id="pane-tab-nonkognitif">
+                        <div class="jurnal-card">
+                            <div class="wali-section-title">
+                                <span>🧠</span> Form Asesmen Non-Kognitif
+                            </div>
+                            <form id="form-wali-nonkognitif"
+                                onsubmit="handleWaliFormSubmit('Wali_Asesmen_NonKognitif', event)">
+                                <input type="hidden" id="nonkognitif-id" value="">
+
+                                <div class="wali-grid-3">
+                                    <div class="form-group">
+                                        <label>Kelas <span style="color:#ef4444;">*</span></label>
+                                        <select id="nonkognitif-kelas" class="dynamic-kelas-select"
+                                            onchange="syncWaliMuridDropdown('nonkognitif')" required>
+                                            <option value="" disabled selected>Pilih Kelas...</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Pilih Siswa (Auto-Fill)</label>
+                                        <select id="nonkognitif-siswa-picker"
+                                            onchange="autoFillWaliSiswa('nonkognitif', this.value)">
+                                            <option value="">-- Pilih dari Database Siswa --</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>NIS <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="nonkognitif-nis" placeholder="Nomor Induk Siswa"
+                                            required>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-3 mt-16">
+                                    <div class="form-group">
+                                        <label>Nama Siswa <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="nonkognitif-nama" placeholder="Nama lengkap siswa"
+                                            required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Bakat / Minat (RIASEC)</label>
+                                        <select id="nonkognitif-riasec">
+                                            <option value="Realistic (R)">Realistic (R) - Praktikal, Mekanik & Fisik
+                                            </option>
+                                            <option value="Investigative (I)">Investigative (I) - Analitis, Riset &
+                                                Sains</option>
+                                            <option value="Artistic (A)">Artistic (A) - Kreatif, Seni & Ekspresi
+                                            </option>
+                                            <option value="Social (S)">Social (S) - Sosial, Edukasi & Membantu</option>
+                                            <option value="Enterprising (E)">Enterprising (E) - Kepemimpinan & Bisnis
+                                            </option>
+                                            <option value="Conventional (C)">Conventional (C) - Terorganisir, Data &
+                                                Rinci</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Gaya Belajar Dominan</label>
+                                        <select id="nonkognitif-gayabelajar">
+                                            <option value="Visual">Visual (Melihat / Gambar / Diagram)</option>
+                                            <option value="Auditori">Auditori (Mendengar / Diskusi / Penjelasan)
+                                            </option>
+                                            <option value="Kinestetik">Kinestetik (Praktik / Gerakan / Eksperimen)
+                                            </option>
+                                            <option value="Kombinasi">Kombinasi / Campuran</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>Mapel yang Paling Mudah Dipahami</label>
+                                        <input type="text" id="nonkognitif-mapel-mudah"
+                                            placeholder="Misal: Bahasa Indonesia, Seni Budaya, PJOK">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Mapel yang Paling Sulit Dipahami</label>
+                                        <input type="text" id="nonkognitif-mapel-sulit"
+                                            placeholder="Misal: Matematika Lanjut, Kimia, Fisika">
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>Mapel Pilihan yang Diminati</label>
+                                        <input type="text" id="nonkognitif-mapel-pilihan"
+                                            placeholder="Misal: Informatika, Biologi Lanjut">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Guru Mapel Pilihan</label>
+                                        <input type="text" id="nonkognitif-guru-mapel"
+                                            placeholder="Nama guru pengampu mapel pilihan">
+                                    </div>
+                                </div>
+
+                                <div class="form-group full-width mt-16">
+                                    <label>Kesulitan / Hambatan Belajar yang Dihadapi</label>
+                                    <textarea id="nonkognitif-kesulitan" rows="2"
+                                        placeholder="Deskripsikan kendala konsentrasi, sarana, pemahaman konsep, atau lingkungan belajar..."></textarea>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button type="button" class="btn-secondary"
+                                        onclick="resetWaliForm('Wali_Asesmen_NonKognitif')">Reset Form</button>
+                                    <button type="submit" class="btn-primary" id="btn-simpan-nonkognitif">
+                                        <span class="icon">💾</span> Simpan Asesmen Non-Kognitif
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Filter Card & Preview Table -->
+                        <div class="filter-card mt-24">
+                            <div class="form-group">
+                                <label>Filter Kelas</label>
+                                <select id="filter-wali-nonkognitif-kelas" class="dynamic-kelas-select"
+                                    onchange="renderWaliTable('Wali_Asesmen_NonKognitif')">
+                                    <option value="">Semua Kelas</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Cari Siswa / Minat RIASEC / Gaya Belajar</label>
+                                <input type="text" id="filter-wali-nonkognitif-search" placeholder="Ketik kata kunci..."
+                                    onkeyup="renderWaliTable('Wali_Asesmen_NonKognitif')">
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center;">
+                                <h3>Rekap Asesmen Non-Kognitif Murid</h3>
+                                <span id="count-wali-nonkognitif"
+                                    style="font-size: 13px; color: var(--text-muted);">Total: 0 Murid</span>
+                            </div>
+                            <div class="table-responsive mt-16">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px; text-align:center;">No</th>
+                                            <th>Kelas</th>
+                                            <th>NIS</th>
+                                            <th>Nama Murid</th>
+                                            <th>Bakat / Minat RIASEC</th>
+                                            <th>Gaya Belajar</th>
+                                            <th>Kesulitan Belajar</th>
+                                            <th>Mapel Mudah / Sulit</th>
+                                            <th>Mapel & Guru Pilihan</th>
+                                            <th style="text-align: center; width: 100px;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-wali-nonkognitif">
+                                        <tr>
+                                            <td colspan="10"
+                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                Memuat data...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ============================================================== -->
+                    <!-- TAB 3: RENCANA KARIR                                           -->
+                    <!-- ============================================================== -->
+                    <div class="wali-tab-pane" id="pane-tab-karir">
+                        <div class="jurnal-card">
+                            <div class="wali-section-title">
+                                <span>🎯</span> Form Perencanaan Karir Murid Wali
+                            </div>
+                            <form id="form-wali-karir" onsubmit="handleWaliFormSubmit('Wali_Rencana_Karir', event)">
+                                <input type="hidden" id="karir-id" value="">
+
+                                <div class="wali-grid-3">
+                                    <div class="form-group">
+                                        <label>Kelas <span style="color:#ef4444;">*</span></label>
+                                        <select id="karir-kelas" class="dynamic-kelas-select"
+                                            onchange="syncWaliMuridDropdown('karir')" required>
+                                            <option value="" disabled selected>Pilih Kelas...</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Pilih Siswa (Auto-Fill)</label>
+                                        <select id="karir-siswa-picker"
+                                            onchange="autoFillWaliSiswa('karir', this.value)">
+                                            <option value="">-- Pilih dari Database Siswa --</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>NIS <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="karir-nis" placeholder="Nomor Induk Siswa" required>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-3 mt-16">
+                                    <div class="form-group">
+                                        <label>Nama Siswa <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="karir-nama" placeholder="Nama lengkap siswa" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Bakat / Minat (RIASEC)</label>
+                                        <select id="karir-riasec">
+                                            <option value="Realistic (R)">Realistic (R)</option>
+                                            <option value="Investigative (I)">Investigative (I)</option>
+                                            <option value="Artistic (A)">Artistic (A)</option>
+                                            <option value="Social (S)">Social (S)</option>
+                                            <option value="Enterprising (E)">Enterprising (E)</option>
+                                            <option value="Conventional (C)">Conventional (C)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Rencana Pokok Setelah Lulus</label>
+                                        <select id="karir-rencana">
+                                            <option value="Kuliah (Perguruan Tinggi)">Kuliah (Perguruan Tinggi)</option>
+                                            <option value="Bekerja (Dunia Kerja / Industri)">Bekerja (Dunia Kerja /
+                                                Industri)</option>
+                                            <option value="Wirausaha / Bisnis">Wirausaha / Bisnis Mandiri</option>
+                                            <option value="Kedinasan / TNI / POLRI">Kedinasan / TNI / POLRI</option>
+                                            <option value="Kursus / Pelatihan Vokasi">Kursus / Pelatihan Vokasi</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-3 mt-16">
+                                    <div class="form-group">
+                                        <label>Bidang Profesi Pendukung Minat</label>
+                                        <input type="text" id="karir-profesi"
+                                            placeholder="Misal: Dokter / Programmer / Desainer / Akuntan">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Program Studi Dituju / Sasaran Kerja</label>
+                                        <input type="text" id="karir-prodi"
+                                            placeholder="Misal: Teknik Informatika - Univ. Brawijaya / PT Telkom">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Mapel Pilihan Pendukung Karir</label>
+                                        <input type="text" id="karir-mapel-pendukung"
+                                            placeholder="Misal: Matematika Tingkat Lanjut, Fisika">
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button type="button" class="btn-secondary"
+                                        onclick="resetWaliForm('Wali_Rencana_Karir')">Reset Form</button>
+                                    <button type="submit" class="btn-primary" id="btn-simpan-karir">
+                                        <span class="icon">💾</span> Simpan Rencana Karir
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Filter Card & Preview Table -->
+                        <div class="filter-card mt-24">
+                            <div class="form-group">
+                                <label>Filter Kelas</label>
+                                <select id="filter-wali-karir-kelas" class="dynamic-kelas-select"
+                                    onchange="renderWaliTable('Wali_Rencana_Karir')">
+                                    <option value="">Semua Kelas</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Cari Nama / Prodi / Profesi / Rencana</label>
+                                <input type="text" id="filter-wali-karir-search" placeholder="Ketik kata kunci..."
+                                    onkeyup="renderWaliTable('Wali_Rencana_Karir')">
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center;">
+                                <h3>Data Rencana Karir Murid Wali</h3>
+                                <span id="count-wali-karir" style="font-size: 13px; color: var(--text-muted);">Total: 0
+                                    Murid</span>
+                            </div>
+                            <div class="table-responsive mt-16">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px; text-align:center;">No</th>
+                                            <th>Kelas</th>
+                                            <th>NIS</th>
+                                            <th>Nama Murid</th>
+                                            <th>Minat RIASEC</th>
+                                            <th>Bidang Profesi</th>
+                                            <th>Rencana Karir</th>
+                                            <th>Prodi / Sasaran Kerja</th>
+                                            <th>Mapel Pendukung</th>
+                                            <th style="text-align: center; width: 100px;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-wali-karir">
+                                        <tr>
+                                            <td colspan="10"
+                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                Memuat data...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ============================================================== -->
+                    <!-- TAB 4: JURNAL PENDAMPINGAN (KELOMPOK & INDIVIDU)               -->
+                    <!-- ============================================================== -->
+                    <div class="wali-tab-pane" id="pane-tab-jurnal">
+                        <div style="display: flex; gap: 12px; margin-bottom: 20px;">
+                            <button type="button" class="btn-primary" id="btn-mode-jurnal-kelompok"
+                                onclick="setWaliJurnalMode('kelompok')" style="border-radius: 20px; padding: 8px 20px;">
+                                👥 Jurnal Kelompok
+                            </button>
+                            <button type="button" class="btn-secondary" id="btn-mode-jurnal-individu"
+                                onclick="setWaliJurnalMode('individu')" style="border-radius: 20px; padding: 8px 20px;">
+                                👤 Jurnal Individu
+                            </button>
+                        </div>
+
+                        <!-- Form Jurnal Kelompok -->
+                        <div id="wrapper-form-jurnal-kelompok">
+                            <div class="jurnal-card">
+                                <div class="wali-section-title">
+                                    <span>👥</span> Form Jurnal Pendampingan Rutin (Kelompok)
+                                </div>
+                                <form id="form-wali-jurnal-kelompok"
+                                    onsubmit="handleWaliFormSubmit('Wali_Jurnal_Kelompok', event)">
+                                    <input type="hidden" id="jurnal-kelompok-id" value="">
+
+                                    <div class="wali-grid-2">
+                                        <div class="form-group">
+                                            <label>Kelas Dampingan <span style="color:#ef4444;">*</span></label>
+                                            <select id="jurnal-kelompok-kelas" class="dynamic-kelas-select" required>
+                                                <option value="" disabled selected>Pilih Kelas...</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Tanggal Pertemuan <span style="color:#ef4444;">*</span></label>
+                                            <input type="date" id="jurnal-kelompok-tanggal" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group full-width mt-16">
+                                        <label>Aktivitas & Kegiatan Pendampingan <span
+                                                style="color:#ef4444;">*</span></label>
+                                        <textarea id="jurnal-kelompok-kegiatan" rows="3"
+                                            placeholder="Contoh: Membimbing murid wali menentukan target akademik semester 1 dan rencana belajar mingguan..."
+                                            required></textarea>
+                                    </div>
+
+                                    <div class="wali-grid-2 mt-16">
+                                        <div class="form-group">
+                                            <label>Rekomendasi Tindak Lanjut</label>
+                                            <textarea id="jurnal-kelompok-rekomendasi" rows="2"
+                                                placeholder="Rencana tindak lanjut bimbingan berikutnya..."></textarea>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Keterangan Tambahan</label>
+                                            <textarea id="jurnal-kelompok-keterangan" rows="2"
+                                                placeholder="Misal: Dilaksanakan setiap Sabtu setelah KBM..."></textarea>
+                                        </div>
+                                    </div>
+
+                                    <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                        <button type="button" class="btn-secondary"
+                                            onclick="resetWaliForm('Wali_Jurnal_Kelompok')">Reset Form</button>
+                                        <button type="submit" class="btn-primary" id="btn-simpan-jurnal-kelompok">
+                                            <span class="icon">💾</span> Simpan Jurnal Kelompok
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- Filter & Preview Table Kelompok -->
+                            <div class="filter-card mt-24">
+                                <div class="form-group">
+                                    <label>Filter Kelas</label>
+                                    <select id="filter-wali-jurnal-kelompok-kelas" class="dynamic-kelas-select"
+                                        onchange="renderWaliTable('Wali_Jurnal_Kelompok')">
+                                        <option value="">Semua Kelas</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Cari Kegiatan / Tindak Lanjut</label>
+                                    <input type="text" id="filter-wali-jurnal-kelompok-search"
+                                        placeholder="Ketik kata kunci pencarian..."
+                                        onkeyup="renderWaliTable('Wali_Jurnal_Kelompok')">
+                                </div>
+                            </div>
+
+                            <div class="jurnal-card mt-24">
+                                <div class="card-header"
+                                    style="display: flex; justify-content: space-between; align-items: center;">
+                                    <h3>Daftar Jurnal Pendampingan Kelompok</h3>
+                                    <span id="count-wali-jurnal-kelompok"
+                                        style="font-size: 13px; color: var(--text-muted);">Total: 0 Pertemuan</span>
+                                </div>
+                                <div class="table-responsive mt-16">
+                                    <table class="data-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width: 40px; text-align:center;">No</th>
+                                                <th>Kelas</th>
+                                                <th>Tanggal</th>
+                                                <th>Kegiatan Pendampingan</th>
+                                                <th>Rekomendasi Tindak Lanjut</th>
+                                                <th>Keterangan</th>
+                                                <th style="text-align: center; width: 100px;">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="tbody-wali-jurnal-kelompok">
+                                            <tr>
+                                                <td colspan="7"
+                                                    style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                    Memuat data...</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Form Jurnal Individu -->
+                        <div id="wrapper-form-jurnal-individu" style="display: none;">
+                            <div class="jurnal-card">
+                                <div class="wali-section-title">
+                                    <span>👤</span> Form Jurnal Pendampingan Individu
+                                </div>
+                                <form id="form-wali-jurnal-individu"
+                                    onsubmit="handleWaliFormSubmit('Wali_Jurnal_Individu', event)">
+                                    <input type="hidden" id="jurnal-individu-id" value="">
+
+                                    <div class="wali-grid-3">
+                                        <div class="form-group">
+                                            <label>Kelas <span style="color:#ef4444;">*</span></label>
+                                            <select id="jurnal-individu-kelas" class="dynamic-kelas-select"
+                                                onchange="syncWaliMuridDropdown('jurnal-individu')" required>
+                                                <option value="" disabled selected>Pilih Kelas...</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Pilih Siswa (Auto-Fill)</label>
+                                            <select id="jurnal-individu-siswa-picker"
+                                                onchange="autoFillWaliSiswa('jurnal-individu', this.value)">
+                                                <option value="">-- Pilih dari Database Siswa --</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Tanggal Pertemuan <span style="color:#ef4444;">*</span></label>
+                                            <input type="date" id="jurnal-individu-tanggal" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="wali-grid-2 mt-16">
+                                        <div class="form-group">
+                                            <label>NIS <span style="color:#ef4444;">*</span></label>
+                                            <input type="text" id="jurnal-individu-nis" placeholder="Nomor Induk Siswa"
+                                                required>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Nama Siswa <span style="color:#ef4444;">*</span></label>
+                                            <input type="text" id="jurnal-individu-nama"
+                                                placeholder="Nama lengkap siswa" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group full-width mt-16">
+                                        <label>Topik atau Masalah yang Dibahas <span
+                                                style="color:#ef4444;">*</span></label>
+                                        <textarea id="jurnal-individu-topik" rows="2"
+                                            placeholder="Contoh: Kesulitan mengatur waktu belajar dan rasa kurang percaya diri berbicara di depan umum..."
+                                            required></textarea>
+                                    </div>
+
+                                    <div class="wali-grid-2 mt-16">
+                                        <div class="form-group">
+                                            <label>Rekomendasi Tindak Lanjut</label>
+                                            <textarea id="jurnal-individu-rekomendasi" rows="2"
+                                                placeholder="Contoh: Membuat jadwal harian dan latihan presentasi kelompok kecil..."></textarea>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Hasil Tindak Lanjut</label>
+                                            <textarea id="jurnal-individu-hasil" rows="2"
+                                                placeholder="Contoh: Siswa sudah mulai disiplin mengumpulkan tugas tepat waktu..."></textarea>
+                                        </div>
+                                    </div>
+
+                                    <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                        <button type="button" class="btn-secondary"
+                                            onclick="resetWaliForm('Wali_Jurnal_Individu')">Reset Form</button>
+                                        <button type="submit" class="btn-primary" id="btn-simpan-jurnal-individu">
+                                            <span class="icon">💾</span> Simpan Jurnal Individu
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- Filter & Preview Table Individu -->
+                            <div class="filter-card mt-24">
+                                <div class="form-group">
+                                    <label>Filter Kelas</label>
+                                    <select id="filter-wali-jurnal-individu-kelas" class="dynamic-kelas-select"
+                                        onchange="renderWaliTable('Wali_Jurnal_Individu')">
+                                        <option value="">Semua Kelas</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Cari Siswa / Topik Masalah / Hasil</label>
+                                    <input type="text" id="filter-wali-jurnal-individu-search"
+                                        placeholder="Ketik kata kunci..."
+                                        onkeyup="renderWaliTable('Wali_Jurnal_Individu')">
+                                </div>
+                            </div>
+
+                            <div class="jurnal-card mt-24">
+                                <div class="card-header"
+                                    style="display: flex; justify-content: space-between; align-items: center;">
+                                    <h3>Daftar Jurnal Pendampingan Individu</h3>
+                                    <span id="count-wali-jurnal-individu"
+                                        style="font-size: 13px; color: var(--text-muted);">Total: 0 Catatan</span>
+                                </div>
+                                <div class="table-responsive mt-16">
+                                    <table class="data-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width: 40px; text-align:center;">No</th>
+                                                <th>Kelas</th>
+                                                <th>NIS</th>
+                                                <th>Nama Murid</th>
+                                                <th>Tanggal</th>
+                                                <th>Topik / Masalah</th>
+                                                <th>Rekomendasi Tindak Lanjut</th>
+                                                <th>Hasil Tindak Lanjut</th>
+                                                <th style="text-align: center; width: 100px;">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="tbody-wali-jurnal-individu">
+                                            <tr>
+                                                <td colspan="9"
+                                                    style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                    Memuat data...</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ============================================================== -->
+                    <!-- TAB 5: CATATAN PERKEMBANGAN & TINDAK LANJUT                    -->
+                    <!-- ============================================================== -->
+                    <div class="wali-tab-pane" id="pane-tab-perkembangan">
+                        <div class="jurnal-card">
+                            <div class="wali-section-title">
+                                <span>📈</span> Form Catatan Perkembangan Murid dan Tindak Lanjut
+                            </div>
+                            <form id="form-wali-perkembangan"
+                                onsubmit="handleWaliFormSubmit('Wali_Catatan_Perkembangan', event)">
+                                <input type="hidden" id="perkembangan-id" value="">
+
+                                <div class="wali-grid-4">
+                                    <div class="form-group">
+                                        <label>Kelas <span style="color:#ef4444;">*</span></label>
+                                        <select id="perkembangan-kelas" class="dynamic-kelas-select"
+                                            onchange="syncWaliMuridDropdown('perkembangan')" required>
+                                            <option value="" disabled selected>Pilih Kelas...</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Pilih Siswa (Auto-Fill)</label>
+                                        <select id="perkembangan-siswa-picker"
+                                            onchange="autoFillWaliSiswa('perkembangan', this.value)">
+                                            <option value="">-- Pilih dari Database Siswa --</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Periode Pemantauan <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="perkembangan-periode"
+                                            placeholder="Contoh: Minggu ke-2 / September" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Tanggal <span style="color:#ef4444;">*</span></label>
+                                        <input type="date" id="perkembangan-tanggal" required>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>NIS <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="perkembangan-nis" placeholder="Nomor Induk Siswa"
+                                            required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Nama Siswa <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="perkembangan-nama" placeholder="Nama lengkap siswa"
+                                            required>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>Deskripsi Perkembangan Akademik</label>
+                                        <textarea id="perkembangan-akademik" rows="2"
+                                            placeholder="Perkembangan nilai, pemahaman materi mapel pendukung..."></textarea>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Deskripsi Perkembangan Keterampilan</label>
+                                        <textarea id="perkembangan-keterampilan" rows="2"
+                                            placeholder="Peningkatan public speaking, seni, olahraga, atau ketrampilan mandiri..."></textarea>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>Deskripsi Perkembangan Karakter</label>
+                                        <textarea id="perkembangan-karakter" rows="2"
+                                            placeholder="Sikap kejujuran, kedisiplinan, respek terhadap teman, etika..."></textarea>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Deskripsi Perkembangan Kompetensi (8 Dimensi)</label>
+                                        <textarea id="perkembangan-kompetensi" rows="2"
+                                            placeholder="Penalaran kritis, kolaborasi, kemandirian, komunikasi..."></textarea>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>Hasil Pemantauan</label>
+                                        <textarea id="perkembangan-hasil" rows="2"
+                                            placeholder="Kesimpulan capaian selama periode pemantauan..."></textarea>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Rencana Tindak Lanjut</label>
+                                        <textarea id="perkembangan-tindaklanjut" rows="2"
+                                            placeholder="Langkah pendampingan / koordinasi dengan guru mapel & BK..."></textarea>
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button type="button" class="btn-secondary"
+                                        onclick="resetWaliForm('Wali_Catatan_Perkembangan')">Reset Form</button>
+                                    <button type="submit" class="btn-primary" id="btn-simpan-perkembangan">
+                                        <span class="icon">💾</span> Simpan Catatan Perkembangan
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Filter & Preview Table Perkembangan -->
+                        <div class="filter-card mt-24">
+                            <div class="form-group">
+                                <label>Filter Kelas</label>
+                                <select id="filter-wali-perkembangan-kelas" class="dynamic-kelas-select"
+                                    onchange="renderWaliTable('Wali_Catatan_Perkembangan')">
+                                    <option value="">Semua Kelas</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Cari Siswa / Periode / Deskripsi</label>
+                                <input type="text" id="filter-wali-perkembangan-search"
+                                    placeholder="Ketik kata kunci..."
+                                    onkeyup="renderWaliTable('Wali_Catatan_Perkembangan')">
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center;">
+                                <h3>Data Catatan Perkembangan Murid</h3>
+                                <span id="count-wali-perkembangan"
+                                    style="font-size: 13px; color: var(--text-muted);">Total: 0 Catatan</span>
+                            </div>
+                            <div class="table-responsive mt-16">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px; text-align:center;">No</th>
+                                            <th>Periode / Tgl</th>
+                                            <th>Kelas</th>
+                                            <th>NIS & Nama Murid</th>
+                                            <th>Akademik</th>
+                                            <th>Keterampilan</th>
+                                            <th>Karakter</th>
+                                            <th>Kompetensi</th>
+                                            <th>Hasil & Tindak Lanjut</th>
+                                            <th style="text-align: center; width: 100px;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-wali-perkembangan">
+                                        <tr>
+                                            <td colspan="10"
+                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                Memuat data...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ============================================================== -->
+                    <!-- TAB 6: REKAP KEHADIRAN BULANAN (KELOMPOK)                      -->
+                    <!-- ============================================================== -->
+                    <div class="wali-tab-pane" id="pane-tab-kehadiran">
+                        <div class="jurnal-card">
+                            <div class="wali-section-title">
+                                <span>📅</span> Form Rekapan Kehadiran Bulanan (Pendampingan Kelompok)
+                            </div>
+                            <form id="form-wali-kehadiran"
+                                onsubmit="handleWaliFormSubmit('Wali_Rekap_Kehadiran', event)">
+                                <input type="hidden" id="kehadiran-id" value="">
+
+                                <div class="wali-grid-3">
+                                    <div class="form-group">
+                                        <label>Kelas <span style="color:#ef4444;">*</span></label>
+                                        <select id="kehadiran-kelas" class="dynamic-kelas-select"
+                                            onchange="syncWaliMuridDropdown('kehadiran')" required>
+                                            <option value="" disabled selected>Pilih Kelas...</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Pilih Siswa (Auto-Fill)</label>
+                                        <select id="kehadiran-siswa-picker"
+                                            onchange="autoFillWaliSiswa('kehadiran', this.value)">
+                                            <option value="">-- Pilih dari Database Siswa --</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Bulan Pendampingan <span style="color:#ef4444;">*</span></label>
+                                        <select id="kehadiran-bulan" required>
+                                            <option value="Juli">Juli</option>
+                                            <option value="Agustus">Agustus</option>
+                                            <option value="September">September</option>
+                                            <option value="Oktober">Oktober</option>
+                                            <option value="November">November</option>
+                                            <option value="Desember">Desember</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>NIS <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="kehadiran-nis" placeholder="Nomor Induk Siswa" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Nama Siswa <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="kehadiran-nama" placeholder="Nama lengkap siswa"
+                                            required>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-4 mt-16">
+                                    <div class="form-group">
+                                        <label>Jumlah Pertemuan Dijadwalkan</label>
+                                        <input type="number" id="kehadiran-total" min="1" value="4"
+                                            oninput="hitungPersentaseKehadiran()" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Jumlah Kehadiran</label>
+                                        <input type="number" id="kehadiran-hadir" min="0" value="4"
+                                            oninput="hitungPersentaseKehadiran()" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Jumlah Ketidakhadiran</label>
+                                        <input type="number" id="kehadiran-tidak-hadir" min="0" value="0"
+                                            oninput="hitungPersentaseKehadiran()" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Persentase Kehadiran (%)</label>
+                                        <input type="text" id="kehadiran-persen" value="100%" readonly
+                                            style="font-weight: 700; color: #10b981; background: var(--muted-bg);">
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button type="button" class="btn-secondary"
+                                        onclick="resetWaliForm('Wali_Rekap_Kehadiran')">Reset Form</button>
+                                    <button type="submit" class="btn-primary" id="btn-simpan-kehadiran">
+                                        <span class="icon">💾</span> Simpan Rekap Kehadiran
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Filter & Preview Table Kehadiran -->
+                        <div class="filter-card mt-24">
+                            <div class="form-group">
+                                <label>Filter Kelas</label>
+                                <select id="filter-wali-kehadiran-kelas" class="dynamic-kelas-select"
+                                    onchange="renderWaliTable('Wali_Rekap_Kehadiran')">
+                                    <option value="">Semua Kelas</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Filter Bulan</label>
+                                <select id="filter-wali-kehadiran-bulan"
+                                    onchange="renderWaliTable('Wali_Rekap_Kehadiran')">
+                                    <option value="">Semua Bulan</option>
+                                    <option value="Juli">Juli</option>
+                                    <option value="Agustus">Agustus</option>
+                                    <option value="September">September</option>
+                                    <option value="Oktober">Oktober</option>
+                                    <option value="November">November</option>
+                                    <option value="Desember">Desember</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Cari Nama Siswa</label>
+                                <input type="text" id="filter-wali-kehadiran-search" placeholder="Ketik nama siswa..."
+                                    onkeyup="renderWaliTable('Wali_Rekap_Kehadiran')">
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center;">
+                                <h3>Data Rekapan Kehadiran Bulanan</h3>
+                                <span id="count-wali-kehadiran"
+                                    style="font-size: 13px; color: var(--text-muted);">Total: 0 Rekapan</span>
+                            </div>
+                            <div class="table-responsive mt-16">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px; text-align:center;">No</th>
+                                            <th>Bulan</th>
+                                            <th>Kelas</th>
+                                            <th>NIS</th>
+                                            <th>Nama Murid</th>
+                                            <th style="text-align: center;">Jml Pertemuan</th>
+                                            <th style="text-align: center; color: #10b981;">Hadir</th>
+                                            <th style="text-align: center; color: #ef4444;">Tidak Hadir</th>
+                                            <th style="text-align: center;">Persentase</th>
+                                            <th style="text-align: center; width: 100px;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-wali-kehadiran">
+                                        <tr>
+                                            <td colspan="10"
+                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                Memuat data...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ============================================================== -->
+                    <!-- TAB 7: INSTRUMEN & KUESIONER EVALUASI                          -->
+                    <!-- ============================================================== -->
+                    <div class="wali-tab-pane" id="pane-tab-evaluasi">
+                        <div class="jurnal-card">
+                            <div class="wali-section-title">
+                                <span>📋</span> Pengisian Instrumen Asesmen Siswa (Refleksi Nilai & 8 Dimensi Kelulusan)
+                            </div>
+                            <form id="form-wali-evaluasi"
+                                onsubmit="handleWaliFormSubmit('Wali_Instrumen_Evaluasi', event)">
+                                <input type="hidden" id="evaluasi-id" value="">
+
+                                <div class="wali-grid-3">
+                                    <div class="form-group">
+                                        <label>Kelas <span style="color:#ef4444;">*</span></label>
+                                        <select id="evaluasi-kelas" class="dynamic-kelas-select"
+                                            onchange="syncWaliMuridDropdown('evaluasi')" required>
+                                            <option value="" disabled selected>Pilih Kelas...</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Pilih Siswa (Auto-Fill)</label>
+                                        <select id="evaluasi-siswa-picker"
+                                            onchange="autoFillWaliSiswa('evaluasi', this.value)">
+                                            <option value="">-- Pilih dari Database Siswa --</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Pilih Jenis Instrumen <span style="color:#ef4444;">*</span></label>
+                                        <select id="evaluasi-jenis" onchange="renderEvaluasiQuestions(this.value)"
+                                            required>
+                                            <option value="Karakter">1. Jurnal Refleksi Diri Nilai Karakter (6 Butir)
+                                            </option>
+                                            <option value="8Dimensi">2. Kuesioner 8 Dimensi Profil Lulusan (16 Butir)
+                                            </option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>NIS <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="evaluasi-nis" placeholder="Nomor Induk Siswa" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Nama Siswa <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="evaluasi-nama" placeholder="Nama lengkap siswa" required>
+                                    </div>
+                                </div>
+
+                                <!-- Dynamic Questionnaire Items -->
+                                <div class="mt-24" id="evaluasi-questions-container">
+                                    <!-- Questions dynamically injected here -->
+                                </div>
+
+                                <div class="form-group full-width mt-16">
+                                    <label>Refleksi Singkat Naratif Murid</label>
+                                    <textarea id="evaluasi-refleksi" rows="3"
+                                        placeholder="Tuliskan refleksi evaluasi kekuatan diri, karakter yang perlu ditingkatkan, serta komitmen perbaikan..."></textarea>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button type="button" class="btn-secondary"
+                                        onclick="resetWaliForm('Wali_Instrumen_Evaluasi')">Reset Form</button>
+                                    <button type="submit" class="btn-primary" id="btn-simpan-evaluasi">
+                                        <span class="icon">💾</span> Simpan Hasil Evaluasi
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Filter & Preview Table Evaluasi -->
+                        <div class="filter-card mt-24">
+                            <div class="form-group">
+                                <label>Filter Kelas</label>
+                                <select id="filter-wali-evaluasi-kelas" class="dynamic-kelas-select"
+                                    onchange="renderWaliTable('Wali_Instrumen_Evaluasi')">
+                                    <option value="">Semua Kelas</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Filter Instrumen</label>
+                                <select id="filter-wali-evaluasi-jenis"
+                                    onchange="renderWaliTable('Wali_Instrumen_Evaluasi')">
+                                    <option value="">Semua Instrumen</option>
+                                    <option value="Karakter">Jurnal Refleksi Nilai Karakter</option>
+                                    <option value="8Dimensi">Kuesioner 8 Dimensi Profil Lulusan</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Cari Siswa</label>
+                                <input type="text" id="filter-wali-evaluasi-search" placeholder="Ketik nama siswa..."
+                                    onkeyup="renderWaliTable('Wali_Instrumen_Evaluasi')">
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header"
+                                style="display: flex; justify-content: space-between; align-items: center;">
+                                <h3>Data Hasil Pengisian Instrumen & Evaluasi</h3>
+                                <span id="count-wali-evaluasi" style="font-size: 13px; color: var(--text-muted);">Total:
+                                    0 Hasil</span>
+                            </div>
+                            <div class="table-responsive mt-16">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px; text-align:center;">No</th>
+                                            <th>Kelas</th>
+                                            <th>NIS</th>
+                                            <th>Nama Murid</th>
+                                            <th>Jenis Instrumen</th>
+                                            <th>Ringkasan Skor / Hasil</th>
+                                            <th>Refleksi Singkat</th>
+                                            <th style="text-align: center; width: 100px;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-wali-evaluasi">
+                                        <tr>
+                                            <td colspan="8"
+                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                                Memuat data...</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal Pratinjau & Edit Laporan Resmi Guru Wali (Word / Cetak) -->
+    <div class="modal-overlay" id="modalWaliReport">
+        <div class="modal-container doc-modal-container">
+            <div class="modal-header"
+                style="background: linear-gradient(135deg, #1e293b, #0f172a); color: #fff; padding: 16px 24px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 24px;">📄</span>
+                    <div>
+                        <h3 style="margin: 0; font-size: 18px; font-weight: 700; color: #fff;">Pratinjau & Edit Laporan
+                            Resmi Guru Wali</h3>
+                        <p style="margin: 2px 0 0 0; font-size: 12px; color: #94a3b8;">Format laporan resmi standar
+                            dinas/sekolah — bisa diedit langsung sebelum diexport</p>
+                    </div>
+                </div>
+                <button class="modal-close" onclick="closeWaliReportModal()"
+                    style="color: #fff; font-size: 28px;">&times;</button>
+            </div>
+
+            <!-- Toolbar Pengaturan Laporan -->
+            <div class="doc-toolbar">
+                <div class="doc-toolbar-left">
+                    <div class="form-group" style="margin: 0;">
+                        <label style="font-size: 12px; font-weight: 600; margin-bottom: 2px;">Pilih Kelas</label>
+                        <select id="doc-filter-kelas" class="dynamic-kelas-select" onchange="onDocKelasChange()"
+                            style="padding: 6px 12px; font-size: 13px;">
+                            <option value="">Semua Kelas</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label style="font-size: 12px; font-weight: 600; margin-bottom: 2px;">Filter Nama Siswa</label>
+                        <select id="doc-filter-siswa" onchange="renderWaliReportDocument()"
+                            style="padding: 6px 12px; font-size: 13px; min-width: 170px;">
+                            <option value="">Semua Siswa</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label style="font-size: 12px; font-weight: 600; margin-bottom: 2px;">Jenis Laporan</label>
+                        <select id="doc-filter-jenis" onchange="renderWaliReportDocument()"
+                            style="padding: 6px 12px; font-size: 13px;">
+                            <option value="lengkap">📚 Laporan Lengkap (Semua 7 Kategori)</option>
+                            <option value="profil_karir">👤 Profil & Rencana Karir Murid</option>
+                            <option value="jurnal">📖 Jurnal Pendampingan (Kelompok & Individu)</option>
+                            <option value="perkembangan_presensi">📈 Perkembangan & Rekap Presensi</option>
+                            <option value="evaluasi">🌟 Refleksi Karakter & 8 Dimensi</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="doc-toolbar-right">
+                    <button type="button" class="btn-secondary" onclick="renderWaliReportDocument()"
+                        title="Reset dan Muat Ulang Data Asli">
+                        <span class="icon">🔄</span> Muat Ulang
+                    </button>
+                    <button type="button" class="btn-primary" onclick="printWaliReportDoc()"
+                        style="background-color: #475569;" title="Cetak / Simpan sebagai PDF">
+                        <span class="icon">🖨️</span> Cetak / PDF
+                    </button>
+                    <button type="button" class="btn-primary" onclick="downloadWaliWordDoc()"
+                        style="background-color: #2563eb;" title="Download Dokumen Microsoft Word (.doc)">
+                        <span class="icon">📥</span> Download Word (.doc)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Notice Info Edit -->
+            <div class="doc-notice-banner">
+                💡 <strong>Tips:</strong> Anda dapat mengklik dan mengedit teks, tabel, atau catatan apa pun secara
+                langsung pada kertas putih di bawah ini sebelum diunduh ke Word atau dicetak.
+            </div>
+
+            <!-- Body Kertas A4 Dokumen -->
+            <div class="modal-body doc-modal-body">
+                <div class="doc-paper-wrapper">
+                    <div id="wali-doc-paper" class="doc-paper" contenteditable="true" spellcheck="false">
+                        <!-- Konten Dokumen Laporan diisi secara dinamis oleh JavaScript -->
+                        <div style="text-align: center; padding: 100px 0; color: #94a3b8;">
+                            Memuat data laporan resmi...
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Form Siswa -->
+    <div class="modal-overlay" id="modalSiswa">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h3 id="modalTitle">Tambah Siswa</h3>
+                <button class="modal-close" onclick="closeModalSiswa()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="formSiswa">
+                    <input type="hidden" id="siswaMode" value="add">
+                    <input type="hidden" id="siswaNisLama" value="">
+
+                    <div class="form-group full-width">
+                        <label>Kelas</label>
+                        <input type="text" id="siswaKelas" placeholder="Misal: X-1" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>NIS</label>
+                        <input type="text" id="siswaNis" placeholder="Nomor Induk Siswa" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Nama Lengkap</label>
+                        <input type="text" id="siswaNama" placeholder="Nama Lengkap Siswa" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Jenis Kelamin</label>
+                        <select id="siswaJk" required>
+                            <option value="" disabled selected>Pilih...</option>
+                            <option value="L">Laki-laki</option>
+                            <option value="P">Perempuan</option>
+                        </select>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Menu Kelas</label>
+                        <input type="text" id="siswaMenu" placeholder="Misal: A, B, C, dll" required>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeModalSiswa()">Batal</button>
+                <button class="btn-primary" onclick="simpanSiswa()" id="btnSimpanSiswa">Simpan Data</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Form ATP -->
+    <div class="modal-overlay" id="modalATP">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h3 id="modalATPTitle">Tambah ATP Baru</h3>
+                <button class="modal-close" onclick="closeModalATP()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="formATP">
+                    <input type="hidden" id="atpMode" value="add">
+                    <input type="hidden" id="atpKodeLama" value="">
+
+                    <div class="form-group full-width">
+                        <label>Kode</label>
+                        <input type="text" id="atpKode" placeholder="Misal: 10.1" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Tujuan Pembelajaran (TP)</label>
+                        <textarea id="atpTp" rows="3" placeholder="Tuliskan tujuan pembelajaran..." required
+                            style="width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; font-family: inherit; font-size: 14px; resize: vertical;"></textarea>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Materi Pokok</label>
+                        <input type="text" id="atpMateri" placeholder="Misal: Teks Negosiasi" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Alokasi Waktu</label>
+                        <input type="text" id="atpWaktu" placeholder="Misal: 4 JP" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>File Pendukung (Modul/Bahan Ajar)</label>
+                        <input type="file" id="atpFile" accept=".pdf, .doc, .docx"
+                            style="padding: 10px; border: 1px dashed var(--border-color); border-radius: 8px; width: 100%;">
+                        <small
+                            style="color: var(--text-light); font-size: 12px; display: block; margin-top: 4px;">Maksimal
+                            ukuran file: 5MB. Format didukung: PDF, Word.</small>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeModalATP()">Batal</button>
+                <button class="btn-primary" onclick="simpanATP()" id="btnSimpanATP">Simpan Data</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Pengaturan Bobot Nilai -->
+    <div class="modal-overlay" id="modalBobot">
+        <div class="modal-container" style="max-width: 400px;">
+            <div class="modal-header">
+                <h3 id="modalBobotTitle">Pengaturan Bobot Nilai</h3>
+                <button class="modal-close" onclick="closeModalBobot()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="formBobot">
+                    <div class="form-group full-width">
+                        <label>Formatif (Tujuan Pembelajaran) - %</label>
+                        <input type="number" id="bobotFormatif" min="0" max="100" value="30" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Sumatif (Akhir Lingkup Materi) - %</label>
+                        <input type="number" id="bobotSumatifMateri" min="0" max="100" value="40" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Sumatif Akhir Semester - %</label>
+                        <input type="number" id="bobotSumatifSemester" min="0" max="100" value="30" required>
+                    </div>
+                    <div style="font-size: 13px; color: var(--text-muted); margin-top: 8px;" id="bobotTotalInfo">
+                        Total bobot: 100%
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeModalBobot()">Batal</button>
+                <button class="btn-primary" onclick="simpanBobot()">Simpan Pengaturan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal removed -->
+
+    <!-- Konfigurasi URL Backend Google Apps Script & Bridge Fetch API -->
+    <script src="config.js"></script>
+    <script src="gas-bridge.js"></script>
+    <script src="script.js"></script>
+
+</body>
+
+</html>

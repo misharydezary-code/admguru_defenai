@@ -1,0 +1,19 @@
+# Backend Google Apps Script (hanya disimpan lokal / di editor GAS, tidak diunggah ke GitHub)
+Code.gs
+
+# File pengembangan & referensi lokal (tidak diunggah ke GitHub)
+temp.js
+test.js
+test_syntax.js
+update_script.py
+biologi.txt
+Template Import Siswa.xlsx
+Guru Wali/
+
+# File template lama GAS (sudah digantikan style.css & script.js)
+style.html
+script.html
+
+# OS / Editor
+.DS_Store
+Thumbs.db

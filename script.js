@@ -1,0 +1,6316 @@
+    // Global Safe HTML Escaping Helper
+    function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+    window.escapeHtml = escapeHtml;
+
+    // Theme logic
+    function toggleTheme() {
+        const body = document.body;
+        const icon = document.getElementById('theme-toggle-icon');
+        if (!icon) return;
+
+        body.classList.toggle('light-mode');
+        const isLight = body.classList.contains('light-mode');
+        localStorage.setItem('admguru-theme', isLight ? 'light' : 'dark');
+
+        if (isLight) {
+            // Tampilkan ikon Bulan (untuk switch ke dark mode)
+            icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>';
+        } else {
+            // Tampilkan ikon Matahari (untuk switch ke light mode)
+            icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>';
+        }
+    }
+
+    // Initialize theme icon on DOM Load
+    document.addEventListener('DOMContentLoaded', () => {
+        const savedTheme = localStorage.getItem('admguru-theme');
+        const icon = document.getElementById('theme-toggle-icon');
+        if (icon) {
+            if (savedTheme === 'light') {
+                icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>';
+            } else {
+                icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>';
+            }
+        }
+    });
+
+    window.appData = {
+        siswa: [],
+        kelasList: [],
+        pengaturan: {},
+        parsedCP: {},
+        atp: [],
+        modul: [],
+        siswaPage: 1,
+        siswaPerPage: 10,
+        g7Page: 1,
+        g7PerPage: 10,
+        nilaiPage: 1,
+        nilaiPerPage: 10,
+        rekapNilaiPage: 1,
+        rekapNilaiPerPage: 10,
+        userPage: 1,
+        userPerPage: 10,
+        currentTPs: [''],
+        nilaiData: [], // Stores Buku Nilai from backend
+        currentScores: {}, // Temporary map for synced scores { nis: [scores] }
+        activeAsesmenTab: 'Formatif'
+    };
+
+    const GITHUB_JSON_URL = "https://gist.githubusercontent.com/effendismapi-glitch/5efaa44eeb8a40b6fa673986f4c13b54/raw/389dd0b21208e5b8fd307f97141177d64c5ec8f2/data-cp.json";
+
+    document.addEventListener('DOMContentLoaded', () => {
+        // 0. LOGIN LOGIC
+        const loginForm = document.getElementById('login-form');
+        const loginWrapper = document.getElementById('login-wrapper');
+        const mainApp = document.getElementById('main-app');
+        const btnLoginSubmit = document.getElementById('btn-login-submit');
+
+        if (loginForm) {
+            loginForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const user = document.getElementById('login-username').value;
+                const pass = document.getElementById('login-password').value;
+
+                const originalText = btnLoginSubmit.innerHTML;
+                btnLoginSubmit.innerHTML = '<span class="icon">⏳</span> Memuat...';
+                btnLoginSubmit.disabled = true;
+
+                google.script.run
+                    .withSuccessHandler(res => {
+                        btnLoginSubmit.innerHTML = originalText;
+                        btnLoginSubmit.disabled = false;
+                        if (res.success) {
+                            Swal.fire({ icon: 'success', title: 'Selamat Datang!', text: res.message, timer: 1500, showConfirmButton: false });
+                            loginWrapper.classList.add('hidden');
+
+                            // Simpan status user aktif & terapkan hak akses Role (Admin / Guru)
+                            window.appData.currentUser = res.user || { nama: user, role: 'Admin' };
+                            applyUserRoleAccess(window.appData.currentUser);
+
+                            setTimeout(() => {
+                                loginWrapper.style.display = 'none';
+                                mainApp.style.display = 'flex';
+                                if (typeof window.fetchDataAnalitik === 'function') {
+                                    window.fetchDataAnalitik(true);
+                                }
+                            }, 500);
+                        } else {
+                            Swal.fire({
+                                icon: 'error',
+                                title: 'Mohon Maaf...',
+                                text: res.message || 'Username atau password yang Anda masukkan sepertinya kurang tepat. Silakan periksa kembali ya.',
+                                showClass: {
+                                    popup: 'animate__animated animate__headShake'
+                                },
+                                hideClass: {
+                                    popup: 'animate__animated animate__fadeOutUp'
+                                },
+                                confirmButtonColor: '#3b82f6',
+                                confirmButtonText: '<span style="font-size: 14px;">Coba Lagi</span>'
+                            });
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        btnLoginSubmit.innerHTML = originalText;
+                        btnLoginSubmit.disabled = false;
+                        Swal.fire({ icon: 'error', title: 'Error', text: 'Terjadi kesalahan jaringan.' });
+                    })
+                    .verifyLogin(user, pass);
+            });
+        }
+
+        // Global function untuk kontrol hak akses Admin vs Guru
+        window.applyUserRoleAccess = function (user) {
+            if (!user) return;
+            const role = String(user.role || 'Guru').trim();
+            const isAdmin = role.toLowerCase() === 'admin';
+
+            // 1. Update Topbar Profile
+            const avatarEl = document.getElementById('topbar-avatar');
+            const nameEl = document.getElementById('topbar-user-name');
+            const roleEl = document.getElementById('topbar-user-role');
+
+            if (avatarEl) avatarEl.textContent = (user.nama || user.username || 'U').charAt(0).toUpperCase();
+            if (nameEl) nameEl.textContent = user.nama || user.username || 'Pengguna';
+            if (roleEl) {
+                roleEl.textContent = isAdmin ? 'Admin' : 'Guru';
+                roleEl.className = isAdmin ? 'badge-role-admin' : 'badge-role-guru';
+            }
+
+            // 2. Kontrol visibilitas menu Pengaturan Admin
+            const navSectionPengaturan = document.getElementById('nav-section-pengaturan');
+            const navItemPengaturan = document.getElementById('nav-item-pengaturan');
+
+            if (isAdmin) {
+                if (navSectionPengaturan) navSectionPengaturan.style.display = 'block';
+                if (navItemPengaturan) navItemPengaturan.style.display = 'flex';
+            } else {
+                // Guru: Sembunyikan seluruh fitur/menu Pengaturan Admin
+                if (navSectionPengaturan) navSectionPengaturan.style.display = 'none';
+                if (navItemPengaturan) navItemPengaturan.style.display = 'none';
+
+                // Jika sedang di view pengaturan, alihkan ke dashboard
+                const activeView = document.querySelector('.view-section.active');
+                if (activeView && activeView.id === 'pengaturan') {
+                    document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+                    document.getElementById('dashboard')?.classList.add('active');
+                    document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
+                    document.querySelector('.nav-item[data-target="dashboard"]')?.classList.add('active');
+                }
+            }
+        };
+
+        // Global logout function
+        window.logout = function () {
+            Swal.fire({
+                title: 'Konfirmasi',
+                text: "Apakah Anda yakin ingin keluar?",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#ef4444',
+                cancelButtonColor: '#6b7280',
+                confirmButtonText: 'Ya, Keluar!',
+                cancelButtonText: 'Batal'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    const loginWrapper = document.getElementById('login-wrapper');
+                    const mainApp = document.getElementById('main-app');
+
+                    if (loginWrapper && mainApp) {
+                        mainApp.style.display = 'none';
+                        loginWrapper.style.display = 'flex';
+                        loginWrapper.classList.remove('hidden');
+
+                        const userInput = document.getElementById('login-username');
+                        const passInput = document.getElementById('login-password');
+                        if (userInput) userInput.value = '';
+                        if (passInput) passInput.value = '';
+                        window.appData.currentUser = null;
+                    }
+                }
+            });
+        };
+
+        // 1. LOGIKA NAVIGASI SIDEBAR (SPA)
+        const navItems = document.querySelectorAll('.nav-item');
+        const viewSections = document.querySelectorAll('.view-section');
+
+        // Mobile Sidebar Logic
+        const sidebar = document.getElementById('sidebar');
+        const hamburgerBtn = document.getElementById('hamburger-btn');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+        function toggleSidebar() {
+            if (sidebar) sidebar.classList.toggle('open');
+            if (sidebarOverlay) sidebarOverlay.classList.toggle('active');
+        }
+
+        if (hamburgerBtn) hamburgerBtn.addEventListener('click', toggleSidebar);
+        if (sidebarOverlay) sidebarOverlay.addEventListener('click', toggleSidebar);
+
+        navItems.forEach(item => {
+            item.addEventListener('click', (e) => {
+                const targetId = item.getAttribute('data-target');
+                if (!targetId) return;
+
+                e.preventDefault();
+
+                // Proteksi akses menu Pengaturan hanya untuk Admin
+                if (targetId === 'pengaturan') {
+                    const currentUser = window.appData.currentUser;
+                    if (!currentUser || String(currentUser.role || '').toLowerCase() !== 'admin') {
+                        Swal.fire({
+                            icon: 'warning',
+                            title: 'Akses Terbatas',
+                            text: 'Halaman Pengaturan Admin hanya dapat diakses oleh akun Administrator.'
+                        });
+                        return;
+                    }
+                }
+
+                if (window.innerWidth <= 768 && sidebar && sidebar.classList.contains('open')) {
+                    toggleSidebar();
+                }
+
+                navItems.forEach(nav => nav.classList.remove('active'));
+                item.classList.add('active');
+
+                viewSections.forEach(section => {
+                    section.classList.remove('active');
+                });
+
+                const targetSection = document.getElementById(targetId);
+                if (targetSection) {
+                    targetSection.classList.add('active');
+
+                    if (targetId === 'analitik-progress') {
+                        if (typeof initAnalitikFilters === 'function') {
+                            initAnalitikFilters();
+                        }
+                    } else if (targetId === 'guru-wali') {
+                        if (typeof initGuruWaliView === 'function') {
+                            initGuruWaliView();
+                        }
+                    } else if (targetId === 'pengaturan') {
+                        if (typeof loadUserData === 'function') {
+                            loadUserData();
+                        }
+                    }
+                } else {
+                    console.warn(`View section dengan ID '${targetId}' belum dibuat.`);
+                }
+            });
+        });
+
+        // Pagination Event Listeners
+        const btnPrev = document.getElementById('datasiswa-prev');
+        const btnNext = document.getElementById('datasiswa-next');
+
+        if (btnPrev) {
+            btnPrev.addEventListener('click', () => {
+                window.appData.siswaPage--;
+                renderDataSiswa(document.getElementById('datasiswa-kelas').value);
+            });
+        }
+
+        if (btnNext) {
+            btnNext.addEventListener('click', () => {
+                window.appData.siswaPage++;
+                renderDataSiswa(document.getElementById('datasiswa-kelas').value);
+            });
+        }
+
+        const g7BtnPrev = document.getElementById('g7-prev');
+        const g7BtnNext = document.getElementById('g7-next');
+
+        if (g7BtnPrev) {
+            g7BtnPrev.addEventListener('click', () => {
+                window.appData.g7Page--;
+                renderG7Students(document.getElementById('g7-kelas').value);
+            });
+        }
+
+        if (g7BtnNext) {
+            g7BtnNext.addEventListener('click', () => {
+                window.appData.g7Page++;
+                renderG7Students(document.getElementById('g7-kelas').value);
+            });
+        }
+
+        const importSiswaFileInput = document.getElementById('importSiswaFile');
+        if (importSiswaFileInput) {
+            importSiswaFileInput.addEventListener('change', function (e) {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                Swal.fire({
+                    title: 'Memproses...',
+                    text: 'Sedang membaca file Excel...',
+                    allowOutsideClick: false,
+                    didOpen: () => {
+                        Swal.showLoading();
+                    }
+                });
+
+                const reader = new FileReader();
+                reader.onload = function (evt) {
+                    try {
+                        const data = evt.target.result;
+                        const workbook = XLSX.read(data, { type: 'binary' });
+                        const firstSheetName = workbook.SheetNames[0];
+                        const worksheet = workbook.Sheets[firstSheetName];
+                        const json = XLSX.utils.sheet_to_json(worksheet);
+
+                        // Sesuaikan key dengan kebutuhan server
+                        const dataArray = json.map(row => ({
+                            kelas: row['Kelas'] || row['kelas'] || '',
+                            nis: row['NIS'] || row['nis'] || '',
+                            nama: row['Nama Siswa'] || row['Nama'] || row['nama'] || '',
+                            jk: row['Jenis Kelamin'] || row['JK'] || row['L/P'] || '',
+                            menu: row['Menu'] || row['menu'] || ''
+                        })).filter(s => s.kelas && s.nama);
+
+                        if (dataArray.length === 0) {
+                            Swal.fire('Gagal', 'Format file tidak sesuai atau data kosong. Pastikan ada kolom Kelas, NIS, Nama Siswa, Jenis Kelamin, Menu.', 'error');
+                            importSiswaFileInput.value = '';
+                            return;
+                        }
+
+                        if (typeof google !== 'undefined' && google.script) {
+                            google.script.run
+                                .withSuccessHandler(res => {
+                                    if (res.success) {
+                                        Swal.fire('Berhasil', res.message, 'success');
+                                        initApp();
+                                    } else {
+                                        Swal.fire('Gagal', res.message, 'error');
+                                    }
+                                    importSiswaFileInput.value = '';
+                                })
+                                .withFailureHandler(err => {
+                                    Swal.fire('Gagal', err.message, 'error');
+                                    importSiswaFileInput.value = '';
+                                })
+                                .importSiswaBulk(dataArray);
+                        } else {
+                            // Local test
+                            Swal.fire('Mode Dev', `Berhasil membaca ${dataArray.length} baris (mock).`, 'info');
+                            importSiswaFileInput.value = '';
+                        }
+                    } catch (error) {
+                        Swal.fire('Error', 'Terjadi kesalahan saat membaca file: ' + error.message, 'error');
+                        importSiswaFileInput.value = '';
+                    }
+                };
+                reader.readAsBinaryString(file);
+            });
+        }
+
+        // Event Listener untuk Jurnal Mengajar
+        const btnSimpanJurnal = document.getElementById('btn-simpan-jurnal');
+        if (btnSimpanJurnal) {
+            btnSimpanJurnal.addEventListener('click', () => {
+                const formJurnal = document.getElementById('form-jurnal');
+                if (!formJurnal.checkValidity()) {
+                    formJurnal.reportValidity();
+                    return;
+                }
+
+                const tanggal = document.getElementById('jurnal-tanggal').value;
+                const kelas = document.getElementById('jurnal-kelas').value;
+                const jam = document.getElementById('jurnal-jam').value;
+                const materi = document.getElementById('jurnal-materi').value;
+
+                // Kumpulkan data presensi siswa
+                const absensiData = [];
+                const studentItems = document.querySelectorAll('#pelaksanaan-jurnal .student-item');
+
+                studentItems.forEach(item => {
+                    const nis = item.getAttribute('data-nis');
+                    const nama = item.querySelector('.student-name').textContent;
+                    let status = 'H'; // default
+
+                    const activeChip = item.querySelector('.attendance-chips .chip.active');
+                    if (activeChip) {
+                        if (activeChip.classList.contains('s')) status = 'S';
+                        else if (activeChip.classList.contains('i')) status = 'I';
+                        else if (activeChip.classList.contains('a')) status = 'A';
+                    }
+
+                    absensiData.push({ nis, nama, status });
+                });
+
+                if (absensiData.length === 0) {
+                    Swal.fire('Peringatan', 'Tidak ada data siswa untuk disimpan. Pastikan kelas sudah dipilih.', 'warning');
+                    return;
+                }
+
+                const jurnalData = { tanggal, kelas, jam, materi };
+
+                Swal.fire({
+                    title: 'Menyimpan Jurnal...',
+                    allowOutsideClick: false,
+                    didOpen: () => { Swal.showLoading(); }
+                });
+
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res.success) {
+                                Swal.fire('Berhasil!', res.message, 'success');
+                                formJurnal.reset();
+                                document.getElementById('jurnal-kelas').dispatchEvent(new Event('change')); // reset daftar siswa
+                            } else {
+                                Swal.fire('Gagal', res.message, 'error');
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            Swal.fire('Error', err.message, 'error');
+                        })
+                        .simpanJurnal(jurnalData, absensiData);
+                } else {
+                    console.log('Jurnal Data:', jurnalData);
+                    console.log('Absensi Data:', absensiData);
+                    setTimeout(() => {
+                        Swal.fire('Mode Lokal', 'Jurnal berhasil disimulasikan.', 'success');
+                        formJurnal.reset();
+                        document.getElementById('jurnal-kelas').dispatchEvent(new Event('change'));
+                    }, 500);
+                }
+            });
+        }
+
+        // 2. INISIALISASI DATA DARI GOOGLE SHEETS
+        function initApp() {
+            console.log("Mengambil data dari Spreadsheet...");
+
+            loadPengaturan(); // Load data pengaturan terlebih dahulu
+            fetchDataCP(); // Load data CP dinamis dari Gist
+            loadDataATP(); // Load data ATP
+            loadDataModul(); // Load data Modul Ajar
+            loadBukuNilai(); // Load Data Nilai
+            loadDataNarasi(); // Load Data Narasi
+
+            // Cek jika berjalan di GAS environment
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(function (response) {
+                        if (response.success) {
+                            parseDataSiswa(response.data);
+                        } else {
+                            console.error("Gagal memuat data siswa:", response.message);
+                            Swal.fire({ title: 'Oops!', text: "Gagal mengambil data siswa: " + response.message, icon: 'error' });
+                        }
+                    })
+                    .withFailureHandler(function (error) {
+                        console.error("Terjadi kesalahan koneksi GAS:", error);
+                        Swal.fire({ title: 'Koneksi Gagal', text: 'Gagal terhubung ke Google Script.', icon: 'error' });
+                    })
+                    .getSheetData('Data_Siswa');
+            } else {
+                console.log("Berjalan di mode pengembangan lokal (Simulasi Data).");
+                // Simulasi data untuk testing lokal
+                const dummyData = [
+                    ['Kelas', 'NIS', 'Nama Siswa', 'Jenis Kelamin'],
+                    ['X-1', '23001', 'Ahmad Fauzi', 'L'],
+                    ['X-1', '23002', 'Budi Santoso', 'L'],
+                    ['X-1', '23003', 'Citra Kirana', 'P'],
+                    ['X-2', '23030', 'Fajar Nugraha', 'L'],
+                    ['X-2', '23031', 'Gita Gutawa', 'P']
+                ];
+                parseDataSiswa(dummyData);
+            }
+        }
+
+        function loadPengaturan() {
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(function (response) {
+                        if (response.success) {
+                            window.appData.pengaturan = response.data;
+                            applyPengaturan(response.data);
+                        } else {
+                            console.error("Gagal load pengaturan:", response.message);
+                        }
+                    })
+                    .getPengaturan();
+            } else {
+                // Simulasi data untuk testing lokal
+                const dummyPengaturan = {
+                    'Judul Aplikasi': 'SMART Teacher',
+                    'Sub Judul Aplikasi': 'Sistem Manajemen Administrasi Rapih dan Tertib',
+                    'Nama Guru': 'Guru Hebat',
+                    'Nama Sekolah': 'SMA Negeri 1'
+                };
+                window.appData.pengaturan = dummyPengaturan;
+                applyPengaturan(dummyPengaturan);
+            }
+        }
+
+        function applyPengaturan(data) {
+            // Terapkan ke UI
+            if (data['Judul Aplikasi']) {
+                const topbarTitle = document.querySelector('.topbar h2');
+                if (topbarTitle) topbarTitle.textContent = data['Judul Aplikasi'];
+                const sidebarTitle = document.querySelector('.sidebar-header h2');
+                if (sidebarTitle) sidebarTitle.textContent = data['Judul Aplikasi'];
+                document.title = data['Judul Aplikasi'] + (data['Sub Judul Aplikasi'] ? ' - ' + data['Sub Judul Aplikasi'] : '');
+            }
+
+            if (data['Nama Sekolah']) {
+                const namaSekolah = data['Nama Sekolah'];
+                const loginSchoolName = document.getElementById('login-school-name');
+                if (loginSchoolName) {
+                    loginSchoolName.textContent = namaSekolah;
+                }
+
+                // Regex for SD/MI, SMP/MTS and equivalents
+                const isSDorSMP = /\b(SD|SDN|SDIT|MI|MIN|Ibtidaiyah|SMP|SMPN|SMPIT|MTS|MTSN|Tsanawiyah)\b/i.test(namaSekolah);
+
+                if (isSDorSMP) {
+                    document.body.classList.add('hide-menu-filter');
+                } else {
+                    document.body.classList.remove('hide-menu-filter');
+                }
+
+                document.querySelectorAll('.dynamic-menu-select').forEach(el => {
+                    if (el.previousElementSibling && el.previousElementSibling.tagName === 'LABEL') {
+                        el.previousElementSibling.classList.add('menu-filter-label');
+                    }
+                });
+            }
+
+            if (data['Nama Guru']) {
+                const profileName = document.querySelector('.user-profile span');
+                if (profileName) profileName.textContent = `Halo, ${data['Nama Guru']}!`;
+            }
+
+            if (data['Link Logo']) {
+                const logoIcon = document.querySelector('.logo-icon');
+                if (logoIcon) {
+                    logoIcon.innerHTML = `<img src="${data['Link Logo']}" style="width:100%; height:100%; object-fit:cover; border-radius:8px;">`;
+                    logoIcon.style.background = 'transparent';
+                    logoIcon.style.color = 'transparent';
+                }
+                const loginSchoolLogo = document.getElementById('login-school-logo');
+                const loginSchoolFallback = document.getElementById('login-school-icon-fallback');
+                if (loginSchoolLogo) {
+                    loginSchoolLogo.src = data['Link Logo'];
+                    loginSchoolLogo.style.display = 'block';
+                    if (loginSchoolFallback) loginSchoolFallback.style.display = 'none';
+                }
+            } else {
+                const logoIcon = document.querySelector('.logo-icon');
+                if (logoIcon) {
+                    logoIcon.innerHTML = `ST`;
+                    logoIcon.style.background = 'var(--primary-light)';
+                    logoIcon.style.color = 'var(--primary-color)';
+                }
+                const loginSchoolLogo = document.getElementById('login-school-logo');
+                const loginSchoolFallback = document.getElementById('login-school-icon-fallback');
+                if (loginSchoolLogo) loginSchoolLogo.style.display = 'none';
+                if (loginSchoolFallback) loginSchoolFallback.style.display = 'flex';
+            }
+
+            if (data['Link Background Image']) {
+                const appContainer = document.body;
+                if (appContainer) {
+                    appContainer.style.backgroundImage = `url('${data['Link Background Image']}')`;
+                    appContainer.style.backgroundSize = 'cover';
+                    appContainer.style.backgroundPosition = 'center';
+                    appContainer.style.backgroundAttachment = 'fixed';
+                }
+            } else {
+                document.body.style.backgroundImage = 'none';
+            }
+
+            // Isi form input jika ada
+            const keys = [
+                'Link Logo', 'Link Background Image', 'Judul Aplikasi', 'Sub Judul Aplikasi',
+                'Nama Sekolah', 'Alamat Sekolah', 'Nama Guru', 'Nama Kepala Sekolah',
+                'Link TTD Guru', 'Link TTD Kepala Sekolah'
+            ];
+
+            keys.forEach(key => {
+                const input = document.getElementById('setting-' + key);
+                if (input && data[key]) {
+                    input.value = data[key];
+                }
+            });
+        }
+
+        // ==========================================
+        // LOGIKA DINAMIS CAPAIAN PEMBELAJARAN (CP)
+        // ==========================================
+
+        function fetchDataCP() {
+            fetch(GITHUB_JSON_URL)
+                .then(response => response.json())
+                .then(data => {
+                    window.appData.parsedCP = parseRawCP(data);
+                    console.log("Data CP berhasil dimuat.");
+                    initCPDropdowns();
+                })
+                .catch(error => {
+                    console.error("Gagal memuat data CP:", error);
+                    document.getElementById('cp-text-display').textContent = "Gagal memuat data Capaian Pembelajaran. Periksa koneksi internet Anda.";
+                });
+        }
+
+        function parseRawCP(data) {
+            const parsed = {};
+            Object.keys(data).forEach(mapel => {
+                parsed[mapel] = {};
+                let fullText = Object.values(data[mapel]).join('\u200b');
+
+                let regex = /Pada akhir Fase ([A-F])(.*?)(?=Pada akhir Fase [A-F]|$)/gis;
+                let matches = [...fullText.matchAll(regex)];
+
+                matches.forEach(m => {
+                    let fase = 'Fase ' + m[1].toUpperCase();
+                    let block = m[2];
+                    let parts = block.split('\u200b').map(s => s.trim()).filter(s => s.length > 0);
+
+                    parsed[mapel][fase] = {};
+                    for (let i = 1; i < parts.length; i++) {
+                        let p = parts[i].replace(/\s+\d+\.\d*\.?$/, '').replace(/[●\.]+$/, '').trim();
+                        if (!p) continue;
+
+                        if (p.length < 50 && i + 1 < parts.length) {
+                            let nextP = parts[i + 1].replace(/\s+\d+\.\d*\.?$/, '').replace(/[●\.]+$/, '').trim();
+                            if (nextP.length > 50 || i + 2 >= parts.length) {
+                                parsed[mapel][fase][p] = nextP;
+                                i++;
+                                continue;
+                            }
+                        }
+
+                        let words = p.split(' ');
+                        let shortTitle = words.slice(0, 7).join(' ') + (words.length > 7 ? '...' : '');
+                        parsed[mapel][fase][shortTitle] = p;
+                    }
+                });
+            });
+            return parsed;
+        }
+
+        function initCPDropdowns() {
+            const selMapel = document.getElementById('filter-mapel');
+            const selFase = document.getElementById('filter-fase');
+            const inputElemen = document.getElementById('filter-elemen');
+            const textDisplay = document.getElementById('cp-text-display');
+
+            // Custom select elements
+            const customWrapper = document.getElementById('custom-elemen-wrapper');
+            const customTrigger = document.getElementById('custom-elemen-trigger');
+            const customText = document.getElementById('custom-elemen-text');
+            const customOptions = document.getElementById('custom-elemen-options');
+
+            // 1. Populate Mapel
+            selMapel.innerHTML = '<option value="" disabled selected>Pilih Mata Pelajaran...</option>';
+            const nilaiMapel = document.getElementById('nilai-mapel');
+            if (nilaiMapel) {
+                nilaiMapel.innerHTML = '<option value="" disabled selected>Pilih Mata Pelajaran...</option>';
+            }
+
+            const raporMapel = document.getElementById('rapor-mapel');
+            if (raporMapel) {
+                raporMapel.innerHTML = '<option value="" disabled selected>Pilih Mata Pelajaran...</option>';
+            }
+
+            Object.keys(window.appData.parsedCP).sort().forEach(mapel => {
+                const opt = document.createElement('option');
+                opt.value = mapel;
+                opt.textContent = mapel;
+                selMapel.appendChild(opt);
+
+                if (nilaiMapel) {
+                    const optNilai = document.createElement('option');
+                    optNilai.value = mapel;
+                    optNilai.textContent = mapel;
+                    nilaiMapel.appendChild(optNilai);
+                }
+
+                if (raporMapel) {
+                    const optRapor = document.createElement('option');
+                    optRapor.value = mapel;
+                    optRapor.textContent = mapel;
+                    raporMapel.appendChild(optRapor);
+                }
+
+                const rekapMapel = document.getElementById('rekap-nilai-mapel');
+                if (rekapMapel) {
+                    const optRekap = document.createElement('option');
+                    optRekap.value = mapel;
+                    optRekap.textContent = mapel;
+                    rekapMapel.appendChild(optRekap);
+                }
+            });
+
+            // Event: Mapel changed -> Populate Fase
+            selMapel.addEventListener('change', function () {
+                const mapel = this.value;
+                selFase.innerHTML = '<option value="" disabled selected>Pilih Fase...</option>';
+                resetCustomElemen();
+                textDisplay.textContent = "Silakan pilih Elemen.";
+
+                if (window.appData.parsedCP[mapel]) {
+                    Object.keys(window.appData.parsedCP[mapel]).sort().forEach(fase => {
+                        const opt = document.createElement('option');
+                        opt.value = fase;
+                        opt.textContent = fase;
+                        selFase.appendChild(opt);
+                    });
+                }
+            });
+
+            // Event: Fase changed -> Populate Elemen (Custom Select)
+            selFase.addEventListener('change', function () {
+                const mapel = selMapel.value;
+                const fase = this.value;
+                resetCustomElemen();
+                textDisplay.textContent = "Silakan pilih Elemen.";
+
+                if (window.appData.parsedCP[mapel] && window.appData.parsedCP[mapel][fase]) {
+                    Object.keys(window.appData.parsedCP[mapel][fase]).forEach(elemen => {
+                        const optDiv = document.createElement('div');
+                        optDiv.className = 'custom-option';
+                        optDiv.textContent = elemen;
+                        optDiv.dataset.value = elemen;
+
+                        optDiv.addEventListener('click', function () {
+                            inputElemen.value = elemen;
+                            customText.textContent = elemen;
+                            customOptions.classList.remove('open');
+
+                            // Update CP Text
+                            if (window.appData.parsedCP[mapel][fase][elemen]) {
+                                textDisplay.textContent = window.appData.parsedCP[mapel][fase][elemen];
+                            }
+                        });
+
+                        customOptions.appendChild(optDiv);
+                    });
+                }
+            });
+
+            // Custom Select Interaction
+            customTrigger.addEventListener('click', function (e) {
+                e.stopPropagation();
+                customOptions.classList.toggle('open');
+            });
+
+            document.addEventListener('click', function (e) {
+                if (!customWrapper.contains(e.target)) {
+                    customOptions.classList.remove('open');
+                }
+            });
+
+            function resetCustomElemen() {
+                customOptions.innerHTML = '';
+                customText.textContent = 'Pilih Elemen...';
+                inputElemen.value = '';
+            }
+
+            // Set default ke Bahasa Indonesia jika ada
+            if (window.appData.parsedCP['Bahasa Indonesia']) {
+                selMapel.value = 'Bahasa Indonesia';
+                selMapel.dispatchEvent(new Event('change'));
+            }
+        }
+
+        // ==========================================
+        // LOGIKA DINAMIS ALUR TUJUAN PEMBELAJARAN (ATP)
+        // ==========================================
+
+        function loadDataATP() {
+            const atpBody = document.getElementById('atp-grid-container');
+            if (atpBody) atpBody.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-light); padding: 24px;">Memuat data ATP dari server...</div>';
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run.withSuccessHandler(function (response) {
+                    if (response.success) {
+                        window.appData.atp = parseDataATP(response.data);
+                        renderGridATP();
+                    } else {
+                        console.error("Gagal memuat ATP:", response.message);
+                        if (atpBody) atpBody.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: red; padding: 24px;">Gagal memuat data ATP.</div>';
+                    }
+                }).getSheetData('Data_ATP');
+            } else {
+                // Mock data lokal
+                window.appData.atp = [
+                    { kode: "10.1", tp: "Mengevaluasi informasi yang tidak akurat dan bias...", materi: "Teks Negosiasi", waktu: "4 JP" },
+                    { kode: "10.2", tp: "Menulis teks negosiasi logis, kritis...", materi: "Teks Negosiasi (Menulis)", waktu: "6 JP" }
+                ];
+                setTimeout(renderGridATP, 500);
+            }
+        }
+
+        function parseDataATP(rawData) {
+            if (!rawData || rawData.length <= 1) return [];
+            let parsed = [];
+            for (let i = 1; i < rawData.length; i++) {
+                let row = rawData[i];
+                parsed.push({
+                    kode: row[0] || '',
+                    tp: row[1] || '',
+                    materi: row[2] || '',
+                    waktu: row[3] || '',
+                    linkFile: row[4] || ''
+                });
+            }
+            return parsed;
+        }
+
+        function renderGridATP() {
+            const atpContainer = document.getElementById('atp-grid-container');
+            if (!atpContainer) return;
+
+            atpContainer.innerHTML = '';
+
+            if (window.appData.atp.length === 0) {
+                atpContainer.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: #64748b; padding: 40px;">Belum ada data Alur Tujuan Pembelajaran.</div>';
+                return;
+            }
+
+            window.appData.atp.forEach(atp => {
+                const card = document.createElement('div');
+                card.className = 'atp-card';
+
+                let previewHTML = '';
+                if (atp.linkFile) {
+                    let embedLink = atp.linkFile;
+                    if (embedLink.includes('drive.google.com') && embedLink.includes('/view')) {
+                        embedLink = embedLink.replace('/view', '/preview');
+                    }
+                    previewHTML = `<div class="atp-card-preview"><iframe src="${embedLink}" loading="lazy"></iframe></div>`;
+                } else {
+                    previewHTML = `<div class="atp-card-preview"><div class="atp-no-file"><svg width="40" height="40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>Tidak ada file</div></div>`;
+                }
+
+                card.innerHTML = `
+                <div class="atp-card-header">
+                    <h4>Kode: ${atp.kode}</h4>
+                    <div class="atp-card-actions">
+                        ${atp.linkFile ? `<a href="${atp.linkFile}" target="_blank" class="btn-icon" title="Buka File"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg></a>` : ''}
+                        <button class="btn-icon btn-edit" onclick="editATP('${atp.kode}')" title="Edit"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
+                        <button class="btn-icon btn-delete" onclick="konfirmasiHapusATP('${atp.kode}')" title="Hapus"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                    </div>
+                </div>
+                ${previewHTML}
+                <div class="atp-card-body">
+                    <p><strong>Tujuan Pembelajaran:</strong><br>${atp.tp}</p>
+                    <div class="atp-card-meta">
+                        <span><strong>Materi:</strong> ${atp.materi}</span>
+                        <span><strong>Waktu:</strong> ${atp.waktu}</span>
+                    </div>
+                </div>
+            `;
+                atpContainer.appendChild(card);
+            });
+        }
+
+        // Modal Handlers ATP
+        window.showModalATP = function () {
+            document.getElementById('atpMode').value = 'add';
+            document.getElementById('modalATPTitle').textContent = 'Tambah ATP Baru';
+            document.getElementById('formATP').reset();
+            document.getElementById('modalATP').classList.add('active');
+        };
+
+        window.closeModalATP = function () {
+            document.getElementById('modalATP').classList.remove('active');
+        };
+
+        window.editATP = function (kode) {
+            const atpData = window.appData.atp.find(a => a.kode == kode);
+            if (atpData) {
+                document.getElementById('atpMode').value = 'edit';
+                document.getElementById('atpKodeLama').value = atpData.kode;
+                document.getElementById('modalATPTitle').textContent = 'Edit ATP';
+
+                document.getElementById('atpKode').value = atpData.kode;
+                document.getElementById('atpTp').value = atpData.tp;
+                document.getElementById('atpMateri').value = atpData.materi;
+                document.getElementById('atpWaktu').value = atpData.waktu;
+
+                document.getElementById('modalATP').classList.add('active');
+            }
+        };
+
+        window.simpanATP = function () {
+            const form = document.getElementById('formATP');
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+
+            const mode = document.getElementById('atpMode').value;
+            const btn = document.getElementById('btnSimpanATP');
+            const originalText = btn.textContent;
+            btn.textContent = "Menyimpan...";
+            btn.disabled = true;
+
+            const dataBaru = {
+                kode: document.getElementById('atpKode').value,
+                tp: document.getElementById('atpTp').value,
+                materi: document.getElementById('atpMateri').value,
+                waktu: document.getElementById('atpWaktu').value
+            };
+
+            const fileInput = document.getElementById('atpFile');
+            if (fileInput && fileInput.files.length > 0) {
+                const file = fileInput.files[0];
+                if (file.size > 5 * 1024 * 1024) { // 5MB limit
+                    Swal.fire({ title: 'Perhatian', text: 'Ukuran file tidak boleh lebih dari 5MB.', icon: 'warning' });
+                    btn.textContent = originalText;
+                    btn.disabled = false;
+                    return;
+                }
+
+                btn.textContent = "Mengupload & Menyimpan...";
+
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    const dataURL = e.target.result;
+                    const base64Data = dataURL.split(',')[1];
+
+                    dataBaru.fileData = base64Data;
+                    dataBaru.fileName = file.name;
+                    dataBaru.mimeType = file.type;
+
+                    sendSimpanATPRequest(mode, dataBaru, btn, originalText);
+                };
+                reader.readAsDataURL(file);
+            } else {
+                sendSimpanATPRequest(mode, dataBaru, btn, originalText);
+            }
+        };
+
+        function sendSimpanATPRequest(mode, dataBaru, btn, originalText) {
+            if (typeof google !== 'undefined' && google.script) {
+                if (mode === 'add') {
+                    google.script.run.withSuccessHandler(res => {
+                        btn.textContent = originalText;
+                        btn.disabled = false;
+                        if (res.success) {
+                            closeModalATP();
+                            loadDataATP();
+                            Swal.fire({ title: 'Berhasil', text: 'ATP berhasil disimpan!', icon: 'success', timer: 1500, showConfirmButton: false });
+                        } else {
+                            Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
+                        }
+                    }).tambahATP(dataBaru);
+                } else {
+                    const kodeLama = document.getElementById('atpKodeLama').value;
+                    google.script.run.withSuccessHandler(res => {
+                        btn.textContent = originalText;
+                        btn.disabled = false;
+                        if (res.success) {
+                            closeModalATP();
+                            loadDataATP();
+                            Swal.fire({ title: 'Berhasil', text: 'ATP berhasil diperbarui!', icon: 'success', timer: 1500, showConfirmButton: false });
+                        } else {
+                            Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
+                        }
+                    }).editATP(kodeLama, dataBaru);
+                }
+            } else {
+                setTimeout(() => {
+                    if (mode === 'add') {
+                        if (dataBaru.fileData) dataBaru.linkFile = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+                        window.appData.atp.push(dataBaru);
+                    } else {
+                        const kodeLama = document.getElementById('atpKodeLama').value;
+                        const index = window.appData.atp.findIndex(a => a.kode == kodeLama);
+                        if (index > -1) {
+                            if (dataBaru.fileData) dataBaru.linkFile = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+                            else dataBaru.linkFile = window.appData.atp[index].linkFile;
+                            window.appData.atp[index] = dataBaru;
+                        }
+                    }
+                    btn.textContent = originalText;
+                    btn.disabled = false;
+                    closeModalATP();
+                    renderGridATP();
+                }, 500);
+            }
+        }
+
+        window.konfirmasiHapusATP = function (kode) {
+            Swal.fire({
+                title: 'Apakah Anda yakin?',
+                text: `Anda akan menghapus ATP dengan Kode ${kode}?`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#3085d6',
+                confirmButtonText: 'Ya, hapus!',
+                cancelButtonText: 'Batal'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    if (typeof google !== 'undefined' && google.script) {
+                        google.script.run.withSuccessHandler(res => {
+                            if (res.success) {
+                                loadDataATP();
+                                Swal.fire('Terhapus!', 'Data ATP berhasil dihapus.', 'success');
+                            } else {
+                                Swal.fire('Gagal', res.message, 'error');
+                            }
+                        }).hapusATP(kode);
+                    } else {
+                        window.appData.atp = window.appData.atp.filter(a => a.kode != kode);
+                        renderGridATP();
+                        Swal.fire('Terhapus!', 'Data ATP berhasil dihapus secara lokal.', 'success');
+                    }
+                }
+            });
+        };
+
+        function parseNilaiResponse(response) {
+            // getDataNilai di server mengembalikan array langsung (format asli)
+            if (Array.isArray(response)) {
+                return response;
+            }
+            // Fallback: jika versi baru mengembalikan {success, data}
+            if (response && Array.isArray(response.data)) {
+                return response.data;
+            }
+            return [];
+        }
+
+        function loadBukuNilai() {
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(function (response) {
+                        window.appData.nilaiData = parseNilaiResponse(response);
+                        console.log("Data Nilai Ter-load:", window.appData.nilaiData.length, "baris");
+                        if (typeof renderRekapNilaiTable === 'function') {
+                            renderRekapNilaiTable();
+                        }
+                        if (typeof window.syncBukuNilaiUI === 'function') {
+                            window.syncBukuNilaiUI();
+                        }
+                    })
+                    .withFailureHandler(function (error) {
+                        console.error("Gagal load Buku Nilai:", error);
+                        window.appData.nilaiData = [];
+                    })
+                    .getDataNilai();
+            }
+        }
+
+        function parseDataSiswa(rawData) {
+            if (!rawData || rawData.length <= 1) {
+                console.warn("Data siswa kosong atau hanya berisi header.");
+                return;
+            }
+
+            // Hapus header (baris pertama)
+            const headers = rawData[0];
+            const rows = rawData.slice(1);
+
+            const parsedSiswa = [];
+            const uniqueKelas = new Set();
+
+            rows.forEach(row => {
+                // Asumsi urutan kolom: Kelas(0), NIS(1), Nama(2), L/P(3), Menu(4)
+                const kelas = row[0] ? row[0].toString().trim() : '';
+                const nis = row[1] ? row[1].toString().trim() : '';
+                const nama = row[2] ? row[2].toString().trim() : '';
+                const jk = row[3] ? row[3].toString().trim() : '';
+                const menu = row[4] ? row[4].toString().trim() : '';
+
+                if (kelas && nama) {
+                    parsedSiswa.push({ kelas, nis, nama, jk, menu });
+                    uniqueKelas.add(kelas);
+                }
+            });
+
+            window.appData.siswa = parsedSiswa;
+            // Urutkan kelas secara alfabetis
+            window.appData.kelasList = Array.from(uniqueKelas).sort();
+
+            console.log("Data Siswa Ter-load:", window.appData.siswa.length, "siswa");
+
+            populateKelasDropdowns();
+            populateMenuDropdown();
+            updateDashboardStats();
+        }
+
+        function updateDashboardStats() {
+            const totalKelasEl = document.getElementById('dash-total-kelas');
+            const totalSiswaEl = document.getElementById('dash-total-siswa');
+            const totalModulEl = document.getElementById('dash-total-modul');
+
+            if (totalKelasEl) totalKelasEl.textContent = (window.appData.kelasList && window.appData.kelasList.length) || 0;
+            if (totalSiswaEl) totalSiswaEl.textContent = (window.appData.siswa && window.appData.siswa.length) || 0;
+            if (totalModulEl) totalModulEl.textContent = (window.appData.modul && window.appData.modul.length) || 0;
+        }
+
+        function populateMenuDropdown() {
+            const dropdowns = document.querySelectorAll('.dynamic-menu-select');
+
+            const uniqueMenus = new Set();
+            window.appData.siswa.forEach(s => {
+                if (s.menu && s.menu.trim() !== '') {
+                    uniqueMenus.add(s.menu.trim());
+                }
+            });
+
+            dropdowns.forEach(menuSelect => {
+                const currentValue = menuSelect.value;
+                menuSelect.innerHTML = '<option value="">Semua Menu</option>';
+
+                Array.from(uniqueMenus).sort().forEach(menu => {
+                    const opt = document.createElement('option');
+                    opt.value = menu;
+                    opt.textContent = menu;
+                    menuSelect.appendChild(opt);
+                });
+
+                if (Array.from(uniqueMenus).includes(currentValue)) {
+                    menuSelect.value = currentValue;
+                }
+
+                menuSelect.onchange = function (e) {
+                    const selectedMenu = e.target.value;
+                    const selectId = this.id;
+
+                    if (selectId === 'datasiswa-menu') {
+                        window.appData.siswaPage = 1; // Reset page on menu change
+                        renderDataSiswa(document.getElementById('datasiswa-kelas').value);
+                    } else if (selectId === 'jurnal-menu') {
+                        renderJurnalStudents(document.getElementById('jurnal-kelas').value);
+                    } else if (selectId === 'g7-menu') {
+                        window.appData.g7Page = 1;
+                        renderG7Students(document.getElementById('g7-kelas').value);
+                    }
+                };
+            });
+        }
+
+        function populateKelasDropdowns() {
+            const dropdowns = document.querySelectorAll('.dynamic-kelas-select');
+
+            dropdowns.forEach(select => {
+                const currentValue = select.value;
+                const defaultOption = select.options[0];
+                select.innerHTML = '';
+                select.appendChild(defaultOption);
+
+                if (select.id === 'rekap-kelas' || select.id === 'rekap-nilai-kelas') {
+                    const optSemua = document.createElement('option');
+                    optSemua.value = 'Semua Kelas';
+                    optSemua.textContent = 'Semua Kelas';
+                    select.appendChild(optSemua);
+                }
+
+                window.appData.kelasList.forEach(kelas => {
+                    const opt = document.createElement('option');
+                    opt.value = kelas;
+                    opt.textContent = kelas;
+                    select.appendChild(opt);
+                });
+
+                if (window.appData.kelasList.includes(currentValue)) {
+                    select.value = currentValue;
+                }
+
+                // Gunakan onchange agar tidak terjadi duplikasi event listener
+                select.onchange = function (e) {
+                    const selectedKelas = e.target.value;
+                    const selectId = this.id;
+
+                    if (selectId === 'jurnal-kelas') {
+                        renderJurnalStudents(selectedKelas);
+                    } else if (selectId === 'g7-kelas') {
+                        window.appData.g7Page = 1;
+                        renderG7Students(selectedKelas);
+                    } else if (selectId === 'nilai-kelas') {
+                        renderNilaiStudents(selectedKelas);
+                    } else if (selectId === 'rapor-kelas') {
+                        window.appData.raporPage = 1;
+                        if (typeof window.renderRaporTable === 'function') {
+                            window.renderRaporTable();
+                        }
+                    } else if (selectId === 'datasiswa-kelas') {
+                        window.appData.siswaPage = 1; // Reset page on class change
+                        renderDataSiswa(selectedKelas);
+                    }
+                };
+
+                // Trigger render untuk data awal jika ada nilai terpilih
+                if (select.value) {
+                    select.dispatchEvent(new Event('change'));
+                }
+            });
+        }
+
+        // ==========================================
+        // OBSERVASI G7KAIH LOGIC
+        // ==========================================
+
+        const btnSimpanG7Kaih = document.getElementById('btn-simpan-g7kaih');
+        if (btnSimpanG7Kaih) {
+            btnSimpanG7Kaih.addEventListener('click', simpanObservasiG7);
+        }
+
+        function simpanObservasiG7() {
+            const tanggal = document.getElementById('g7-tanggal').value;
+            const kelas = document.getElementById('g7-kelas').value;
+
+            if (!tanggal || !kelas) {
+                Swal.fire('Peringatan', 'Harap lengkapi Tanggal Observasi dan Kelas terlebih dahulu.', 'warning');
+                return;
+            }
+
+            const activeChip = document.querySelector('.g7-chips .g7-chip.active');
+            const fokus = activeChip ? activeChip.textContent.trim() : '';
+
+            const tbody = document.getElementById('g7-student-tbody');
+            const rows = tbody.querySelectorAll('tr');
+            const arraySiswa = [];
+
+            let hasValidData = false;
+
+            rows.forEach(tr => {
+                const nisElem = tr.querySelector('.student-nis');
+                if (!nisElem) return; // Empty state row
+
+                const nis = nisElem.textContent.trim();
+                const nama = tr.querySelector('.student-name').textContent.trim();
+                const catatan = tr.querySelector('.catatan-input').value.trim();
+                const predikat = tr.querySelector('.predikat-select').value;
+
+                // Save if they filled at least one of the fields
+                if (catatan !== '' || predikat !== '') {
+                    hasValidData = true;
+                }
+
+                arraySiswa.push({ nis, nama, catatan, predikat });
+            });
+
+            if (arraySiswa.length === 0) {
+                Swal.fire('Peringatan', 'Tidak ada daftar siswa untuk disimpan.', 'warning');
+                return;
+            }
+
+            if (!hasValidData) {
+                Swal.fire('Peringatan', 'Anda belum mengisi satupun catatan atau predikat.', 'warning');
+                return;
+            }
+
+            const metaData = { tanggal, kelas, fokus };
+
+            Swal.fire({
+                title: 'Menyimpan...',
+                allowOutsideClick: false,
+                didOpen: () => { Swal.showLoading(); }
+            });
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res.success) {
+                            Swal.fire('Berhasil!', res.message, 'success');
+                            // Reset formulir input text dan select tapi tidak kelasnya
+                            rows.forEach(tr => {
+                                const catatanInput = tr.querySelector('.catatan-input');
+                                const predikatSelect = tr.querySelector('.predikat-select');
+                                if (catatanInput) catatanInput.value = '';
+                                if (predikatSelect) predikatSelect.value = '';
+                            });
+                        } else {
+                            Swal.fire('Gagal', res.message, 'error');
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        Swal.fire('Error', err.message, 'error');
+                    })
+                    .simpanDataG7KAIH(metaData, arraySiswa);
+            } else {
+                setTimeout(() => {
+                    Swal.fire('Mode Lokal', 'Data Observasi G7KAIH disimulasikan tersimpan.', 'success');
+                }, 500);
+            }
+        }
+
+        // ==========================================
+        // MANAJEMEN TP (BUKU NILAI)
+        // ==========================================
+
+        function renderTPManager() {
+            const container = document.getElementById('tp-manager-container');
+            if (!container) return;
+
+            let html = '';
+            window.appData.currentTPs.forEach((tp, index) => {
+                html += `
+                <div style="display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px;">
+                    <div style="font-weight: 600; min-width: 45px; margin-top: 8px;">TP ${index + 1}</div>
+                    <textarea class="catatan-input" rows="2" data-index="${index}" placeholder="Contoh: Memahami teks negosiasi..." style="flex: 1; resize: vertical;" oninput="window.appData.currentTPs[${index}] = this.value;" id="tp-input-${index}">${tp}</textarea>
+                    <div style="display: flex; gap: 4px; margin-top: 8px;">
+                        <button type="button" class="btn-icon btn-edit" title="Edit TP" onclick="document.getElementById('tp-input-${index}').focus()">
+                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                        </button>
+                        <button type="button" class="btn-icon btn-delete" title="Hapus TP" onclick="window.removeTP(event, ${index})" ${window.appData.currentTPs.length === 1 ? 'disabled' : ''}>
+                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </div>
+                </div>
+                `;
+            });
+            container.innerHTML = html;
+
+            // Render table head dynamically
+            renderNilaiTableHead();
+
+            // Re-render students table if class is selected
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            if (kelas) {
+                renderNilaiStudents(kelas);
+            }
+        }
+
+        window.addTP = function () {
+            if (window.appData.currentTPs.length >= 10) {
+                Swal.fire('Batas Maksimal', 'Anda hanya dapat menambahkan maksimal 10 TP.', 'warning');
+                return;
+            }
+            window.appData.currentTPs.push('');
+            renderTPManager();
+        };
+
+        window.removeTP = function (event, index) {
+            if (event) event.preventDefault();
+
+            if (window.appData.currentTPs.length > 1) {
+                window.appData.currentTPs.splice(index, 1);
+                renderTPManager();
+            } else {
+                Swal.fire('Peringatan', 'Minimal harus ada 1 TP.', 'warning');
+            }
+        };
+
+        const btnAddTP = document.getElementById('btn-add-tp');
+        if (btnAddTP) {
+            btnAddTP.addEventListener('click', window.addTP);
+        }
+
+        function renderNilaiTableHead() {
+            const tr = document.getElementById('nilai-table-head');
+            if (!tr) return;
+
+            let html = `
+                <th style="width: 50px;">No</th>
+                <th style="width: 200px; text-align: left;">Nama Siswa</th>
+            `;
+
+            window.appData.currentTPs.forEach((_, i) => {
+                html += `<th>TP ${i + 1}</th>`;
+            });
+
+            html += `<th style="background:#eef2ff;">Rata-rata</th>`;
+            tr.innerHTML = html;
+        }
+
+        // Initialize TP Manager on load
+        if (document.getElementById('tp-manager-container')) {
+            renderTPManager();
+        }
+
+        // ==========================================
+        // BUKU NILAI (ASESMEN) LOGIC
+        // ==========================================
+
+        window.switchAsesmenTab = function (tabName, btnElement) {
+            window.appData.activeAsesmenTab = tabName;
+            const buttons = document.querySelectorAll('.bn-tab-btn');
+            buttons.forEach(btn => btn.classList.remove('active'));
+            if (btnElement) {
+                btnElement.classList.add('active');
+            } else {
+                buttons.forEach(btn => {
+                    if (btn.textContent.includes(tabName) || (tabName === 'Formatif' && btn.textContent.includes('Formatif'))) {
+                        btn.classList.add('active');
+                    }
+                });
+            }
+            // re-render if class & mapel selected
+            const k = document.getElementById('nilai-kelas')?.value;
+            const m = document.getElementById('nilai-mapel')?.value;
+            if (k && m) {
+                syncBukuNilaiUI();
+            }
+        };
+
+        const btnSimpanNilai = document.getElementById('btn-simpan-nilai');
+        const btnMuatNilai = document.getElementById('btn-muat-nilai');
+        if (btnSimpanNilai) {
+            btnSimpanNilai.addEventListener('click', simpanBukuNilai);
+        }
+
+        if (btnMuatNilai) {
+            btnMuatNilai.addEventListener('click', syncBukuNilaiUI);
+        }
+
+        function syncBukuNilaiUI() {
+            const k = document.getElementById('nilai-kelas')?.value;
+            const m = document.getElementById('nilai-mapel')?.value;
+            const a = window.appData.activeAsesmenTab;
+
+            if (!k || !m) {
+                Swal.fire('Peringatan', 'Harap lengkapi Kelas dan Mata Pelajaran terlebih dahulu.', 'warning');
+                return;
+            }
+
+            Swal.fire({
+                title: 'Memuat Data...',
+                text: 'Sedang mengambil data terbaru dari Spreadsheet.',
+                allowOutsideClick: false,
+                didOpen: () => { Swal.showLoading(); }
+            });
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(function (response) {
+                        if (response.success) {
+                            window.appData.currentScores = response.scores || {};
+                            const deskripsiStr = response.deskripsiTP || '';
+                            if (deskripsiStr) {
+                                const parts = deskripsiStr.split(' | ');
+                                const newTps = parts.map(p => {
+                                    const splitPoint = p.indexOf(': ');
+                                    return splitPoint > -1 ? p.substring(splitPoint + 2) : p;
+                                });
+                                window.appData.currentTPs = newTps.length > 0 ? newTps : [''];
+                            } else {
+                                window.appData.currentTPs = [''];
+                            }
+
+                            // Re-render UI
+                            renderTPManager();
+                            renderNilaiStudents(k);
+                            Swal.fire('Berhasil', 'Data berhasil dimuat dari Spreadsheet.', 'success');
+                        } else {
+                            Swal.fire('Gagal', response.message || 'Gagal mengambil data', 'error');
+                        }
+                    })
+                    .withFailureHandler(function (error) {
+                        console.error("Gagal load spesifik:", error);
+                        Swal.fire('Gagal', 'Terjadi kesalahan sistem.', 'error');
+                    })
+                    .getNilaiSpesifik(k, m, a);
+            } else {
+                Swal.fire('Info', 'Hanya berjalan di Google Apps Script', 'info');
+            }
+        }
+
+        function simpanBukuNilai() {
+            const kelas = document.getElementById('nilai-kelas').value;
+            const mapel = document.getElementById('nilai-mapel').value;
+            const asesmen = window.appData.activeAsesmenTab;
+
+            if (!kelas || !mapel) {
+                Swal.fire('Peringatan', 'Harap lengkapi Kelas dan Mata Pelajaran.', 'warning');
+                return;
+            }
+
+            const tbody = document.getElementById('nilai-student-tbody');
+            const rows = tbody.querySelectorAll('tr[data-nis]');
+            const arraySiswa = [];
+
+            let hasValidData = false;
+
+            // Build Deskripsi TP String
+            const deskripsiTps = window.appData.currentTPs.map((tp, i) => `TP ${i + 1}: ${tp.trim() || '-'}`).join(' | ');
+
+            rows.forEach(tr => {
+                const nis = tr.getAttribute('data-nis');
+                if (!nis) return;
+
+                const namaDiv = tr.querySelector('td:nth-child(2) div:first-child');
+                const nama = namaDiv ? namaDiv.textContent.trim() : '';
+
+                const rataBadge = tr.querySelector('.rata-rata-badge');
+                const rata = rataBadge ? rataBadge.textContent.trim() : '0.0';
+
+                const scores = [];
+                const inputs = tr.querySelectorAll('.grade-input-dynamic');
+                inputs.forEach(input => {
+                    const val = input.value.trim();
+                    scores.push(val);
+                    if (val !== '') hasValidData = true;
+                });
+
+                arraySiswa.push({ nis, nama, scores, rata });
+            });
+
+            if (arraySiswa.length === 0) {
+                Swal.fire('Peringatan', 'Tidak ada daftar siswa untuk disimpan.', 'warning');
+                return;
+            }
+
+            if (!hasValidData) {
+                Swal.fire('Peringatan', 'Anda belum mengisi satupun nilai siswa.', 'warning');
+                return;
+            }
+
+            const metaData = { kelas, mapel, asesmen, deskripsiTP: deskripsiTps };
+
+            Swal.fire({
+                title: 'Menyimpan...',
+                allowOutsideClick: false,
+                didOpen: () => { Swal.showLoading(); }
+            });
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res.success) {
+                            Swal.fire('Berhasil!', res.message, 'success');
+                            if (typeof loadBukuNilai === 'function') loadBukuNilai();
+                        } else {
+                            Swal.fire('Gagal', res.message, 'error');
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        Swal.fire('Error', err.message, 'error');
+                    })
+                    .simpanBukuNilai(metaData, arraySiswa);
+            } else {
+                setTimeout(() => {
+                    Swal.fire('Mode Lokal', 'Data Nilai disimulasikan tersimpan.', 'success');
+                }, 500);
+            }
+        }
+
+        window.exportBukuNilai = function () {
+            const kelas = document.getElementById('nilai-kelas').value;
+            const mapel = document.getElementById('nilai-mapel').value;
+            const asesmen = window.appData.activeAsesmenTab;
+
+            if (!kelas || !mapel) {
+                Swal.fire('Peringatan', 'Pilih Kelas dan Mata Pelajaran untuk di-export.', 'warning');
+                return;
+            }
+
+            const tbody = document.getElementById('nilai-student-tbody');
+            const rows = tbody.querySelectorAll('tr.nilai-row');
+            if (rows.length === 0) {
+                Swal.fire('Peringatan', 'Tidak ada data siswa untuk diexport.', 'warning');
+                return;
+            }
+
+            const dataToExport = [];
+            rows.forEach(tr => {
+                const rowObj = {
+                    "NIS": tr.querySelector('.student-nis').textContent.trim(),
+                    "Nama Siswa": tr.querySelector('.student-name').textContent.trim()
+                };
+
+                const inputs = tr.querySelectorAll('.grade-input-dynamic');
+                inputs.forEach((input, i) => {
+                    const tpDesc = window.appData.currentTPs[i] ? window.appData.currentTPs[i].trim() : '';
+                    const colName = `TP ${i + 1}${tpDesc ? ': ' + tpDesc : ''}`;
+                    rowObj[colName] = input.value || "";
+                });
+
+                dataToExport.push(rowObj);
+            });
+
+            const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "Nilai");
+            XLSX.writeFile(workbook, `Template_Nilai_${kelas}_${asesmen}.xlsx`);
+        }
+
+        const importNilaiFileInput = document.getElementById('importNilaiFile');
+        if (importNilaiFileInput) {
+            importNilaiFileInput.addEventListener('change', function (e) {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+
+                    const tbody = document.getElementById('nilai-student-tbody');
+                    const rows = tbody.querySelectorAll('tr.nilai-row');
+
+                    jsonData.forEach(row => {
+                        const nisExcel = row['NIS'] ? row['NIS'].toString().trim() : '';
+                        if (nisExcel) {
+                            rows.forEach(tr => {
+                                const nisElem = tr.querySelector('.student-nis');
+                                if (nisElem && nisElem.textContent.trim() === nisExcel) {
+                                    const inputs = tr.querySelectorAll('.grade-input-dynamic');
+
+                                    // Map based on JSON keys that start with "TP 1", "TP 2", etc.
+                                    Object.keys(row).forEach(key => {
+                                        const match = key.match(/^TP\s*(\d+)/i);
+                                        if (match) {
+                                            const index = parseInt(match[1]) - 1;
+                                            if (inputs[index] && row[key] !== undefined) {
+                                                inputs[index].value = row[key];
+                                                inputs[index].dispatchEvent(new Event('input'));
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                    });
+
+                    Swal.fire('Berhasil', 'Data nilai berhasil diimport dari Excel.', 'success');
+                    importNilaiFileInput.value = '';
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // ==========================================
+        // RENDER FUNCTIONS
+        // ==========================================
+
+        function getSiswaByKelas(kelas) {
+            if (!kelas) return window.appData.siswa;
+            return window.appData.siswa.filter(s => s.kelas === kelas);
+        }
+
+        // 0. Render untuk Data Siswa
+        function renderDataSiswa(kelas) {
+            const tbody = document.getElementById('datasiswa-tbody');
+            if (!tbody) return;
+
+            let siswa = getSiswaByKelas(kelas);
+
+            // Filter by Menu
+            const selectedMenu = document.getElementById('datasiswa-menu')?.value;
+            if (selectedMenu) {
+                siswa = siswa.filter(s => s.menu && s.menu.trim() === selectedMenu);
+            }
+
+            // Sort A-Z by nama
+            siswa.sort((a, b) => a.nama.localeCompare(b.nama));
+
+            if (siswa.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Tidak ada data siswa.</td></tr>';
+                const info = document.getElementById('datasiswa-info');
+                const pages = document.getElementById('datasiswa-pages');
+                const btnPrev = document.getElementById('datasiswa-prev');
+                const btnNext = document.getElementById('datasiswa-next');
+                if (info) info.textContent = 'Menampilkan 0 data';
+                if (pages) pages.innerHTML = '';
+                if (btnPrev) btnPrev.disabled = true;
+                if (btnNext) btnNext.disabled = true;
+                return;
+            }
+
+            // Pagination Logic
+            const totalPages = Math.ceil(siswa.length / window.appData.siswaPerPage);
+            if (window.appData.siswaPage > totalPages) window.appData.siswaPage = totalPages;
+            if (window.appData.siswaPage < 1) window.appData.siswaPage = 1;
+
+            const startIndex = (window.appData.siswaPage - 1) * window.appData.siswaPerPage;
+            const endIndex = startIndex + window.appData.siswaPerPage;
+            const paginatedSiswa = siswa.slice(startIndex, endIndex);
+
+            let html = '';
+            paginatedSiswa.forEach((s, index) => {
+                const globalIndex = startIndex + index + 1;
+                const jkBadge = s.jk.toUpperCase() === 'L' || s.jk.toUpperCase() === 'LAKI-LAKI'
+                    ? '<span style="background:#eef2ff; color:#4f46e5; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:600;">Laki-laki</span>'
+                    : '<span style="background:#fee2e2; color:#dc2626; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:600;">Perempuan</span>';
+                html += `
+                <tr>
+                    <td style="text-align: center;"><input type="checkbox" class="siswa-checkbox" value="${s.nis}" onclick="updateBulkDeleteBtn()"></td>
+                    <td>${globalIndex}</td>
+                    <td>${s.nis}</td>
+                    <td class="font-medium" style="color: var(--text-main); font-weight:600;">${s.nama}</td>
+                    <td>${jkBadge}</td>
+                    <td class="col-menu"><span style="font-weight:600; color:var(--text-main);">${s.menu || '-'}</span></td>
+                    <td>
+                        <div style="display:flex; gap:4px;">
+                            <button class="btn-icon btn-edit" title="Edit Siswa" onclick="openModalEdit('${s.nis}')"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
+                            <button class="btn-icon btn-delete" title="Hapus Siswa" onclick="hapusSiswaAction('${s.nis}', '${s.nama}')"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+            });
+            tbody.innerHTML = html;
+
+            const selectAllCheckbox = document.getElementById('selectAllSiswa');
+            if (selectAllCheckbox) selectAllCheckbox.checked = false;
+            if (typeof updateBulkDeleteBtn === 'function') updateBulkDeleteBtn();
+
+            // Update Pagination UI
+            const info = document.getElementById('datasiswa-info');
+            const pages = document.getElementById('datasiswa-pages');
+            const btnPrev = document.getElementById('datasiswa-prev');
+            const btnNext = document.getElementById('datasiswa-next');
+            if (info) info.textContent = `Menampilkan ${startIndex + 1}-${Math.min(endIndex, siswa.length)} dari ${siswa.length} data`;
+            if (pages) pages.textContent = `Halaman ${window.appData.siswaPage} dari ${totalPages}`;
+            if (btnPrev) btnPrev.disabled = window.appData.siswaPage === 1;
+            if (btnNext) btnNext.disabled = window.appData.siswaPage === totalPages;
+        }
+
+        // 1. Render untuk Jurnal Mengajar
+        function renderJurnalStudents(kelas) {
+            const container = document.getElementById('student-list-container');
+            if (!container) return;
+
+            let siswa = getSiswaByKelas(kelas);
+
+            // Filter by Menu (Jurnal)
+            const selectedMenu = document.getElementById('jurnal-menu')?.value;
+            if (selectedMenu) {
+                siswa = siswa.filter(s => s.menu && s.menu.trim() === selectedMenu);
+            }
+
+            // Sort A-Z by nama
+            siswa.sort((a, b) => a.nama.localeCompare(b.nama));
+
+            if (siswa.length === 0) {
+                container.innerHTML = '<div class="empty-state">Tidak ada data siswa untuk kelas / filter ini.</div>';
+                return;
+            }
+
+            let html = '';
+            siswa.forEach(s => {
+                const initial = s.nama.substring(0, 1).toUpperCase();
+                html += `
+                <div class="student-item" data-nis="${s.nis}">
+                    <div class="student-info">
+                        <div class="student-avatar">${initial}</div>
+                        <div>
+                            <div class="student-name">${s.nama}</div>
+                            <div class="student-nis">${s.nis}</div>
+                        </div>
+                    </div>
+                    <div class="attendance-chips">
+                        <button type="button" class="chip active h">H</button>
+                        <button type="button" class="chip s">S</button>
+                        <button type="button" class="chip i">I</button>
+                        <button type="button" class="chip a">A</button>
+                    </div>
+                </div>
+            `;
+            });
+            container.innerHTML = html;
+
+            // Pasang listener untuk chip kehadiran
+            container.querySelectorAll('.chip').forEach(chip => {
+                chip.addEventListener('click', function () {
+                    const parent = this.closest('.attendance-chips');
+                    parent.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+                    this.classList.add('active');
+                });
+            });
+        }
+
+        // 2. Render untuk Observasi G7KAIH
+        function renderG7Students(kelas) {
+            const tbody = document.getElementById('g7-student-tbody');
+            if (!tbody) return;
+
+            const selectedMenu = document.getElementById('g7-menu') ? document.getElementById('g7-menu').value : '';
+
+            let siswa = getSiswaByKelas(kelas);
+            if (selectedMenu) {
+                siswa = siswa.filter(s => s.menu === selectedMenu);
+            }
+
+            if (siswa.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">Tidak ada data siswa.</td></tr>';
+                const info = document.getElementById('g7-info');
+                const pages = document.getElementById('g7-pages');
+                const btnPrev = document.getElementById('g7-prev');
+                const btnNext = document.getElementById('g7-next');
+                if (info) info.textContent = 'Menampilkan 0 data';
+                if (pages) pages.innerHTML = '';
+                if (btnPrev) btnPrev.disabled = true;
+                if (btnNext) btnNext.disabled = true;
+                return;
+            }
+
+            // Pagination Logic
+            const totalPages = Math.ceil(siswa.length / window.appData.g7PerPage);
+            if (window.appData.g7Page > totalPages) window.appData.g7Page = totalPages;
+            if (window.appData.g7Page < 1) window.appData.g7Page = 1;
+
+            const startIndex = (window.appData.g7Page - 1) * window.appData.g7PerPage;
+            const endIndex = startIndex + window.appData.g7PerPage;
+            const paginatedSiswa = siswa.slice(startIndex, endIndex);
+
+            let html = '';
+            paginatedSiswa.forEach((s, index) => {
+                const globalIndex = startIndex + index + 1;
+                const initial = s.nama.substring(0, 1).toUpperCase();
+                // Variasi warna avatar agar tidak bosan
+                const bgColors = ['#eef2ff', '#fef3c7', '#dcfce7', '#fee2e2', '#f3e8ff'];
+                const textColors = ['#4f46e5', '#d97706', '#16a34a', '#dc2626', '#9333ea'];
+                const colorIdx = (globalIndex - 1) % bgColors.length;
+
+                html += `
+                <tr>
+                    <td>
+                        <div class="student-info">
+                            <div class="student-avatar" style="background:${bgColors[colorIdx]}; color:${textColors[colorIdx]}">${initial}</div>
+                            <div>
+                                <div class="student-name">${s.nama}</div>
+                                <div class="student-nis">${s.nis}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <textarea class="catatan-input" rows="2" placeholder="Tuliskan kejadian spesifik yang diamati terkait kebiasaan ini..."></textarea>
+                    </td>
+                    <td>
+                        <select class="predikat-select">
+                            <option value="" disabled selected>Pilih...</option>
+                            <option value="MB">Mulai Berkembang</option>
+                            <option value="BS">Berkembang Sesuai</option>
+                            <option value="SAB">Sangat Berkembang</option>
+                        </select>
+                    </td>
+                </tr>
+            `;
+            });
+            tbody.innerHTML = html;
+
+            // Update Pagination UI
+            const info = document.getElementById('g7-info');
+            const pages = document.getElementById('g7-pages');
+            const btnPrev = document.getElementById('g7-prev');
+            const btnNext = document.getElementById('g7-next');
+            if (info) info.textContent = `Menampilkan ${startIndex + 1}-${Math.min(endIndex, siswa.length)} dari ${siswa.length} data`;
+            if (pages) pages.textContent = `Halaman ${window.appData.g7Page} dari ${totalPages}`;
+            if (btnPrev) btnPrev.disabled = window.appData.g7Page === 1;
+            if (btnNext) btnNext.disabled = window.appData.g7Page === totalPages;
+        }
+
+        // 3. Render untuk Buku Nilai
+        function renderNilaiStudents(kelas) {
+            const tbody = document.getElementById('nilai-student-tbody');
+            if (!tbody) return;
+
+            const selectedMenu = document.getElementById('nilai-menu') ? document.getElementById('nilai-menu').value : '';
+            const searchQuery = document.getElementById('nilai-search') ? document.getElementById('nilai-search').value.toLowerCase().trim() : '';
+
+            let siswa = getSiswaByKelas(kelas);
+
+            if (selectedMenu) {
+                siswa = siswa.filter(s => s.menu === selectedMenu);
+            }
+
+            if (searchQuery) {
+                siswa = siswa.filter(s => s.nama.toLowerCase().includes(searchQuery));
+            }
+
+            if (siswa.length === 0) {
+                const totalCols = window.appData.currentTPs.length + 3;
+                tbody.innerHTML = `<tr><td colspan="${totalCols}" style="text-align:center; padding:20px;">Tidak ada data siswa.</td></tr>`;
+
+                // Reset UI Paginasi
+                const info = document.getElementById('nilai-info');
+                const pages = document.getElementById('nilai-pages');
+                const btnPrev = document.getElementById('nilai-prev');
+                const btnNext = document.getElementById('nilai-next');
+                if (info) info.textContent = 'Menampilkan 0-0 dari 0 data';
+                if (pages) pages.textContent = 'Halaman 1 dari 1';
+                if (btnPrev) btnPrev.disabled = true;
+                if (btnNext) btnNext.disabled = true;
+
+                return;
+            }
+
+            // Paginasi Logika
+            const totalItems = siswa.length;
+            const totalPages = Math.ceil(totalItems / window.appData.nilaiPerPage);
+            if (window.appData.nilaiPage > totalPages) window.appData.nilaiPage = totalPages;
+            if (window.appData.nilaiPage < 1) window.appData.nilaiPage = 1;
+
+            const startIndex = (window.appData.nilaiPage - 1) * window.appData.nilaiPerPage;
+            const endIndex = startIndex + window.appData.nilaiPerPage;
+            const siswaToDisplay = siswa.slice(startIndex, endIndex);
+
+            tbody.innerHTML = siswaToDisplay.map((s, index) => {
+                const sNis = s.nis ? s.nis.toString().trim() : '';
+                const rowScores = window.appData.currentScores && window.appData.currentScores[sNis] ? window.appData.currentScores[sNis] : [];
+                let scoreInputs = '';
+                window.appData.currentTPs.forEach((_, i) => {
+                    const val = rowScores[i] !== undefined && rowScores[i] !== null ? rowScores[i] : '';
+                    scoreInputs += `<td><input type="number" class="grade-input grade-input-dynamic" data-index="${i}" placeholder="0" min="0" max="100" value="${val}"></td>`;
+                });
+
+                // Hitung rata-rata awal jika ada
+                let sum = 0;
+                let count = 0;
+                rowScores.forEach(v => {
+                    if (v !== '' && v !== null) {
+                        sum += parseFloat(v);
+                        count++;
+                    }
+                });
+                const initialRata = count > 0 ? (sum / count).toFixed(1) : '0.0';
+
+                return `
+                <tr class="nilai-row" data-nis="${s.nis}">
+                    <td style="text-align: center;">${startIndex + index + 1}</td>
+                    <td>
+                        <div class="student-name" style="font-weight: 600; color: var(--text-main); font-size: 13px;">${s.nama}</div>
+                        <div class="student-nis" style="font-size: 11px; color: var(--text-light); margin-top: 2px;">NIS: ${s.nis}</div>
+                    </td>
+                    ${scoreInputs}
+                    <td style="text-align: center; vertical-align: middle;">
+                        <span class="rata-rata-badge" style="font-weight: 700; color: var(--primary-color);">${initialRata}</span>
+                    </td>
+                </tr>
+                `;
+            }).join('');
+
+            // Logika auto-hitung rata-rata dinamis
+            const inputs = tbody.querySelectorAll('.grade-input-dynamic');
+            inputs.forEach(input => {
+                input.addEventListener('input', function () {
+                    const tr = this.closest('tr');
+                    const rowInputs = tr.querySelectorAll('.grade-input-dynamic');
+                    let totalFilled = 0;
+                    let sum = 0;
+
+                    rowInputs.forEach(inp => {
+                        if (inp.value !== '') {
+                            sum += parseFloat(inp.value) || 0;
+                            totalFilled++;
+                        }
+                    });
+
+                    const rata = totalFilled > 0 ? (sum / totalFilled).toFixed(1) : '0.0';
+                    const badge = tr.querySelector('.rata-rata-badge');
+                    if (badge) badge.textContent = rata;
+                });
+            });
+
+            // Update Pagination UI
+            const info = document.getElementById('nilai-info');
+            const pages = document.getElementById('nilai-pages');
+            const btnPrev = document.getElementById('nilai-prev');
+            const btnNext = document.getElementById('nilai-next');
+            if (info) info.textContent = `Menampilkan ${startIndex + 1}-${Math.min(endIndex, totalItems)} dari ${totalItems} data`;
+            if (pages) pages.textContent = `Halaman ${window.appData.nilaiPage} dari ${totalPages}`;
+            if (btnPrev) btnPrev.disabled = window.appData.nilaiPage === 1;
+            if (btnNext) btnNext.disabled = window.appData.nilaiPage === totalPages;
+        }
+
+        // Event Listeners Paginasi Nilai
+        document.getElementById('nilai-prev')?.addEventListener('click', () => {
+            if (window.appData.nilaiPage > 1) {
+                window.appData.nilaiPage--;
+                const kelas = document.getElementById('nilai-kelas')?.value;
+                if (kelas) renderNilaiStudents(kelas);
+            }
+        });
+
+        document.getElementById('nilai-next')?.addEventListener('click', () => {
+            window.appData.nilaiPage++;
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            if (kelas) renderNilaiStudents(kelas);
+        });
+
+        window.syncBukuNilaiUI = function () {
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            const mapel = document.getElementById('nilai-mapel')?.value;
+            const asesmen = window.appData.activeAsesmenTab;
+
+            if (!kelas || !mapel || !asesmen) return;
+
+            window.appData.nilaiPage = 1;
+            window.appData.currentScores = {}; // reset scores
+
+            if (window.appData.nilaiData && window.appData.nilaiData.length > 0) {
+                // Find all rows matching the criteria
+                const matches = window.appData.nilaiData.filter(d =>
+                    (d.kelas || '').trim() === (kelas || '').trim() &&
+                    (d.mapel || '').trim() === (mapel || '').trim() &&
+                    (d.asesmen || '').trim() === (asesmen || '').trim()
+                );
+
+                if (matches.length > 0) {
+                    // Ambil deskripsi TP dari baris terakhir (paling baru)
+                    const lastMatch = matches[matches.length - 1];
+                    const deskripsiStr = lastMatch.deskripsiTP || '';
+                    if (deskripsiStr) {
+                        const parts = deskripsiStr.split(' | ');
+                        const newTps = parts.map(p => {
+                            const splitPoint = p.indexOf(': ');
+                            return splitPoint > -1 ? p.substring(splitPoint + 2) : p;
+                        });
+                        window.appData.currentTPs = newTps.length > 0 ? newTps : [''];
+                    }
+
+                    // Ekstrak nilai siswa (data yang lebih baru di bawah akan menimpa yang lama)
+                    matches.forEach(m => {
+                        if (m.nis) window.appData.currentScores[m.nis.toString().trim()] = m.scores;
+                    });
+
+                    console.log("Synced UI with data from backend!");
+                } else {
+                    // No data found, reset to 1 empty TP
+                    window.appData.currentTPs = [''];
+                }
+            } else {
+                window.appData.currentTPs = [''];
+            }
+
+            renderTPManager();
+            if (kelas) renderNilaiStudents(kelas);
+        };
+
+        const eventHandlerNilai = function () {
+            window.syncBukuNilaiUI();
+        };
+
+        document.getElementById('nilai-kelas')?.addEventListener('change', eventHandlerNilai);
+        document.getElementById('nilai-mapel')?.addEventListener('change', eventHandlerNilai);
+
+        document.getElementById('nilai-menu')?.addEventListener('change', function () {
+            window.appData.nilaiPage = 1;
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            if (kelas) renderNilaiStudents(kelas);
+        });
+
+        document.getElementById('nilai-search')?.addEventListener('input', function () {
+            window.appData.nilaiPage = 1;
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            if (kelas) renderNilaiStudents(kelas);
+        });
+
+        // Set default tanggal hari ini
+        const tanggalInput = document.getElementById('jurnal-tanggal');
+        if (tanggalInput) {
+            tanggalInput.valueAsDate = new Date();
+        }
+        const g7TanggalInput = document.getElementById('g7-tanggal');
+        if (g7TanggalInput) {
+            g7TanggalInput.valueAsDate = new Date();
+        }
+
+        // Event listener simpan pengaturan
+        const btnSimpanPengaturan = document.getElementById('btn-simpan-pengaturan');
+        if (btnSimpanPengaturan) {
+            btnSimpanPengaturan.addEventListener('click', function () {
+                const oldText = this.innerHTML;
+                this.innerHTML = 'Menyimpan...';
+                this.disabled = true;
+
+                const keys = [
+                    'Link Logo', 'Link Background Image', 'Judul Aplikasi', 'Sub Judul Aplikasi',
+                    'Nama Sekolah', 'Alamat Sekolah', 'Nama Guru', 'Nama Kepala Sekolah',
+                    'Link TTD Guru', 'Link TTD Kepala Sekolah', 'ID Folder Drive'
+                ];
+
+                let dataPengaturan = {};
+                keys.forEach(key => {
+                    const input = document.getElementById('setting-' + key);
+                    if (input) {
+                        dataPengaturan[key] = input.value;
+                    }
+                });
+
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run.withSuccessHandler(res => {
+                        btnSimpanPengaturan.innerHTML = oldText;
+                        btnSimpanPengaturan.disabled = false;
+                        if (res.success) {
+                            Swal.fire({ title: 'Berhasil', text: 'Pengaturan berhasil disimpan!', icon: 'success', timer: 1500, showConfirmButton: false });
+                            loadPengaturan(); // update UI
+                        } else {
+                            Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
+                        }
+                    }).withFailureHandler(err => {
+                        btnSimpanPengaturan.innerHTML = oldText;
+                        btnSimpanPengaturan.disabled = false;
+                        Swal.fire({ title: 'Error', text: err.message, icon: 'error' });
+                    }).simpanPengaturan(dataPengaturan);
+                } else {
+                    setTimeout(() => {
+                        btnSimpanPengaturan.innerHTML = oldText;
+                        btnSimpanPengaturan.disabled = false;
+                        Swal.fire({ title: 'Mode Dev', text: 'Pengaturan disimpan (mock).', icon: 'info', timer: 1500, showConfirmButton: false });
+                    }, 1000);
+                }
+            });
+        }
+
+        // Mulai inisialisasi aplikasi
+        initApp();
+
+        // ==========================================
+        // LOGIKA CRUD DATA SISWA
+        // ==========================================
+
+        window.exportExcelSiswa = function () {
+            if (window.appData.siswa.length === 0) {
+                Swal.fire('Info', 'Tidak ada data siswa untuk diekspor.', 'info');
+                return;
+            }
+            // Buat worksheet dari JSON
+            const wsData = window.appData.siswa.map(s => ({
+                'Kelas': s.kelas,
+                'NIS': s.nis,
+                'Nama Siswa': s.nama,
+                'Jenis Kelamin': s.jk,
+                'Menu': s.menu || ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(wsData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Data Siswa");
+
+            // Simpan file
+            XLSX.writeFile(wb, "Data_Siswa_Export.xlsx");
+        };
+
+        window.openModalTambah = function () {
+            document.getElementById('modalTitle').textContent = 'Tambah Siswa';
+            document.getElementById('siswaMode').value = 'add';
+            document.getElementById('siswaNisLama').value = '';
+            document.getElementById('formSiswa').reset();
+            document.getElementById('modalSiswa').classList.add('active');
+        };
+
+        window.openModalEdit = function (nis) {
+            // Cari data siswa
+            const siswa = window.appData.siswa.find(s => s.nis.toString() === nis.toString());
+            if (!siswa) {
+                Swal.fire({ title: 'Oops!', text: 'Data tidak ditemukan!', icon: 'warning' });
+                return;
+            }
+
+            document.getElementById('modalTitle').textContent = 'Edit Siswa';
+            document.getElementById('siswaMode').value = 'edit';
+            document.getElementById('siswaNisLama').value = siswa.nis;
+
+            document.getElementById('siswaKelas').value = siswa.kelas;
+            document.getElementById('siswaNis').value = siswa.nis;
+            document.getElementById('siswaNama').value = siswa.nama;
+            // set jk
+            const jkOpt = siswa.jk.toUpperCase() === 'L' || siswa.jk.toUpperCase() === 'LAKI-LAKI' ? 'L' : 'P';
+            document.getElementById('siswaJk').value = jkOpt;
+            document.getElementById('siswaMenu').value = siswa.menu || '';
+
+            document.getElementById('modalSiswa').classList.add('active');
+        };
+
+        window.closeModalSiswa = function () {
+            document.getElementById('modalSiswa').classList.remove('active');
+        };
+
+        window.simpanSiswa = function () {
+            const kelas = document.getElementById('siswaKelas').value.trim();
+            const nis = document.getElementById('siswaNis').value.trim();
+            const nama = document.getElementById('siswaNama').value.trim();
+            const jk = document.getElementById('siswaJk').value;
+            const menu = document.getElementById('siswaMenu').value.trim();
+
+            if (!kelas || !nis || !nama || !jk || !menu) {
+                Swal.fire({ title: 'Perhatian', text: 'Mohon lengkapi semua data!', icon: 'warning' });
+                return;
+            }
+
+            const mode = document.getElementById('siswaMode').value;
+            const nisLama = document.getElementById('siswaNisLama').value;
+
+            const btnSimpan = document.getElementById('btnSimpanSiswa');
+            const oldText = btnSimpan.textContent;
+            btnSimpan.textContent = 'Menyimpan...';
+            btnSimpan.disabled = true;
+
+            const data = { kelas, nis, nama, jk, menu };
+
+            if (mode === 'add') {
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res.success) {
+                                Swal.fire({ title: 'Berhasil', text: res.message, icon: 'success', timer: 1500, showConfirmButton: false });
+                                closeModalSiswa();
+                                initApp(); // Refresh data
+                            } else {
+                                Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
+                                btnSimpan.textContent = oldText;
+                                btnSimpan.disabled = false;
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            Swal.fire({ title: 'Gagal', text: err.message, icon: 'error' });
+                            btnSimpan.textContent = oldText;
+                            btnSimpan.disabled = false;
+                        })
+                        .tambahSiswa(data);
+                } else {
+                    Swal.fire({ title: 'Mode dev', text: 'Tambah sukses (mock).', icon: 'info', timer: 1500, showConfirmButton: false });
+                    closeModalSiswa();
+                }
+            } else if (mode === 'edit') {
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res.success) {
+                                Swal.fire({ title: 'Berhasil', text: res.message, icon: 'success', timer: 1500, showConfirmButton: false });
+                                closeModalSiswa();
+                                initApp(); // Refresh data
+                            } else {
+                                Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
+                                btnSimpan.textContent = oldText;
+                                btnSimpan.disabled = false;
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            Swal.fire({ title: 'Gagal', text: err.message, icon: 'error' });
+                            btnSimpan.textContent = oldText;
+                            btnSimpan.disabled = false;
+                        })
+                        .editSiswa(nisLama, data);
+                } else {
+                    Swal.fire({ title: 'Mode dev', text: 'Edit sukses (mock).', icon: 'info', timer: 1500, showConfirmButton: false });
+                    closeModalSiswa();
+                }
+            }
+        };
+
+        window.hapusSiswaAction = function (nis, nama) {
+            Swal.fire({
+                title: 'Apakah Anda yakin?',
+                text: `Yakin ingin menghapus data siswa ${nama}?`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#3085d6',
+                confirmButtonText: 'Ya, hapus!',
+                cancelButtonText: 'Batal'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    if (typeof google !== 'undefined' && google.script) {
+                        google.script.run
+                            .withSuccessHandler(res => {
+                                if (res.success) {
+                                    Swal.fire('Terhapus!', res.message, 'success');
+                                    initApp(); // Refresh data
+                                } else {
+                                    Swal.fire('Gagal', res.message, 'error');
+                                }
+                            })
+                            .withFailureHandler(err => {
+                                Swal.fire('Gagal', 'Gagal menghapus: ' + err.message, 'error');
+                            })
+                            .hapusSiswa(nis);
+                    } else {
+                        Swal.fire('Mode dev', 'Hapus sukses (mock).', 'info');
+                    }
+                }
+            });
+        };
+
+        // ==========================================
+        // LOGIKA DINAMIS MODUL AJAR
+        // ==========================================
+
+        function loadDataModul() {
+            const modulBody = document.getElementById('modul-grid-container');
+            if (modulBody) modulBody.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-light); padding: 24px;">Memuat data Modul Ajar dari server...</div>';
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run.withSuccessHandler(function (response) {
+                    if (response.success) {
+                        window.appData.modul = parseDataModul(response.data);
+                        renderGridModul();
+                        if (typeof updateDashboardStats === 'function') updateDashboardStats();
+                    } else {
+                        console.error("Gagal memuat Modul:", response.message);
+                        if (modulBody) modulBody.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: red; padding: 24px;">Gagal memuat data Modul Ajar.</div>';
+                    }
+                }).getSheetData('Data_Modul');
+            } else {
+                // Mock data lokal
+                window.appData.modul = [
+                    { id: "MDL-123", judul: "Modul 1: Menyusuri Nilai Teks Negosiasi", mapel: "Bahasa Indonesia", fase: "Fase E", waktu: "8 JP", linkFile: "" }
+                ];
+                setTimeout(() => {
+                    renderGridModul();
+                    if (typeof updateDashboardStats === 'function') updateDashboardStats();
+                }, 500);
+            }
+        }
+
+        function parseDataModul(rawData) {
+            if (!rawData || rawData.length <= 1) return [];
+            let parsed = [];
+            // ['ID Modul', 'Judul Modul', 'Mata Pelajaran', 'Fase', 'Alokasi Waktu', 'Link File']
+            for (let i = 1; i < rawData.length; i++) {
+                let row = rawData[i];
+                parsed.push({
+                    id: row[0] || '',
+                    judul: row[1] || '',
+                    mapel: row[2] || '',
+                    fase: row[3] || '',
+                    waktu: row[4] || '',
+                    linkFile: row[5] || ''
+                });
+            }
+            return parsed;
+        }
+
+        function renderGridModul() {
+            const modulContainer = document.getElementById('modul-grid-container');
+            if (!modulContainer) return;
+
+            modulContainer.innerHTML = '';
+
+            if (window.appData.modul.length === 0) {
+                modulContainer.innerHTML = `
+                    <div style="grid-column: 1/-1; text-align: center; color: #64748b; padding: 40px;">Belum ada data Modul Ajar.</div>
+                    <div class="modul-card add-new-card" onclick="showFormModul('add')" style="margin: 0 auto;">
+                        <svg width="48" height="48" fill="none" stroke="#94a3b8" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4v16m8-8H4"></path>
+                        </svg>
+                        <span>Rancang Modul Ajar Baru</span>
+                    </div>`;
+                return;
+            }
+
+            window.appData.modul.forEach(modul => {
+                const card = document.createElement('div');
+                card.className = 'modul-card';
+                card.style.display = 'flex';
+                card.style.flexDirection = 'column';
+
+                let previewHTML = '';
+                if (modul.linkFile) {
+                    // Coba ubah /view menjadi /preview untuk iframe Drive
+                    let embedLink = modul.linkFile.replace('/view', '/preview');
+                    previewHTML = `<div class="atp-card-preview" style="height: 180px; margin: 12px -20px 0 -20px; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);"><iframe src="${embedLink}" loading="lazy" style="width:100%; height:100%; border:none;"></iframe></div>`;
+                }
+
+                card.innerHTML = `
+                    <div class="modul-badge">${modul.fase} • ${modul.mapel}</div>
+                    <h3 style="margin-top: 8px;">${modul.judul}</h3>
+                    ${previewHTML}
+                    <div class="modul-meta" style="margin-top: auto; padding-top: 12px;">
+                        <span><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                            </svg> ${modul.waktu}</span>
+                    </div>
+                    <div class="modul-actions" style="margin-top: 16px;">
+                        ${modul.linkFile ? `<a href="${modul.linkFile}" target="_blank" class="btn-secondary" style="text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 4px;">Buka</a>` : ''}
+                        <button class="btn-secondary" onclick="editModul('${modul.id}')">Edit</button>
+                        <button class="btn-secondary" style="color: #dc2626; border-color: #fee2e2; background: #fef2f2;" onclick="konfirmasiHapusModul('${modul.id}')">Hapus</button>
+                    </div>
+                `;
+                modulContainer.appendChild(card);
+            });
+
+            // Add the "Plus" card at the end
+            const plusCard = document.createElement('div');
+            plusCard.className = 'modul-card add-new-card';
+            plusCard.onclick = () => showFormModul('add');
+            plusCard.innerHTML = `
+                <svg width="48" height="48" fill="none" stroke="#94a3b8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4v16m8-8H4"></path>
+                </svg>
+                <span>Rancang Modul Ajar Baru</span>
+            `;
+            modulContainer.appendChild(plusCard);
+        }
+
+        window.showFormModul = function (mode) {
+            document.getElementById('form-modul-container').style.display = 'block';
+            document.getElementById('list-modul-container').style.display = 'none';
+
+            const form = document.getElementById('form-modul');
+            form.reset();
+
+            if (mode === 'add') {
+                document.getElementById('modul-mode').value = 'add';
+                document.getElementById('form-modul-title').textContent = 'Formulir Modul Ajar Baru';
+            }
+        };
+
+        window.closeFormModul = function () {
+            document.getElementById('form-modul-container').style.display = 'none';
+            document.getElementById('list-modul-container').style.display = 'block';
+        };
+
+        window.editModul = function (id) {
+            const modulData = window.appData.modul.find(m => m.id == id);
+            if (modulData) {
+                document.getElementById('modul-mode').value = 'edit';
+                document.getElementById('modul-id-lama').value = modulData.id;
+                document.getElementById('form-modul-title').textContent = 'Edit Modul Ajar';
+
+                document.getElementById('modul-judul').value = modulData.judul;
+                document.getElementById('modul-mapel').value = modulData.mapel;
+                document.getElementById('modul-fase').value = modulData.fase;
+                document.getElementById('modul-waktu').value = modulData.waktu;
+
+                document.getElementById('form-modul-container').style.display = 'block';
+                document.getElementById('list-modul-container').style.display = 'none';
+            }
+        };
+
+        window.simpanModul = function () {
+            const form = document.getElementById('form-modul');
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+
+            const mode = document.getElementById('modul-mode').value;
+            const btn = document.getElementById('btnSimpanModul');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = "Menyimpan...";
+            btn.disabled = true;
+
+            const dataBaru = {
+                judul: document.getElementById('modul-judul').value,
+                mapel: document.getElementById('modul-mapel').value,
+                fase: document.getElementById('modul-fase').value,
+                waktu: document.getElementById('modul-waktu').value
+            };
+
+            const fileInput = document.getElementById('modul-file');
+            if (fileInput && fileInput.files.length > 0) {
+                const file = fileInput.files[0];
+                if (file.size > 5 * 1024 * 1024) { // 5MB limit
+                    Swal.fire({ title: 'Perhatian', text: 'Ukuran file tidak boleh lebih dari 5MB.', icon: 'warning' });
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    return;
+                }
+
+                btn.innerHTML = "Mengupload & Menyimpan...";
+
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    const dataURL = e.target.result;
+                    const base64Data = dataURL.split(',')[1];
+
+                    dataBaru.fileData = base64Data;
+                    dataBaru.fileName = file.name;
+                    dataBaru.mimeType = file.type;
+
+                    sendSimpanModulRequest(mode, dataBaru, btn, originalText);
+                };
+                reader.readAsDataURL(file);
+            } else {
+                sendSimpanModulRequest(mode, dataBaru, btn, originalText);
+            }
+        };
+
+        function sendSimpanModulRequest(mode, dataBaru, btn, originalText) {
+            if (typeof google !== 'undefined' && google.script) {
+                if (mode === 'add') {
+                    google.script.run.withSuccessHandler(res => {
+                        btn.innerHTML = originalText;
+                        btn.disabled = false;
+                        if (res.success) {
+                            closeFormModul();
+                            loadDataModul();
+                            Swal.fire({ title: 'Berhasil', text: 'Modul Ajar berhasil disimpan!', icon: 'success', timer: 1500, showConfirmButton: false });
+                        } else {
+                            Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
+                        }
+                    }).tambahModul(dataBaru);
+                } else {
+                    const idLama = document.getElementById('modul-id-lama').value;
+                    google.script.run.withSuccessHandler(res => {
+                        btn.innerHTML = originalText;
+                        btn.disabled = false;
+                        if (res.success) {
+                            closeFormModul();
+                            loadDataModul();
+                            Swal.fire({ title: 'Berhasil', text: 'Modul Ajar berhasil diperbarui!', icon: 'success', timer: 1500, showConfirmButton: false });
+                        } else {
+                            Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
+                        }
+                    }).editModul(idLama, dataBaru);
+                }
+            } else {
+                setTimeout(() => {
+                    if (mode === 'add') {
+                        dataBaru.id = "MDL-" + Date.now();
+                        if (dataBaru.fileData) dataBaru.linkFile = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+                        window.appData.modul.push(dataBaru);
+                    } else {
+                        const idLama = document.getElementById('modul-id-lama').value;
+                        const index = window.appData.modul.findIndex(m => m.id == idLama);
+                        if (index > -1) {
+                            dataBaru.id = idLama;
+                            if (dataBaru.fileData) dataBaru.linkFile = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+                            else dataBaru.linkFile = window.appData.modul[index].linkFile;
+                            window.appData.modul[index] = dataBaru;
+                        }
+                    }
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    closeFormModul();
+                    renderGridModul();
+                }, 500);
+            }
+        }
+
+        window.konfirmasiHapusModul = function (id) {
+            Swal.fire({
+                title: 'Apakah Anda yakin?',
+                text: `Anda akan menghapus Modul Ajar ini?`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#3085d6',
+                confirmButtonText: 'Ya, hapus!',
+                cancelButtonText: 'Batal'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    if (typeof google !== 'undefined' && google.script) {
+                        google.script.run.withSuccessHandler(res => {
+                            if (res.success) {
+                                loadDataModul();
+                                Swal.fire('Terhapus!', 'Data Modul Ajar berhasil dihapus.', 'success');
+                            } else {
+                                Swal.fire('Gagal', res.message, 'error');
+                            }
+                        }).hapusModul(id);
+                    } else {
+                        window.appData.modul = window.appData.modul.filter(m => m.id != id);
+                        renderGridModul();
+                        Swal.fire('Terhapus!', 'Data Modul Ajar berhasil dihapus secara lokal.', 'success');
+                    }
+                }
+            });
+        };
+
+        // ==========================================
+        // REKAP PRESENSI LOGIC
+        // ==========================================
+
+        window.setRekapQuickFilter = function (mode) {
+            const startDateInput = document.getElementById('rekap-start-date');
+            const endDateInput = document.getElementById('rekap-end-date');
+            const today = new Date();
+            let start, end;
+
+            if (mode === 'hari-ini') {
+                start = end = new Date();
+            } else if (mode === 'minggu-ini') {
+                const day = today.getDay(); // 0 = Sunday, 1 = Monday
+                const diff = today.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
+                start = new Date(today.setDate(diff));
+                end = new Date(start);
+                end.setDate(end.getDate() + 6);
+            } else if (mode === 'bulan-ini') {
+                start = new Date(today.getFullYear(), today.getMonth(), 1);
+                end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+            } else if (mode === 'tahun-ini') {
+                start = new Date(today.getFullYear(), 0, 1);
+                end = new Date(today.getFullYear(), 11, 31);
+            }
+
+            const formatYMD = (d) => {
+                const z = n => ('0' + n).slice(-2);
+                return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+            };
+
+            if (start && end) {
+                startDateInput.value = formatYMD(start);
+                endDateInput.value = formatYMD(end);
+            }
+        };
+
+        const btnTampilkanRekap = document.getElementById('btn-tampilkan-rekap');
+        if (btnTampilkanRekap) {
+            btnTampilkanRekap.addEventListener('click', () => {
+                const kelas = document.getElementById('rekap-kelas').value;
+                const startDate = document.getElementById('rekap-start-date').value;
+                const endDate = document.getElementById('rekap-end-date').value;
+
+                if (!kelas || !startDate || !endDate) {
+                    Swal.fire('Peringatan', 'Harap lengkapi pilihan kelas dan rentang tanggal.', 'warning');
+                    return;
+                }
+
+                if (new Date(startDate) > new Date(endDate)) {
+                    Swal.fire('Peringatan', 'Tanggal awal tidak boleh melebihi tanggal akhir.', 'warning');
+                    return;
+                }
+
+                const tbody = document.getElementById('rekap-table-body');
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px;">Memuat data...</td></tr>';
+
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res.success) {
+                                renderTableRekap(res.data);
+                            } else {
+                                Swal.fire('Gagal', res.message, 'error');
+                                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px; color:var(--text-muted);">Gagal memuat data.</td></tr>';
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            Swal.fire('Error', err.message, 'error');
+                            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px; color:var(--text-muted);">Gagal memuat data.</td></tr>';
+                        })
+                        .getRekapAbsensi(kelas, startDate, endDate);
+                } else {
+                    // Mock data
+                    setTimeout(() => {
+                        const mockData = [
+                            { nis: '12345', nama: 'Siswa A', H: 5, S: 1, I: 0, A: 0 },
+                            { nis: '12346', nama: 'Siswa B', H: 6, S: 0, I: 0, A: 0 },
+                        ];
+                        renderTableRekap(mockData);
+                    }, 500);
+                }
+            });
+        }
+
+        function renderTableRekap(data = null) {
+            const tbody = document.getElementById('rekap-table-body');
+
+            // Jika data diberikan (dari fetch baru), update appData dan reset halaman
+            if (data) {
+                window.appData.currentRekap = data;
+                window.appData.rekapPage = 1;
+            }
+
+            const currentData = window.appData.currentRekap || [];
+
+            if (currentData.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 24px; color:var(--text-muted);">Tidak ada data pada rentang waktu ini.</td></tr>';
+                document.getElementById('rekap-info').textContent = 'Menampilkan 0-0 dari 0 data';
+                document.getElementById('rekap-pages').textContent = 'Halaman 1 dari 1';
+                document.getElementById('rekap-prev').disabled = true;
+                document.getElementById('rekap-next').disabled = true;
+                return;
+            }
+
+            const limit = 10;
+            const totalData = currentData.length;
+            const totalPages = Math.ceil(totalData / limit);
+
+            // validasi halaman saat ini
+            if (window.appData.rekapPage < 1) window.appData.rekapPage = 1;
+            if (window.appData.rekapPage > totalPages) window.appData.rekapPage = totalPages;
+
+            const startIndex = (window.appData.rekapPage - 1) * limit;
+            const endIndex = Math.min(startIndex + limit, totalData);
+            const pagedData = currentData.slice(startIndex, endIndex);
+
+            let html = '';
+            pagedData.forEach((s, index) => {
+                const globalIndex = startIndex + index + 1;
+                const total = s.H + s.S + s.I + s.A;
+                const persenHadir = total > 0 ? Math.round((s.H / total) * 100) : 0;
+
+                let badgeColor = '#10b981'; // green
+                if (persenHadir < 75) badgeColor = '#ef4444'; // red
+                else if (persenHadir < 90) badgeColor = '#f59e0b'; // yellow
+
+                html += `
+                <tr>
+                    <td>${globalIndex}</td>
+                    <td><span class="badge" style="background-color: var(--background-color); color: var(--text-color);">${s.kelas || '-'}</span></td>
+                    <td>${s.nis}</td>
+                    <td class="font-medium" style="color: var(--text-main); font-weight:600;">${s.nama}</td>
+                    <td style="text-align: center; color: #10b981; font-weight:600;">${s.H}</td>
+                    <td style="text-align: center; color: #f59e0b; font-weight:600;">${s.S}</td>
+                    <td style="text-align: center; color: #3b82f6; font-weight:600;">${s.I}</td>
+                    <td style="text-align: center; color: #ef4444; font-weight:600;">${s.A}</td>
+                    <td style="text-align: center;">
+                        <span style="background-color: ${badgeColor}20; color: ${badgeColor}; padding: 4px 8px; border-radius: 6px; font-weight: 700; font-size: 12px;">${persenHadir}%</span>
+                    </td>
+                </tr>
+                `;
+            });
+            tbody.innerHTML = html;
+
+            document.getElementById('rekap-info').textContent = `Menampilkan ${startIndex + 1}-${endIndex} dari ${totalData} data`;
+            document.getElementById('rekap-pages').textContent = `Halaman ${window.appData.rekapPage} dari ${totalPages}`;
+            document.getElementById('rekap-prev').disabled = window.appData.rekapPage <= 1;
+            document.getElementById('rekap-next').disabled = window.appData.rekapPage >= totalPages;
+        }
+
+        const btnRekapPrev = document.getElementById('rekap-prev');
+        const btnRekapNext = document.getElementById('rekap-next');
+
+        if (btnRekapPrev) {
+            btnRekapPrev.addEventListener('click', () => {
+                if (window.appData.rekapPage > 1) {
+                    window.appData.rekapPage--;
+                    renderTableRekap();
+                }
+            });
+        }
+
+        if (btnRekapNext) {
+            btnRekapNext.addEventListener('click', () => {
+                const currentData = window.appData.currentRekap || [];
+                const totalPages = Math.ceil(currentData.length / 10);
+                if (window.appData.rekapPage < totalPages) {
+                    window.appData.rekapPage++;
+                    renderTableRekap();
+                }
+            });
+        }
+
+        window.exportExcelRekap = function () {
+            if (!window.appData.currentRekap || window.appData.currentRekap.length === 0) {
+                Swal.fire('Info', 'Tidak ada data rekap untuk diekspor. Silakan tampilkan rekap terlebih dahulu.', 'info');
+                return;
+            }
+
+            const kelas = document.getElementById('rekap-kelas').value || 'Unknown';
+            const startDate = document.getElementById('rekap-start-date').value || 'Unknown';
+            const endDate = document.getElementById('rekap-end-date').value || 'Unknown';
+
+            const dataToExport = window.appData.currentRekap.map((s, index) => {
+                const total = s.H + s.S + s.I + s.A;
+                const persenHadir = total > 0 ? ((s.H / total) * 100).toFixed(2) + '%' : '0%';
+                return {
+                    'No': index + 1,
+                    'Kelas': s.kelas || '-',
+                    'NIS': s.nis,
+                    'Nama Siswa': s.nama,
+                    'Hadir (H)': s.H,
+                    'Sakit (S)': s.S,
+                    'Izin (I)': s.I,
+                    'Alpha (A)': s.A,
+                    'Persentase Hadir': persenHadir
+                };
+            });
+
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(dataToExport);
+
+            // Adjust column widths
+            const wscols = [
+                { wch: 5 },  // No
+                { wch: 10 }, // Kelas
+                { wch: 15 }, // NIS
+                { wch: 35 }, // Nama
+                { wch: 10 }, // H
+                { wch: 10 }, // S
+                { wch: 10 }, // I
+                { wch: 10 }, // A
+                { wch: 20 }  // Persentase
+            ];
+            ws['!cols'] = wscols;
+
+            XLSX.utils.book_append_sheet(wb, ws, "Rekap Absensi");
+            XLSX.writeFile(wb, `Rekap_Presensi_${kelas}_${startDate}_to_${endDate}.xlsx`);
+        };
+
+        // ==========================================
+        // FITUR PENGATURAN BOBOT NILAI & REKAP NILAI
+        // ==========================================
+
+        function updateLabelBobot() {
+            const bF = window.appData.pengaturan['Bobot Formatif'] || 30;
+            const bM = window.appData.pengaturan['Bobot Sumatif Materi'] || 40;
+            const bS = window.appData.pengaturan['Bobot Sumatif Semester'] || 30;
+
+            if (document.getElementById('label-bobot-f')) document.getElementById('label-bobot-f').textContent = `(${bF}%)`;
+            if (document.getElementById('label-bobot-sm')) document.getElementById('label-bobot-sm').textContent = `(${bM}%)`;
+            if (document.getElementById('label-bobot-sas')) document.getElementById('label-bobot-sas').textContent = `(${bS}%)`;
+        }
+
+        function renderRekapNilaiTable() {
+            const tbody = document.getElementById('rekap-nilai-tbody');
+            if (!tbody) return;
+
+            // Adjust table header styling dynamically to fix overlap
+            const thList = document.querySelectorAll('#penilaian-rekap-nilai th');
+            thList.forEach(th => {
+                if (th.textContent.includes('Formatif') || th.textContent.includes('Sumatif')) {
+                    th.style.minWidth = '130px';
+                }
+            });
+
+            const kelas = document.getElementById('rekap-nilai-kelas')?.value;
+            const mapel = document.getElementById('rekap-nilai-mapel')?.value;
+            const search = document.getElementById('rekap-nilai-search')?.value.toLowerCase().trim();
+
+            updateLabelBobot();
+
+            if (!kelas || !mapel) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:32px; color:var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
+                return;
+            }
+
+            let siswaList = getSiswaByKelas(kelas);
+            if (search) {
+                siswaList = siswaList.filter(s => s.nama.toLowerCase().includes(search));
+            }
+
+            if (siswaList.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:32px; color:var(--text-muted);">Tidak ada data siswa ditemukan.</td></tr>';
+                return;
+            }
+
+            // Hapus peringatan blokir agar daftar siswa tetap muncul meskipun belum sinkronisasi nilai
+
+            const bF = parseFloat(window.appData.pengaturan['Bobot Formatif'] || 30) / 100;
+            const bM = parseFloat(window.appData.pengaturan['Bobot Sumatif Materi'] || 40) / 100;
+            const bS = parseFloat(window.appData.pengaturan['Bobot Sumatif Semester'] || 30) / 100;
+
+            // Calculate pagination
+            const totalSiswa = siswaList.length;
+            const totalPages = Math.ceil(totalSiswa / window.appData.rekapNilaiPerPage) || 1;
+
+            if (window.appData.rekapNilaiPage > totalPages) window.appData.rekapNilaiPage = totalPages;
+            if (window.appData.rekapNilaiPage < 1) window.appData.rekapNilaiPage = 1;
+
+            const startIndex = (window.appData.rekapNilaiPage - 1) * window.appData.rekapNilaiPerPage;
+            const endIndex = startIndex + window.appData.rekapNilaiPerPage;
+
+            let html = '';
+
+            // Simpan current data rekap untuk fungsi export
+            window.appData.currentRekapNilai = [];
+
+            // Pembersihan string mapel untuk pencocokan maksimal
+            const cleanMapel = String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+            siswaList.forEach((s, idx) => {
+                let sumF = 0, countF = 0;
+                let sumM = 0, countM = 0;
+                let sumS = 0, countS = 0;
+
+                window.appData.nilaiData.forEach(d => {
+                    // Gunakan replace(/[^0-9]/g, '') agar NIS kebal dari spasi atau karakter aneh
+                    const cleanDNis = String(d.nis).replace(/[^0-9]/g, '');
+                    const cleanSNis = String(s.nis).replace(/[^0-9]/g, '');
+                    const isNisMatch = (cleanDNis === cleanSNis) && cleanDNis !== '';
+                    const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    const isMapelMatch = (cleanDMapel === cleanMapel);
+
+                    if (isNisMatch && isMapelMatch && Array.isArray(d.scores)) {
+                        let tempSum = 0;
+                        let tempCount = 0;
+                        d.scores.forEach(score => {
+                            if (score !== '' && score !== null && !isNaN(score)) {
+                                tempSum += parseFloat(score);
+                                tempCount++;
+                            }
+                        });
+
+                        if (tempCount > 0) {
+                            const avg = tempSum / tempCount;
+                            const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                            if (ases.includes('formatif')) {
+                                sumF += avg; countF++;
+                            } else if (ases.includes('bab') || ases.includes('lingkupmateri')) {
+                                sumM += avg; countM++;
+                            } else if (ases.includes('semester')) {
+                                sumS += avg; countS++;
+                            }
+                        }
+                    }
+                });
+
+                const avgF = countF > 0 ? (sumF / countF) : 0;
+                const avgM = countM > 0 ? (sumM / countM) : 0;
+                const avgS = countS > 0 ? (sumS / countS) : 0;
+
+                let finalGradeNum = 0;
+                if (countF > 0 || countM > 0 || countS > 0) {
+                    let validWeight = 0;
+                    if (countF > 0) validWeight += bF;
+                    if (countM > 0) validWeight += bM;
+                    if (countS > 0) validWeight += bS;
+                    if (validWeight > 0) {
+                        finalGradeNum = ((avgF * bF) + (avgM * bM) + (avgS * bS)) / validWeight;
+                    }
+                }
+
+                const displayF = countF > 0 ? avgF.toFixed(1) : '-';
+                const displayM = countM > 0 ? avgM.toFixed(1) : '-';
+                const displayS = countS > 0 ? avgS.toFixed(1) : '-';
+                const finalGrade = finalGradeNum > 0 ? finalGradeNum.toFixed(1) : '0';
+
+                window.appData.currentRekapNilai.push({
+                    'No': idx + 1,
+                    'NIS': s.nis,
+                    'Nama Siswa': s.nama,
+                    'Rata-rata Formatif': displayF,
+                    'Rata-rata Sumatif Akhir Bab': displayM,
+                    'Sumatif Semester': displayS,
+                    'Nilai Akhir (Rapor)': finalGrade
+                });
+
+                if (idx >= startIndex && idx < endIndex) {
+                    html += `
+                    <tr>
+                        <td>${idx + 1}</td>
+                        <td>
+                            <div style="font-weight:600; color:var(--text-color);">${s.nama}</div>
+                            <div style="font-size:12px; color:var(--text-light);">NIS: ${s.nis}</div>
+                        </td>
+                        <td style="text-align: center;">${displayF}</td>
+                        <td style="text-align: center;">${displayM}</td>
+                        <td style="text-align: center;">${displayS}</td>
+                        <td style="text-align: center; font-weight: 600; color: var(--primary-color);">${finalGrade}</td>
+                    </tr>`;
+                }
+            });
+
+            tbody.innerHTML = html;
+
+            // Update Pagination UI
+            if (document.getElementById('rekap-nilai-info')) {
+                document.getElementById('rekap-nilai-info').innerText = `Menampilkan ${startIndex + 1}-${Math.min(endIndex, totalSiswa)} dari ${totalSiswa} data`;
+                document.getElementById('rekap-nilai-pages').innerText = `Halaman ${window.appData.rekapNilaiPage} dari ${totalPages}`;
+                document.getElementById('rekap-nilai-prev').disabled = window.appData.rekapNilaiPage === 1;
+                document.getElementById('rekap-nilai-next').disabled = window.appData.rekapNilaiPage === totalPages;
+            }
+        }
+
+        document.getElementById('rekap-nilai-kelas')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
+        document.getElementById('rekap-nilai-mapel')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
+        document.getElementById('rekap-nilai-search')?.addEventListener('input', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
+
+        document.getElementById('rekap-nilai-prev')?.addEventListener('click', () => {
+            if (window.appData.rekapNilaiPage > 1) {
+                window.appData.rekapNilaiPage--;
+                renderRekapNilaiTable();
+            }
+        });
+        document.getElementById('rekap-nilai-next')?.addEventListener('click', () => {
+            window.appData.rekapNilaiPage++;
+            renderRekapNilaiTable();
+        });
+
+        const btnTampilkanRapor = document.getElementById('btn-tampilkan-rapor');
+        if (btnTampilkanRapor) {
+            btnTampilkanRapor.addEventListener('click', () => {
+                const kelas = document.getElementById('rapor-kelas')?.value;
+                const mapel = document.getElementById('rapor-mapel')?.value;
+
+                if (!kelas || !mapel) {
+                    Swal.fire('Peringatan', 'Pilih Kelas dan Mata Pelajaran terlebih dahulu.', 'warning');
+                    return;
+                }
+
+                window.renderRaporTable();
+
+                if (!window.appData.nilaiData || window.appData.nilaiData.length === 0) {
+                    Swal.fire('Info', 'Data nilai lokal kosong. Jika nilai akhir 0, pastikan Anda sudah menarik data di menu "Buku Nilai" atau "Rekap Nilai" terlebih dahulu.', 'info');
+                } else {
+                    Swal.fire({
+                        title: 'Berhasil',
+                        text: 'Data Rapor berhasil ditampilkan dari rekap nilai.',
+                        icon: 'success',
+                        timer: 1500,
+                        showConfirmButton: false
+                    });
+                }
+            });
+        }
+
+        const btnTampilkanRekapNilai = document.getElementById('btn-tampilkan-rekap-nilai');
+        if (btnTampilkanRekapNilai) {
+            btnTampilkanRekapNilai.addEventListener('click', () => {
+                const kelas = document.getElementById('rekap-nilai-kelas')?.value;
+                const mapel = document.getElementById('rekap-nilai-mapel')?.value;
+
+                if (!kelas || !mapel) {
+                    Swal.fire('Peringatan', 'Pilih Kelas dan Mata Pelajaran terlebih dahulu sebelum menampilkan nilai.', 'warning');
+                    return;
+                }
+
+                Swal.fire({
+                    title: 'Sinkronisasi Data',
+                    text: 'Menarik nilai terbaru dari spreadsheet...',
+                    allowOutsideClick: false,
+                    didOpen: () => {
+                        Swal.showLoading();
+                    }
+                });
+
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(function (response) {
+                            window.appData.nilaiData = parseNilaiResponse(response);
+                            console.log("Data Nilai Tersinkronisasi:", window.appData.nilaiData.length, "baris");
+                            renderRekapNilaiTable();
+                            Swal.close();
+                            if (window.appData.nilaiData.length > 0) {
+                                Swal.fire('Berhasil', `${window.appData.nilaiData.length} baris nilai berhasil dimuat dari spreadsheet!`, 'success');
+                            } else {
+                                Swal.fire('Data Kosong', 'Data nilai di spreadsheet masih kosong. Silakan isi nilai lewat halaman Buku Nilai terlebih dahulu.', 'warning');
+                            }
+                            if (typeof window.syncBukuNilaiUI === 'function') {
+                                window.syncBukuNilaiUI();
+                            }
+                        })
+                        .withFailureHandler(function (error) {
+                            console.error("Gagal load nilai:", error);
+                            Swal.fire('Gagal', 'Gagal menarik data dari server: ' + error.message, 'error');
+                        })
+                        .getDataNilai();
+                } else {
+                    setTimeout(() => {
+                        renderRekapNilaiTable();
+                        Swal.close();
+                        Swal.fire('Mode Lokal', 'Simulasi tarik data berhasil.', 'success');
+                    }, 1000);
+                }
+            });
+        }
+
+        window.exportExcelRekapNilai = function () {
+            if (!window.appData.currentRekapNilai || window.appData.currentRekapNilai.length === 0) {
+                Swal.fire('Info', 'Tidak ada data rekap nilai untuk diekspor.', 'info');
+                return;
+            }
+            const kelas = document.getElementById('rekap-nilai-kelas').value || 'Unknown';
+            const mapel = document.getElementById('rekap-nilai-mapel').value || 'Unknown';
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(window.appData.currentRekapNilai);
+            ws['!cols'] = [{ wch: 5 }, { wch: 15 }, { wch: 35 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }];
+            XLSX.utils.book_append_sheet(wb, ws, "Rekap Nilai");
+            XLSX.writeFile(wb, `Leger_Nilai_${kelas}_${mapel}.xlsx`);
+        }
+
+        window.openModalBobot = function () {
+            document.getElementById('modalBobot').classList.add('active');
+
+            // Set current values
+            document.getElementById('bobotFormatif').value = window.appData.pengaturan['Bobot Formatif'] || 30;
+            document.getElementById('bobotSumatifMateri').value = window.appData.pengaturan['Bobot Sumatif Materi'] || 40;
+            document.getElementById('bobotSumatifSemester').value = window.appData.pengaturan['Bobot Sumatif Semester'] || 30;
+
+            validateBobotTotal();
+        }
+
+        window.closeModalBobot = function () {
+            document.getElementById('modalBobot').classList.remove('active');
+        }
+
+        function validateBobotTotal() {
+            const f = parseInt(document.getElementById('bobotFormatif').value) || 0;
+            const m = parseInt(document.getElementById('bobotSumatifMateri').value) || 0;
+            const s = parseInt(document.getElementById('bobotSumatifSemester').value) || 0;
+            const total = f + m + s;
+            const info = document.getElementById('bobotTotalInfo');
+
+            info.textContent = `Total bobot: ${total}%`;
+            if (total !== 100) {
+                info.style.color = 'red';
+                info.style.fontWeight = 'bold';
+            } else {
+                info.style.color = 'var(--success)';
+                info.style.fontWeight = 'bold';
+            }
+            return total === 100;
+        }
+
+        document.getElementById('bobotFormatif')?.addEventListener('input', validateBobotTotal);
+        document.getElementById('bobotSumatifMateri')?.addEventListener('input', validateBobotTotal);
+        document.getElementById('bobotSumatifSemester')?.addEventListener('input', validateBobotTotal);
+
+        window.simpanBobot = function () {
+            if (!validateBobotTotal()) {
+                Swal.fire('Peringatan', 'Total persentase bobot harus tepat 100%.', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('btnSimpanBobot');
+            btn.textContent = 'Menyimpan...';
+            btn.disabled = true;
+
+            const payload = {
+                'Bobot Formatif': document.getElementById('bobotFormatif').value,
+                'Bobot Sumatif Materi': document.getElementById('bobotSumatifMateri').value,
+                'Bobot Sumatif Semester': document.getElementById('bobotSumatifSemester').value
+            };
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(function (res) {
+                        btn.textContent = 'Simpan';
+                        btn.disabled = false;
+                        if (res.success) {
+                            window.appData.pengaturan['Bobot Formatif'] = payload['Bobot Formatif'];
+                            window.appData.pengaturan['Bobot Sumatif Materi'] = payload['Bobot Sumatif Materi'];
+                            window.appData.pengaturan['Bobot Sumatif Semester'] = payload['Bobot Sumatif Semester'];
+
+                            Swal.fire({
+                                title: 'Berhasil!',
+                                text: 'Pengaturan bobot nilai berhasil disimpan.',
+                                icon: 'success',
+                                timer: 1500,
+                                showConfirmButton: false
+                            });
+                            closeModalBobot();
+
+                            // Re-calculate Rekap Nilai
+                            if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
+
+                            // Re-calculate Rapor if a student is selected
+                            const nis = window.appData.selectedRaporSiswa;
+                            if (nis) {
+                                window.selectRaporStudent(nis);
+                            }
+                        } else {
+                            Swal.fire('Gagal', res.message, 'error');
+                        }
+                    })
+                    .withFailureHandler(function (err) {
+                        btn.textContent = 'Simpan';
+                        btn.disabled = false;
+                        Swal.fire('Error', 'Gagal menghubungi server.', 'error');
+                    })
+                    .simpanPengaturan(payload);
+            } else {
+                // Fallback for local testing
+                window.appData.pengaturan['Bobot Formatif'] = payload['Bobot Formatif'];
+                window.appData.pengaturan['Bobot Sumatif Materi'] = payload['Bobot Sumatif Materi'];
+                window.appData.pengaturan['Bobot Sumatif Semester'] = payload['Bobot Sumatif Semester'];
+                closeModalBobot();
+                btn.textContent = 'Simpan';
+                btn.disabled = false;
+
+                const nis = window.appData.selectedRaporSiswa;
+                if (nis) window.selectRaporStudent(nis);
+            }
+        }
+
+        window.previewCetakJurnal = function () {
+            try {
+                const btnPreview = document.getElementById('btn-tampilkan-jurnal') || document.querySelector('#pelaksanaan-cetak-jurnal .btn-primary[onclick="previewCetakJurnal()"]');
+                if (!btnPreview) {
+                    Swal.fire('Error', 'Tombol Tampilkan Laporan tidak ditemukan di DOM. Harap pastikan index.html sudah diupdate.', 'error');
+                    return;
+                }
+                const originalText = btnPreview.textContent;
+                btnPreview.textContent = 'Memuat...';
+                btnPreview.disabled = true;
+
+                const kelasEl = document.getElementById('cetak-jurnal-kelas');
+                const startEl = document.getElementById('cetak-jurnal-start');
+                const endEl = document.getElementById('cetak-jurnal-end');
+
+                if (!kelasEl || !startEl || !endEl) {
+                    Swal.fire('Error', 'Elemen input filter tidak ditemukan.', 'error');
+                    btnPreview.textContent = originalText;
+                    btnPreview.disabled = false;
+                    return;
+                }
+
+                const kelas = kelasEl.value;
+                const start = startEl.value;
+                const end = endEl.value;
+
+                if (!kelas || !start || !end) {
+                    Swal.fire('Peringatan', 'Silakan lengkapi pilihan Kelas dan Rentang Tanggal terlebih dahulu.', 'warning');
+                    btnPreview.textContent = originalText;
+                    btnPreview.disabled = false;
+                    return;
+                }
+
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            btnPreview.textContent = originalText;
+                            btnPreview.disabled = false;
+                            if (res && res.success) {
+                                renderPreviewJurnal(res.data, kelas, start, end);
+                            } else {
+                                Swal.fire('Gagal Memuat Data', res ? res.message : 'Respons tidak dikenali', 'error');
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            btnPreview.textContent = originalText;
+                            btnPreview.disabled = false;
+                            Swal.fire('Error Sistem', err.message || 'Terjadi kesalahan sistem Apps Script.', 'error');
+                        })
+                        .getRekapJurnal(kelas, start, end);
+                } else {
+                    // Mock untuk lokal
+                    setTimeout(() => {
+                        btnPreview.textContent = originalText;
+                        btnPreview.disabled = false;
+                        renderPreviewJurnal([
+                            { tanggal: '15-08-2026', kelas: 'X-1', jam: '1-2', materi: 'Struktur Teks Observasi' },
+                            { tanggal: '16-08-2026', kelas: 'X-1', jam: '3-4', materi: 'Kaidah Kebahasaan' }
+                        ], kelas, start, end);
+                    }, 500);
+                }
+            } catch (error) {
+                Swal.fire('Error Javascript', error.message, 'error');
+            }
+        };
+
+        window.renderPreviewJurnal = function (data, kelas, start, end) {
+            const container = document.getElementById('jurnal-preview-container');
+            if (!container) return;
+
+            const namaSekolah = window.appData.pengaturan['Nama Sekolah'] || 'Nama Sekolah';
+            const guru = window.appData.pengaturan['Nama Guru'] || 'Nama Guru';
+            const kepsek = window.appData.pengaturan['Nama Kepala Sekolah'] || 'Nama Kepala Sekolah';
+
+            // Format tgl awal akhir text
+            const textPeriode = (start && end) ? `${start} s.d ${end}` : '-';
+
+            // Pisahkan data
+            const dataJurnal = [];
+            const dataG7 = [];
+
+            if (data && data.length > 0) {
+                data.forEach(row => {
+                    if (row.materi.startsWith('[G7KAIH]')) {
+                        // Bersihkan label [G7KAIH] untuk tampilan
+                        const materiBersih = row.materi.replace('[G7KAIH] ', '').replace('[G7KAIH]', '').trim();
+                        dataG7.push({ ...row, materi: materiBersih });
+                    } else {
+                        dataJurnal.push(row);
+                    }
+                });
+            }
+
+            // Render baris Jurnal
+            let rowsJurnal = '';
+            if (dataJurnal.length === 0) {
+                rowsJurnal = '<tr><td colspan="5" style="text-align: center; padding: 10px;">Tidak ada data Jurnal Mengajar pada periode tersebut.</td></tr>';
+            } else {
+                dataJurnal.forEach((row, idx) => {
+                    rowsJurnal += `
+                    <tr>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${idx + 1}</td>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${row.tanggal}</td>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${row.kelas}</td>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${row.jam}</td>
+                        <td style="border: 1px solid black; padding: 6px;">${row.materi}</td>
+                    </tr>`;
+                });
+            }
+
+            // Render baris G7KAIH
+            let rowsG7 = '';
+            if (dataG7.length === 0) {
+                rowsG7 = '<tr><td colspan="8" style="text-align: center; padding: 10px;">Tidak ada data Observasi G7KAIH pada periode tersebut.</td></tr>';
+            } else {
+                dataG7.forEach((row, idx) => {
+                    rowsG7 += `
+                    <tr>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${idx + 1}</td>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${row.tanggal}</td>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${row.kelas}</td>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${row.nis}</td>
+                        <td style="border: 1px solid black; padding: 6px;">${row.nama}</td>
+                        <td style="border: 1px solid black; padding: 6px;">${row.materi}</td>
+                        <td style="border: 1px solid black; padding: 6px;">${row.catatan}</td>
+                        <td style="border: 1px solid black; padding: 6px; text-align: center;">${row.predikat}</td>
+                    </tr>`;
+                });
+            }
+
+            const htmlContent = `
+                <div style="font-family: 'Times New Roman', Times, serif; color: black; line-height: 1.5;">
+                    <div style="text-align: center; margin-bottom: 20px; border-bottom: 2px solid black; padding-bottom: 10px;">
+                        <h2 style="margin: 0; font-size: 18pt;">${namaSekolah}</h2>
+                        <h3 style="margin: 0; font-size: 14pt;">LAPORAN KEGIATAN GURU</h3>
+                    </div>
+                    
+                    <table style="width: 100%; margin-bottom: 15px; border: none;">
+                        <tr>
+                            <td style="width: 120px; vertical-align: top;"><strong>Nama Guru</strong></td>
+                            <td style="width: 10px; vertical-align: top;">:</td>
+                            <td>${guru}</td>
+                        </tr>
+                        <tr>
+                            <td style="vertical-align: top;"><strong>Kelas</strong></td>
+                            <td style="vertical-align: top;">:</td>
+                            <td>${kelas}</td>
+                        </tr>
+                        <tr>
+                            <td style="vertical-align: top;"><strong>Periode</strong></td>
+                            <td style="vertical-align: top;">:</td>
+                            <td>${textPeriode}</td>
+                        </tr>
+                    </table>
+                    
+                    <h4 style="margin: 0 0 10px 0; font-size: 12pt;">A. JURNAL MENGAJAR</h4>
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px; font-size: 11pt;">
+                        <thead>
+                            <tr style="background-color: #f2f2f2;">
+                                <th style="border: 1px solid black; padding: 8px; width: 5%;">No</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 12%;">Tanggal</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 8%;">Kelas</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 8%;">Jam Ke-</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 67%;">Materi Pembelajaran / Topik Utama</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsJurnal}
+                        </tbody>
+                    </table>
+
+                    <h4 style="margin: 0 0 10px 0; font-size: 12pt;">B. OBSERVASI G7KAIH</h4>
+                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px; font-size: 11pt;">
+                        <thead>
+                            <tr style="background-color: #f2f2f2;">
+                                <th style="border: 1px solid black; padding: 8px; width: 4%;">No</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 10%;">Tanggal</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 6%;">Kelas</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 10%;">NIS</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 15%;">Nama Siswa</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 20%;">Fokus G7KAIH</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 25%;">Catatan Anekdotal</th>
+                                <th style="border: 1px solid black; padding: 8px; width: 10%;">Predikat</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsG7}
+                        </tbody>
+                    </table>
+                    
+                    <table style="width: 100%; border: none; margin-top: 40px; text-align: center;">
+                        <tr>
+                            <td style="width: 50%;">
+                                Mengetahui,<br>
+                                Kepala Sekolah<br><br><br><br>
+                                <strong><u>${kepsek}</u></strong>
+                            </td>
+                            <td style="width: 50%;">
+                                <br>
+                                Guru Mata Pelajaran<br><br><br><br>
+                                <strong><u>${guru}</u></strong>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            `;
+
+            container.innerHTML = htmlContent;
+            document.getElementById('btn-export-jurnal').disabled = false;
+        };
+
+        window.exportJurnalWord = function () {
+            try {
+                const previewEl = document.getElementById('jurnal-preview-container');
+                if (!previewEl) {
+                    Swal.fire('Error', 'Container kertas laporan tidak ditemukan.', 'error');
+                    return;
+                }
+                const content = previewEl.innerHTML;
+                const header = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>Laporan Jurnal Mengajar</title></head><body>";
+                const footer = "</body></html>";
+
+                const sourceHTML = header + content + footer;
+
+                const blob = new Blob(['\ufeff', sourceHTML], { type: 'application/msword' });
+                const url = URL.createObjectURL(blob);
+
+                const fileDownload = document.createElement("a");
+                document.body.appendChild(fileDownload);
+                fileDownload.href = url;
+                fileDownload.download = 'Laporan_Jurnal_Mengajar.doc';
+                fileDownload.click();
+
+                document.body.removeChild(fileDownload);
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                Swal.fire('Error Ekspor', 'Gagal membuat file Word: ' + err.message, 'error');
+            }
+        };
+
+    });
+    // ==========================================
+    // FITUR ANALITIK & PROGRESS
+    // ==========================================
+    window.chartAkademik = null;
+    window.chartAbsensi = null;
+    window.chartG7KAIH = null;
+    window.analitikDataCache = null;
+
+    function initAnalitikFilters() {
+        const selectKelas = document.getElementById('analitik-kelas');
+        if (!selectKelas) return;
+
+        const uniqueKelas = new Set();
+        if (window.appData && window.appData.siswa) {
+            window.appData.siswa.forEach(s => {
+                if (s.kelas) uniqueKelas.add(s.kelas);
+            });
+        }
+
+        const currentKelas = selectKelas.value;
+        selectKelas.innerHTML = '<option value="">Pilih Kelas...</option>';
+        Array.from(uniqueKelas).sort().forEach(k => {
+            const opt = document.createElement('option');
+            opt.value = k;
+            opt.textContent = k;
+            selectKelas.appendChild(opt);
+        });
+        if (currentKelas && Array.from(uniqueKelas).includes(currentKelas)) {
+            selectKelas.value = currentKelas;
+        }
+        updateAnalitikSiswaDropdown();
+    }
+
+    window.updateAnalitikSiswaDropdown = function () {
+        const kelas = document.getElementById('analitik-kelas').value;
+        const selectSiswa = document.getElementById('analitik-siswa');
+        selectSiswa.innerHTML = '<option value="">Semua Siswa (Rata-rata)</option>';
+
+        if (kelas && window.appData && window.appData.siswa) {
+            const siswaKelas = window.appData.siswa.filter(s => s.kelas === kelas);
+            siswaKelas.sort((a, b) => a.nama.localeCompare(b.nama)).forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s.nis;
+                opt.textContent = s.nama + ' (' + s.nis + ')';
+                selectSiswa.appendChild(opt);
+            });
+        }
+    };
+
+    window.triggerAnalitikUpdate = function () {
+        if (document.activeElement && document.activeElement.id === 'analitik-kelas') {
+            window.updateAnalitikSiswaDropdown();
+        }
+        if (window.analitikDataCache) {
+            renderAnalitikCharts();
+        }
+    };
+
+    window.fetchDataAnalitik = function (silent = false) {
+        const kelasToFetch = "";
+
+        if (!silent) {
+            Swal.fire({
+                title: 'Memuat Data...',
+                text: 'Mengambil riwayat data akademis dan presensi.',
+                allowOutsideClick: false,
+                didOpen: () => Swal.showLoading()
+            });
+        }
+
+        if (typeof google !== 'undefined' && google.script) {
+            google.script.run
+                .withSuccessHandler(function (response) {
+                    if (response && response.success) {
+                        window.analitikDataCache = response.data;
+                        if (!silent) {
+                            renderAnalitikCharts();
+                            Swal.close();
+                        }
+                    } else {
+                        if (!silent) Swal.fire('Error', response ? response.message : 'Gagal mengambil data', 'error');
+                    }
+                })
+                .withFailureHandler(function (error) {
+                    if (!silent) Swal.fire('Error', 'Terjadi kesalahan: ' + error.message, 'error');
+                })
+                .getRiwayatAnalitik(kelasToFetch);
+        } else {
+            setTimeout(() => {
+                window.analitikDataCache = getMockAnalitikData();
+                if (!silent) {
+                    renderAnalitikCharts();
+                    Swal.close();
+                }
+            }, 1000);
+        }
+    };
+
+    function renderAnalitikCharts() {
+        if (!window.analitikDataCache) return;
+        if (typeof Chart === 'undefined') {
+            console.error("Chart.js not loaded!");
+            return;
+        }
+
+        const nis = document.getElementById('analitik-siswa') ? document.getElementById('analitik-siswa').value : '';
+        const kelas = document.getElementById('analitik-kelas') ? document.getElementById('analitik-kelas').value : '';
+        const rentang = document.getElementById('analitik-waktu') ? document.getElementById('analitik-waktu').value : 'bulanan';
+
+        // Update Filter Pill
+        const pill = document.getElementById('analitik-filter-pill');
+        if (pill) {
+            let filterText = 'Semua Siswa';
+            if (nis && window.appData && window.appData.siswa) {
+                const sObj = window.appData.siswa.find(s => s.nis === nis);
+                filterText = sObj ? `${sObj.nama} (${nis})` : `NIS: ${nis}`;
+            } else if (kelas) {
+                filterText = `Kelas: ${kelas}`;
+            }
+            pill.textContent = `Filter: ${filterText}`;
+        }
+
+        const getGroupKey = (timestampStr) => {
+            const d = new Date(timestampStr);
+            if (isNaN(d.getTime())) return 'Unknown';
+
+            if (rentang === 'mingguan') {
+                const temp = new Date(d);
+                temp.setDate(temp.getDate() - temp.getDay());
+                return temp.getFullYear() + '-W' + Math.ceil((temp.getDate() + 1) / 7);
+            } else if (rentang === 'bulanan') {
+                return d.toLocaleString('id-ID', { month: 'short', year: 'numeric' });
+            } else {
+                return d.getFullYear().toString();
+            }
+        };
+
+        // Helper for filtering
+        const matchFilter = (d) => {
+            if (kelas && d.kelas && d.kelas !== kelas) return false;
+            if (nis && d.nis && d.nis !== nis) return false;
+            return true;
+        };
+
+        // ----------------------------------------------------
+        // 1. DATA AKADEMIK
+        // ----------------------------------------------------
+        const rawNilai = window.analitikDataCache.nilai || [];
+        const nilaiData = rawNilai.filter(matchFilter);
+        const akademikGroups = {};
+        let totalNilaiSum = 0;
+        let totalNilaiCount = 0;
+
+        nilaiData.forEach(d => {
+            const key = getGroupKey(d.timestamp);
+            if (!akademikGroups[key]) akademikGroups[key] = { sum: 0, count: 0 };
+            const val = parseFloat(d.rata) || 0;
+            akademikGroups[key].sum += val;
+            akademikGroups[key].count += 1;
+            totalNilaiSum += val;
+            totalNilaiCount += 1;
+        });
+
+        const akLabels = Object.keys(akademikGroups).sort();
+        const akValues = akLabels.map(l => (akademikGroups[l].sum / akademikGroups[l].count).toFixed(1));
+        const kktpValues = akLabels.map(() => 75); // Garis Benchmark KKTP
+
+        // Update KPI Rerata Nilai
+        const kpiNilai = document.getElementById('kpi-nilai');
+        const kpiNilaiStatus = document.getElementById('kpi-nilai-status');
+        if (kpiNilai && kpiNilaiStatus) {
+            if (totalNilaiCount > 0) {
+                const avg = (totalNilaiSum / totalNilaiCount).toFixed(1);
+                kpiNilai.textContent = avg;
+                if (parseFloat(avg) >= 75) {
+                    kpiNilaiStatus.className = 'kpi-badge kpi-badge-success';
+                    kpiNilaiStatus.textContent = '✓ Tuntas (≥ KKTP 75)';
+                } else {
+                    kpiNilaiStatus.className = 'kpi-badge kpi-badge-danger';
+                    kpiNilaiStatus.textContent = '⚠ Perlu Pengayaan (< KKTP 75)';
+                }
+            } else {
+                kpiNilai.textContent = '-';
+                kpiNilaiStatus.className = 'kpi-badge kpi-badge-info';
+                kpiNilaiStatus.textContent = 'Belum ada data';
+            }
+        }
+
+        if (window.chartAkademik) window.chartAkademik.destroy();
+        const canvasAk = document.getElementById('chart-akademik');
+        if (canvasAk) {
+            const ctxAk = canvasAk.getContext('2d');
+            window.chartAkademik = new Chart(ctxAk, {
+                type: 'line',
+                data: {
+                    labels: akLabels.length > 0 ? akLabels : ['Belum Ada Periode'],
+                    datasets: [
+                        {
+                            label: 'Rata-rata Nilai Siswa',
+                            data: akLabels.length > 0 ? akValues : [0],
+                            borderColor: '#4f46e5',
+                            backgroundColor: 'rgba(79, 70, 229, 0.12)',
+                            borderWidth: 2.5,
+                            pointBackgroundColor: '#4f46e5',
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            tension: 0.35,
+                            fill: true
+                        },
+                        {
+                            label: 'Batas KKTP (75)',
+                            data: akLabels.length > 0 ? kktpValues : [75],
+                            borderColor: '#ef4444',
+                            borderWidth: 2,
+                            borderDash: [6, 4],
+                            pointRadius: 0,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8, font: { size: 12 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    const val = context.parsed.y;
+                                    if (context.dataset.label.includes('KKTP')) {
+                                        return `Batas Minimal (KKTP): ${val}`;
+                                    }
+                                    const status = val >= 75 ? ' (Tuntas)' : ' (Perlu Bimbingan)';
+                                    return `Rata-rata: ${val}${status}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            title: { display: true, text: 'Skor Nilai (0 - 100)', font: { size: 11, weight: 'bold' } },
+                            grid: { color: 'rgba(0,0,0,0.05)' }
+                        },
+                        x: {
+                            title: { display: true, text: 'Periode Waktu Evaluasi', font: { size: 11, weight: 'bold' } },
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ----------------------------------------------------
+        // 2. DATA ABSENSI
+        // ----------------------------------------------------
+        const rawAbsensi = window.analitikDataCache.absensi || [];
+        const absenData = rawAbsensi.filter(matchFilter);
+        let totalH = 0, totalS = 0, totalI = 0, totalA = 0;
+        absenData.forEach(d => {
+            const st = String(d.status || '').toUpperCase().trim();
+            if (st === 'H') totalH++;
+            else if (st === 'S') totalS++;
+            else if (st === 'I') totalI++;
+            else if (st === 'A') totalA++;
+        });
+
+        const totalPresensi = totalH + totalS + totalI + totalA;
+        const persenHadir = totalPresensi > 0 ? ((totalH / totalPresensi) * 100).toFixed(1) : 0;
+
+        // Update KPI Presensi
+        const kpiKehadiran = document.getElementById('kpi-kehadiran');
+        const kpiKehadiranDetail = document.getElementById('kpi-kehadiran-detail');
+        const badgeTotalKehadiran = document.getElementById('badge-total-kehadiran');
+        if (kpiKehadiran && kpiKehadiranDetail) {
+            if (totalPresensi > 0) {
+                kpiKehadiran.textContent = `${persenHadir}%`;
+                kpiKehadiranDetail.innerHTML = `<span style="color:#15803d; font-weight:600;">${totalH} Hadir</span> • ${totalS} Sakit • ${totalI} Izin • ${totalA} Alpa`;
+            } else {
+                kpiKehadiran.textContent = '-%';
+                kpiKehadiranDetail.textContent = 'Belum ada data presensi';
+            }
+        }
+        if (badgeTotalKehadiran) {
+            badgeTotalKehadiran.textContent = `Total: ${totalPresensi} Rekaman`;
+        }
+
+        if (window.chartAbsensi) window.chartAbsensi.destroy();
+        const canvasAb = document.getElementById('chart-absensi');
+        if (canvasAb) {
+            const ctxAb = canvasAb.getContext('2d');
+            window.chartAbsensi = new Chart(ctxAb, {
+                type: 'doughnut',
+                data: {
+                    labels: [
+                        `Hadir (${totalH})`,
+                        `Sakit (${totalS})`,
+                        `Izin (${totalI})`,
+                        `Alpa (${totalA})`
+                    ],
+                    datasets: [{
+                        data: totalPresensi > 0 ? [totalH, totalS, totalI, totalA] : [1, 0, 0, 0],
+                        backgroundColor: totalPresensi > 0 ? ['#10b981', '#f59e0b', '#3b82f6', '#ef4444'] : ['#e5e7eb', '#e5e7eb', '#e5e7eb', '#e5e7eb'],
+                        borderWidth: 2,
+                        hoverOffset: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '68%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { usePointStyle: true, padding: 12, font: { size: 11 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    if (totalPresensi === 0) return 'Tidak ada data presensi';
+                                    const val = context.raw || 0;
+                                    const pct = ((val / totalPresensi) * 100).toFixed(1);
+                                    return ` ${context.label}: ${val} pertemuan (${pct}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ----------------------------------------------------
+        // 3. DATA G7KAIH (KARAKTER)
+        // ----------------------------------------------------
+        const rawG7 = window.analitikDataCache.g7kaih || [];
+        const g7Data = rawG7.filter(matchFilter);
+        const predikatScore = { 'Sangat Baik': 4, 'Baik': 3, 'Cukup': 2, 'Kurang': 1, 'Perlu Bimbingan': 1 };
+
+        // 7 Kebiasaan Standar DTBS / G7KAIH
+        const defaultDimensi = [
+            '1. Bangun Pagi',
+            '2. Beribadah Tepat Waktu',
+            '3. Berolahraga Teratur',
+            '4. Makan Sehat & Halal',
+            '5. Gemar Membaca / Literasi',
+            '6. Bersih, Rapi & Disiplin',
+            '7. Istirahat Cukup'
+        ];
+
+        const g7FokusMap = {};
+        let totalG7Score = 0;
+        let totalG7Count = 0;
+
+        g7Data.forEach(d => {
+            const f = d.fokus || 'Umum';
+            const score = typeof d.predikat === 'number' ? d.predikat : (predikatScore[d.predikat] || 0);
+            if (score > 0) {
+                if (!g7FokusMap[f]) g7FokusMap[f] = { sum: 0, count: 0 };
+                g7FokusMap[f].sum += score;
+                g7FokusMap[f].count += 1;
+                totalG7Score += score;
+                totalG7Count += 1;
+            }
+        });
+
+        let g7Labels = Object.keys(g7FokusMap);
+        let g7Values = [];
+
+        if (g7Labels.length === 0) {
+            g7Labels = defaultDimensi;
+            g7Values = [0, 0, 0, 0, 0, 0, 0];
+        } else {
+            g7Values = g7Labels.map(f => (g7FokusMap[f].sum / g7FokusMap[f].count).toFixed(1));
+        }
+
+        // Update KPI Karakter
+        const kpiKarakter = document.getElementById('kpi-karakter');
+        const kpiKarakterStatus = document.getElementById('kpi-karakter-status');
+        if (kpiKarakter && kpiKarakterStatus) {
+            if (totalG7Count > 0) {
+                const avgG7 = (totalG7Score / totalG7Count).toFixed(2);
+                kpiKarakter.innerHTML = `${avgG7} <small style="font-size:14px; font-weight: normal; color:var(--text-muted);">/ 4.0</small>`;
+
+                const num = parseFloat(avgG7);
+                if (num >= 3.5) {
+                    kpiKarakterStatus.className = 'kpi-badge kpi-badge-success';
+                    kpiKarakterStatus.textContent = '🌟 Sangat Baik (Membudaya)';
+                } else if (num >= 3.0) {
+                    kpiKarakterStatus.className = 'kpi-badge kpi-badge-info';
+                    kpiKarakterStatus.textContent = '👍 Baik (Berkembang)';
+                } else if (num >= 2.0) {
+                    kpiKarakterStatus.className = 'kpi-badge kpi-badge-warning';
+                    kpiKarakterStatus.textContent = '🟡 Cukup (Mulai Terlihat)';
+                } else {
+                    kpiKarakterStatus.className = 'kpi-badge kpi-badge-danger';
+                    kpiKarakterStatus.textContent = '🔴 Perlu Bimbingan (PB)';
+                }
+            } else {
+                kpiKarakter.innerHTML = `- <small style="font-size:14px; font-weight: normal; color:var(--text-muted);">/ 4.0</small>`;
+                kpiKarakterStatus.className = 'kpi-badge kpi-badge-info';
+                kpiKarakterStatus.textContent = 'Belum ada data';
+            }
+        }
+
+        // Update Total Siswa Terpilih KPI
+        const kpiTotalSiswa = document.getElementById('kpi-total-siswa');
+        const kpiTotalSub = document.getElementById('kpi-total-sub');
+        if (kpiTotalSiswa && kpiTotalSub) {
+            if (nis) {
+                kpiTotalSiswa.textContent = '1 Siswa';
+                kpiTotalSub.textContent = 'Analisis individu terpilih';
+            } else if (kelas && window.appData && window.appData.siswa) {
+                const countSiswaKelas = window.appData.siswa.filter(s => s.kelas === kelas).length;
+                kpiTotalSiswa.textContent = `${countSiswaKelas} Siswa`;
+                kpiTotalSub.textContent = `Rata-rata kelas ${kelas}`;
+            } else if (window.appData && window.appData.siswa) {
+                kpiTotalSiswa.textContent = `${window.appData.siswa.length} Siswa`;
+                kpiTotalSub.textContent = 'Seluruh siswa terdaftar';
+            } else {
+                kpiTotalSiswa.textContent = '-';
+            }
+        }
+
+        if (window.chartG7KAIH) window.chartG7KAIH.destroy();
+        const canvasG7 = document.getElementById('chart-g7kaih');
+        if (canvasG7) {
+            const ctxG7 = canvasG7.getContext('2d');
+            window.chartG7KAIH = new Chart(ctxG7, {
+                type: 'radar',
+                data: {
+                    labels: g7Labels,
+                    datasets: [{
+                        label: 'Indeks Capaian Kebiasaan',
+                        data: g7Values,
+                        backgroundColor: 'rgba(16, 185, 129, 0.22)',
+                        borderColor: '#10b981',
+                        borderWidth: 2,
+                        pointBackgroundColor: '#10b981',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: '#10b981',
+                        pointRadius: 4,
+                        pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function (context) {
+                                    const val = parseFloat(context.raw) || 0;
+                                    let desc = 'Perlu Bimbingan';
+                                    if (val >= 3.5) desc = 'Sangat Baik / Membudaya';
+                                    else if (val >= 3.0) desc = 'Baik / Berkembang';
+                                    else if (val >= 2.0) desc = 'Cukup / Mulai Terlihat';
+                                    return `Skor: ${val} / 4.0 (${desc})`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        r: {
+                            min: 0,
+                            max: 4,
+                            ticks: {
+                                stepSize: 1,
+                                backdropColor: 'transparent',
+                                font: { size: 10, weight: '600' },
+                                callback: function (val) {
+                                    if (val === 1) return '1 (PB)';
+                                    if (val === 2) return '2 (Cukup)';
+                                    if (val === 3) return '3 (Baik)';
+                                    if (val === 4) return '4 (Sangat Baik)';
+                                    return '';
+                                }
+                            },
+                            pointLabels: {
+                                font: { size: 11, weight: '600' },
+                                color: 'var(--text-main, #374151)'
+                            },
+                            grid: { color: 'rgba(0,0,0,0.08)' },
+                            angleLines: { color: 'rgba(0,0,0,0.08)' }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    function getMockAnalitikData() {
+        const n = [];
+        const a = [];
+        const g = [];
+        const now = new Date();
+        for (let i = 30; i >= 0; i -= 3) {
+            const d = new Date(now);
+            d.setDate(d.getDate() - i);
+            const iso = d.toISOString();
+            n.push({ timestamp: iso, nis: '23001', rata: 75 + Math.random() * 20 });
+            n.push({ timestamp: iso, nis: '23002', rata: 70 + Math.random() * 20 });
+            a.push({ timestamp: iso, nis: '23001', status: Math.random() > 0.1 ? 'H' : 'S' });
+            a.push({ timestamp: iso, nis: '23002', status: 'H' });
+            g.push({ timestamp: iso, nis: '23001', fokus: '1. Bangun Pagi', predikat: 'Baik' });
+            g.push({ timestamp: iso, nis: '23001', fokus: '2. Beribadah Tepat Waktu', predikat: 'Sangat Baik' });
+            g.push({ timestamp: iso, nis: '23001', fokus: '3. Berolahraga Teratur', predikat: 'Baik' });
+            g.push({ timestamp: iso, nis: '23001', fokus: '4. Makan Sehat & Halal', predikat: 'Sangat Baik' });
+            g.push({ timestamp: iso, nis: '23001', fokus: '5. Gemar Membaca / Literasi', predikat: 'Baik' });
+            g.push({ timestamp: iso, nis: '23001', fokus: '6. Bersih, Rapi & Disiplin', predikat: 'Sangat Baik' });
+            g.push({ timestamp: iso, nis: '23001', fokus: '7. Istirahat Cukup', predikat: 'Baik' });
+        }
+        return { nilai: n, absensi: a, g7kaih: g };
+    }
+
+    window.toggleSelectAllSiswa = function (source) {
+        const checkboxes = document.querySelectorAll('.siswa-checkbox');
+        checkboxes.forEach(cb => cb.checked = source.checked);
+        updateBulkDeleteBtn();
+    };
+
+    window.updateBulkDeleteBtn = function () {
+        const checkboxes = document.querySelectorAll('.siswa-checkbox:checked');
+        const btn = document.getElementById('btn-hapus-terpilih');
+        const countSpan = document.getElementById('count-terpilih');
+        if (btn && countSpan) {
+            if (checkboxes.length > 0) {
+                btn.style.display = 'inline-flex';
+                countSpan.textContent = checkboxes.length;
+            } else {
+                btn.style.display = 'none';
+                countSpan.textContent = '0';
+            }
+        }
+        const selectAll = document.getElementById('selectAllSiswa');
+        if (selectAll) {
+            const totalCheckboxes = document.querySelectorAll('.siswa-checkbox');
+            selectAll.checked = totalCheckboxes.length > 0 && totalCheckboxes.length === checkboxes.length;
+        }
+    };
+
+    window.hapusSiswaTerpilih = function () {
+        const checkboxes = document.querySelectorAll('.siswa-checkbox:checked');
+        if (checkboxes.length === 0) return;
+
+        const nisArray = Array.from(checkboxes).map(cb => cb.value);
+
+        Swal.fire({
+            title: 'Hapus Massal?',
+            text: `Yakin ingin menghapus ${nisArray.length} data siswa terpilih?`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#3085d6',
+            confirmButtonText: 'Ya, hapus semua!',
+            cancelButtonText: 'Batal'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                if (typeof google !== 'undefined' && google.script) {
+                    Swal.fire({
+                        title: 'Menghapus...',
+                        text: 'Mohon tunggu sebentar',
+                        allowOutsideClick: false,
+                        didOpen: () => {
+                            Swal.showLoading();
+                        }
+                    });
+
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res.success) {
+                                Swal.fire('Terhapus!', res.message, 'success');
+                                const btn = document.getElementById('btn-hapus-terpilih');
+                                if (btn) btn.style.display = 'none';
+                                initApp(); // Refresh data
+                            } else {
+                                Swal.fire('Gagal', res.message, 'error');
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            Swal.fire('Error', err.message, 'error');
+                        })
+                        .hapusSiswaBulk(nisArray);
+                } else {
+                    // Offline testing
+                    console.log('Menghapus massal:', nisArray);
+                    Swal.fire('Offline Mode', 'Fungsi hapus massal berjalan di console.', 'info');
+                }
+            }
+        });
+    };
+
+    window.appData.raporPage = window.appData.raporPage || 1;
+
+    window.renderRaporTable = function () {
+        const tbody = document.getElementById('rapor-tbody');
+        if (!tbody) return;
+
+        const kelas = document.getElementById('rapor-kelas')?.value;
+        const mapel = document.getElementById('rapor-mapel')?.value;
+        const menu = document.getElementById('rapor-menu')?.value;
+        const search = document.getElementById('rapor-search')?.value.toLowerCase().trim();
+
+        if (!kelas || !mapel) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 24px; color: var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
+            return;
+        }
+
+        let siswa = [];
+        if (window.appData.siswa) {
+            siswa = window.appData.siswa.filter(s => s.kelas === kelas);
+        }
+
+        // Apply pencarian
+        if (search) {
+            siswa = siswa.filter(s => String(s.nama).toLowerCase().includes(search));
+        }
+
+        // Apply filter menu
+        if (menu) {
+            siswa = siswa.filter(s => s.menu && s.menu.trim() === menu);
+        }
+
+        const itemsPerPage = 10;
+        const totalData = siswa.length;
+        const totalPages = Math.ceil(totalData / itemsPerPage) || 1;
+
+        if (window.appData.raporPage > totalPages) window.appData.raporPage = totalPages;
+        if (window.appData.raporPage < 1) window.appData.raporPage = 1;
+
+        if (totalData === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 24px; color: var(--text-muted);">Tidak ada data siswa ditemukan.</td></tr>';
+
+            if (document.getElementById('rapor-info')) {
+                document.getElementById('rapor-info').textContent = 'Menampilkan 0-0 dari 0 data';
+                document.getElementById('rapor-pages').textContent = 'Halaman 1 dari 1';
+                document.getElementById('rapor-prev').disabled = true;
+                document.getElementById('rapor-next').disabled = true;
+            }
+            return;
+        }
+
+        const startIndex = (window.appData.raporPage - 1) * itemsPerPage;
+        const endIndex = Math.min(startIndex + itemsPerPage, totalData);
+        const paginatedData = siswa.slice(startIndex, endIndex);
+
+        let html = '';
+        paginatedData.forEach((s, i) => {
+            const nis = s.nis;
+            const nama = s.nama;
+            const finalGrade = calculateNilaiAkhir(nis, mapel);
+
+            const savedNarasi = window.appData.narasiCache && window.appData.narasiCache[nis] ? window.appData.narasiCache[nis] : { tertinggi: '', terendah: '' };
+
+            html += `
+                <tr data-nis="${nis}">
+                    <td style="text-align:center;"><input type="checkbox" class="rapor-checkbox" value="${nis}"></td>
+                    <td style="font-weight: 500;">${nama}</td>
+                    <td style="text-align: center; font-weight: bold; color: var(--primary-color);">${finalGrade}</td>
+                    <td><textarea class="catatan-input narasi-tinggi" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.tertinggi || ''}</textarea></td>
+                    <td><textarea class="catatan-input narasi-rendah" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.terendah || ''}</textarea></td>
+                </tr>
+                `;
+        });
+        tbody.innerHTML = html;
+
+        if (document.getElementById('rapor-info')) {
+            document.getElementById('rapor-info').textContent = `Menampilkan ${startIndex + 1}-${endIndex} dari ${totalData} data`;
+            document.getElementById('rapor-pages').textContent = `Halaman ${window.appData.raporPage} dari ${totalPages}`;
+            document.getElementById('rapor-prev').disabled = window.appData.raporPage <= 1;
+            document.getElementById('rapor-next').disabled = window.appData.raporPage >= totalPages;
+        }
+
+        // Uncheck 'Select All' when page changes
+        const selectAll = document.getElementById('selectAllRapor');
+        if (selectAll) selectAll.checked = false;
+    };
+
+    window.toggleSelectAllRapor = function (source) {
+        const checkboxes = document.querySelectorAll('.rapor-checkbox');
+        checkboxes.forEach(cb => cb.checked = source.checked);
+    };
+
+    window.exportExcelRapor = function () {
+        const checkboxes = document.querySelectorAll('.rapor-checkbox:checked');
+        const trs = document.querySelectorAll('#rapor-tbody tr[data-nis]');
+
+        if (trs.length === 0) {
+            Swal.fire('Info', 'Tidak ada data di tabel untuk diekspor.', 'info');
+            return;
+        }
+
+        let dataToExport = [];
+        let indexNo = 1;
+
+        trs.forEach((tr) => {
+            const nis = tr.getAttribute('data-nis');
+            const checkbox = tr.querySelector('.rapor-checkbox');
+
+            // If checkboxes are checked, only export selected. If none checked, export all.
+            if (checkboxes.length > 0 && !checkbox.checked) return;
+
+            const nama = tr.children[1].textContent.trim();
+            const nilaiAkhir = tr.children[2].textContent.trim();
+            const tinggi = tr.querySelector('.narasi-tinggi')?.value || '';
+            const rendah = tr.querySelector('.narasi-rendah')?.value || '';
+
+            dataToExport.push({
+                'No': indexNo++,
+                'NIS': nis,
+                'Nama Siswa': nama,
+                'Nilai Akhir': parseFloat(nilaiAkhir) || 0,
+                'Capaian Tertinggi': tinggi,
+                'Capaian Terendah': rendah
+            });
+        });
+
+        if (dataToExport.length === 0) {
+            Swal.fire('Info', 'Tidak ada data yang diproses untuk diekspor.', 'info');
+            return;
+        }
+
+        const kelas = document.getElementById('rapor-kelas')?.value || 'Unknown';
+        const mapel = document.getElementById('rapor-mapel')?.value || 'Unknown';
+
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(dataToExport);
+
+        // Adjust column widths
+        const wscols = [
+            { wch: 5 },  // No
+            { wch: 15 }, // NIS
+            { wch: 35 }, // Nama Siswa
+            { wch: 12 }, // Nilai Akhir
+            { wch: 60 }, // Capaian Tertinggi
+            { wch: 60 }  // Capaian Terendah
+        ];
+        ws['!cols'] = wscols;
+
+        XLSX.utils.book_append_sheet(wb, ws, "Data Rapor");
+        XLSX.writeFile(wb, `Data_Rapor_${kelas}_${mapel}.xlsx`);
+    };
+
+    document.getElementById('rapor-kelas')?.addEventListener('change', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
+    document.getElementById('rapor-mapel')?.addEventListener('change', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
+    document.getElementById('rapor-menu')?.addEventListener('change', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
+    document.getElementById('rapor-search')?.addEventListener('input', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
+
+    document.getElementById('rapor-prev')?.addEventListener('click', () => {
+        if (window.appData.raporPage > 1) {
+            window.appData.raporPage--;
+            window.renderRaporTable();
+        }
+    });
+    document.getElementById('rapor-next')?.addEventListener('click', () => {
+        window.appData.raporPage++;
+        window.renderRaporTable();
+    });
+
+    function calculateNilaiAkhir(nis, mapel) {
+        const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        let sumFormatif = 0, countFormatif = 0;
+        let sumMateri = 0, countMateri = 0;
+        let sumSemester = 0, countSemester = 0;
+
+        if (window.appData.nilaiData) {
+            window.appData.nilaiData.forEach(d => {
+                const isNisMatch = String(d.nis).trim() === String(nis).trim();
+                const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                const isMapelMatch = (cleanDMapel === cleanMapel);
+
+                if (isNisMatch && isMapelMatch && Array.isArray(d.scores)) {
+                    let tempSum = 0;
+                    let tempCount = 0;
+
+                    d.scores.forEach(score => {
+                        if (score !== '' && score !== null && !isNaN(score)) {
+                            tempSum += parseFloat(score);
+                            tempCount++;
+                        }
+                    });
+
+                    if (tempCount > 0) {
+                        const avg = tempSum / tempCount;
+                        const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                        if (ases.includes('formatif')) {
+                            sumFormatif += avg;
+                            countFormatif++;
+                        } else if (ases.includes('bab') || ases.includes('lingkupmateri')) {
+                            sumMateri += avg;
+                            countMateri++;
+                        } else if (ases.includes('semester')) {
+                            sumSemester += avg;
+                            countSemester++;
+                        }
+                    }
+                }
+            });
+        }
+
+        const avgF = countFormatif > 0 ? (sumFormatif / countFormatif) : 0;
+        const avgM = countMateri > 0 ? (sumMateri / countMateri) : 0;
+        const avgS = countSemester > 0 ? (sumSemester / countSemester) : 0;
+
+        const bF = parseFloat(window.appData.pengaturan['Bobot Formatif'] || 30) / 100;
+        const bM = parseFloat(window.appData.pengaturan['Bobot Sumatif Materi'] || 40) / 100;
+        const bS = parseFloat(window.appData.pengaturan['Bobot Sumatif Semester'] || 30) / 100;
+
+        let finalGradeNum = 0;
+        if (countFormatif > 0 || countMateri > 0 || countSemester > 0) {
+            let validWeight = 0;
+            if (countFormatif > 0) validWeight += bF;
+            if (countMateri > 0) validWeight += bM;
+            if (countSemester > 0) validWeight += bS;
+            if (validWeight > 0) {
+                finalGradeNum = ((avgF * bF) + (avgM * bM) + (avgS * bS)) / validWeight;
+            }
+        }
+        return finalGradeNum > 0 ? finalGradeNum.toFixed(1) : '0';
+    }
+
+    window.generateNarasiBulk = function () {
+        const mapel = document.getElementById('rapor-mapel').value;
+        const kelas = document.getElementById('rapor-kelas').value;
+        if (!kelas || !mapel) {
+            Swal.fire('Info', 'Pilih Kelas dan Mata Pelajaran terlebih dahulu.', 'info');
+            return;
+        }
+
+        const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        const trs = document.querySelectorAll('#rapor-tbody tr[data-nis]');
+
+        trs.forEach(tr => {
+            const nis = tr.getAttribute('data-nis');
+            let tpScoresMap = {};
+
+            if (window.appData.nilaiData) {
+                window.appData.nilaiData.forEach(d => {
+                    const isNisMatch = String(d.nis).trim() === String(nis).trim();
+                    const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    if (isNisMatch && (cleanDMapel === cleanMapel) && Array.isArray(d.scores)) {
+                        const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                        if (ases.includes('semester')) return;
+
+                        const deskripsiStr = d.deskripsiTP || '';
+                        let tpList = [];
+                        if (deskripsiStr) {
+                            const parts = deskripsiStr.split(' | ');
+                            tpList = parts.map(p => {
+                                const splitPoint = p.indexOf(': ');
+                                return splitPoint > -1 ? p.substring(splitPoint + 2).trim() : p.trim();
+                            });
+                        }
+
+                        d.scores.forEach((score, index) => {
+                            if (score !== '' && score !== null && !isNaN(score)) {
+                                const tpName = tpList[index] || `Tujuan Pembelajaran ${index + 1}`;
+                                if (!tpScoresMap[tpName]) {
+                                    tpScoresMap[tpName] = { sum: 0, count: 0 };
+                                }
+                                tpScoresMap[tpName].sum += parseFloat(score);
+                                tpScoresMap[tpName].count++;
+                            }
+                        });
+                    }
+                });
+            }
+
+            let aggregatedScores = Object.keys(tpScoresMap).map(tp => ({
+                tp: tp,
+                val: tpScoresMap[tp].sum / tpScoresMap[tp].count
+            }));
+
+            if (aggregatedScores.length > 0) {
+                aggregatedScores.sort((a, b) => b.val - a.val);
+                const totalTP = aggregatedScores.length;
+                const numHighest = Math.ceil(totalTP / 2);
+                const numLowest = totalTP - numHighest;
+
+                const highestTPs = aggregatedScores.slice(0, numHighest).map(x => x.tp.toLowerCase());
+                const lowestTPs = aggregatedScores.slice(numHighest).map(x => x.tp.toLowerCase());
+
+                function formatTPList(list) {
+                    if (list.length === 0) return '';
+                    if (list.length === 1) return list[0];
+                    if (list.length === 2) return list[0] + ' dan ' + list[1];
+                    return list.slice(0, -1).join(', ') + ', dan ' + list[list.length - 1];
+                }
+
+                const highestStr = formatTPList(highestTPs);
+                const lowestStr = formatTPList(lowestTPs);
+
+                let tinggiText = '';
+                let rendahText = '';
+
+                tinggiText = `Menunjukkan penguasaan yang sangat baik dalam ${highestStr}.`;
+                if (lowestStr) {
+                    rendahText = `Perlu bimbingan lebih lanjut dalam ${lowestStr}.`;
+                } else {
+                    rendahText = `Telah mencapai ketuntasan minimum untuk semua Tujuan Pembelajaran.`;
+                }
+
+                // Update DOM textareas
+                const elTinggi = tr.querySelector('.narasi-tinggi');
+                const elRendah = tr.querySelector('.narasi-rendah');
+                if (elTinggi) elTinggi.value = tinggiText;
+                if (elRendah) elRendah.value = rendahText;
+
+                // Save to cache
+                window.appData.narasiCache = window.appData.narasiCache || {};
+                window.appData.narasiCache[nis] = {
+                    nis: nis,
+                    tertinggi: tinggiText,
+                    terendah: rendahText
+                };
+            }
+        });
+
+        Swal.fire({
+            title: 'Berhasil',
+            text: 'Semua narasi pada halaman ini berhasil di-generate.',
+            icon: 'success',
+            timer: 1500,
+            showConfirmButton: false
+        });
+    };
+
+    window.simpanSemuaNarasi = function () {
+        const trs = document.querySelectorAll('#rapor-tbody tr[data-nis]');
+        if (trs.length === 0) {
+            Swal.fire('Info', 'Tidak ada data siswa untuk disimpan.', 'info');
+            return;
+        }
+
+        let payloadArray = [];
+        trs.forEach(tr => {
+            const nis = tr.getAttribute('data-nis');
+            const tinggi = tr.querySelector('.narasi-tinggi')?.value || '';
+            const rendah = tr.querySelector('.narasi-rendah')?.value || '';
+
+            const data = {
+                nis: nis,
+                tertinggi: tinggi,
+                terendah: rendah
+            };
+            payloadArray.push(data);
+
+            // Save locally
+            window.appData.narasiCache = window.appData.narasiCache || {};
+            window.appData.narasiCache[nis] = data;
+        });
+
+        const btn = document.getElementById('btn-simpan-narasi-bulk');
+        const oldText = btn.innerHTML;
+        btn.innerHTML = 'Menyimpan...';
+        btn.disabled = true;
+
+        if (typeof google !== 'undefined' && google.script) {
+            google.script.run
+                .withSuccessHandler(res => {
+                    btn.innerHTML = oldText;
+                    btn.disabled = false;
+                    if (res.success) {
+                        Swal.fire({ title: 'Berhasil', text: 'Semua narasi berhasil disimpan.', icon: 'success', timer: 1500, showConfirmButton: false });
+                    } else {
+                        Swal.fire('Gagal', res.message, 'error');
+                    }
+                })
+                .withFailureHandler(err => {
+                    btn.innerHTML = oldText;
+                    btn.disabled = false;
+                    Swal.fire('Error', String(err), 'error');
+                })
+                .simpanNarasiBulkBackend(payloadArray);
+        } else {
+            setTimeout(() => {
+                btn.innerHTML = oldText;
+                btn.disabled = false;
+                Swal.fire({ title: 'Tersimpan (Lokal)', text: 'Semua narasi berhasil disimpan di cache lokal.', icon: 'success', timer: 1500, showConfirmButton: false });
+            }, 1000);
+        }
+    };
+    function loadDataNarasi() {
+        if (typeof google !== 'undefined' && google.script) {
+            google.script.run
+                .withSuccessHandler(function (response) {
+                    window.appData.narasiCache = window.appData.narasiCache || {};
+                    if (response.success && response.data) {
+                        response.data.forEach(item => {
+                            window.appData.narasiCache[item.nis] = item;
+                        });
+                    }
+                })
+                .withFailureHandler(function (error) {
+                    console.error("Gagal load Data Narasi:", error);
+                })
+                .getSemuaNarasi();
+        }
+    }
+
+    // =========================================================================
+    // MODUL ADMINISTRASI GURU WALI JAVASCRIPT ENGINE
+    // =========================================================================
+
+    window.appData.guruWali = {
+        activeTab: 'tab-profil',
+        jurnalMode: 'kelompok',
+        cache: {
+            'Wali_Profil_Murid': [],
+            'Wali_Asesmen_NonKognitif': [],
+            'Wali_Rencana_Karir': [],
+            'Wali_Jurnal_Kelompok': [],
+            'Wali_Jurnal_Individu': [],
+            'Wali_Catatan_Perkembangan': [],
+            'Wali_Rekap_Kehadiran': [],
+            'Wali_Instrumen_Evaluasi': []
+        }
+    };
+
+    const WALI_SHEET_MAP = {
+        'tab-profil': 'Wali_Profil_Murid',
+        'tab-nonkognitif': 'Wali_Asesmen_NonKognitif',
+        'tab-karir': 'Wali_Rencana_Karir',
+        'tab-jurnal': 'Wali_Jurnal_Kelompok',
+        'tab-perkembangan': 'Wali_Catatan_Perkembangan',
+        'tab-kehadiran': 'Wali_Rekap_Kehadiran',
+        'tab-evaluasi': 'Wali_Instrumen_Evaluasi'
+    };
+
+    window.initGuruWaliView = function () {
+        if (typeof populateKelasDropdowns === 'function') {
+            populateKelasDropdowns();
+        }
+        const activeTab = window.appData.guruWali.activeTab || 'tab-profil';
+        window.switchWaliTab(activeTab);
+    };
+
+    window.switchWaliTab = function (tabId) {
+        window.appData.guruWali.activeTab = tabId;
+
+        // Update button states
+        document.querySelectorAll('.wali-tab-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-wali-tab') === tabId);
+        });
+
+        // Update pane visibility
+        document.querySelectorAll('.wali-tab-pane').forEach(pane => {
+            pane.classList.toggle('active', pane.id === `pane-${tabId}`);
+        });
+
+        // Sync dropdowns
+        const prefixMap = {
+            'tab-profil': 'profil',
+            'tab-nonkognitif': 'nonkognitif',
+            'tab-karir': 'karir',
+            'tab-perkembangan': 'perkembangan',
+            'tab-kehadiran': 'kehadiran',
+            'tab-evaluasi': 'evaluasi'
+        };
+        if (prefixMap[tabId]) {
+            syncWaliMuridDropdown(prefixMap[tabId]);
+        }
+
+        if (tabId === 'tab-evaluasi') {
+            const jenis = document.getElementById('evaluasi-jenis')?.value || 'Karakter';
+            renderEvaluasiQuestions(jenis);
+        }
+
+        // Load active sheet data
+        let sheetName = WALI_SHEET_MAP[tabId];
+        if (tabId === 'tab-jurnal') {
+            sheetName = window.appData.guruWali.jurnalMode === 'individu' ? 'Wali_Jurnal_Individu' : 'Wali_Jurnal_Kelompok';
+        }
+        if (sheetName) {
+            loadWaliTable(sheetName);
+        }
+    };
+
+    window.syncWaliMuridDropdown = function (prefix) {
+        const kelasSelect = document.getElementById(`${prefix}-kelas`);
+        const studentPicker = document.getElementById(`${prefix}-siswa-picker`);
+        if (!kelasSelect || !studentPicker) return;
+
+        const selectedKelas = kelasSelect.value;
+        studentPicker.innerHTML = '<option value="">-- Pilih dari Database Siswa --</option>';
+
+        if (!selectedKelas || !window.appData.siswa) return;
+
+        const filtered = window.appData.siswa.filter(s => String(s.kelas).trim() === String(selectedKelas).trim());
+        filtered.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s.nis;
+            opt.textContent = `${s.nama} (${s.nis}) - ${s.jk || '-'}`;
+            studentPicker.appendChild(opt);
+        });
+    };
+
+    window.autoFillWaliSiswa = function (prefix, nis) {
+        if (!nis || !window.appData.siswa) return;
+        const student = window.appData.siswa.find(s => String(s.nis).trim() === String(nis).trim());
+        if (!student) return;
+
+        const nisInput = document.getElementById(`${prefix}-nis`);
+        const namaInput = document.getElementById(`${prefix}-nama`);
+        const jkSelect = document.getElementById(`${prefix}-jk`);
+
+        if (nisInput) nisInput.value = student.nis;
+        if (namaInput) namaInput.value = student.nama;
+        if (jkSelect && student.jk) jkSelect.value = student.jk.toUpperCase().startsWith('P') ? 'P' : 'L';
+    };
+
+    window.setWaliJurnalMode = function (mode) {
+        window.appData.guruWali.jurnalMode = mode;
+        const btnKelompok = document.getElementById('btn-mode-jurnal-kelompok');
+        const btnIndividu = document.getElementById('btn-mode-jurnal-individu');
+        const wrapKelompok = document.getElementById('wrapper-form-jurnal-kelompok');
+        const wrapIndividu = document.getElementById('wrapper-form-jurnal-individu');
+
+        if (mode === 'kelompok') {
+            btnKelompok.className = 'btn-primary';
+            btnIndividu.className = 'btn-secondary';
+            wrapKelompok.style.display = 'block';
+            wrapIndividu.style.display = 'none';
+            loadWaliTable('Wali_Jurnal_Kelompok');
+        } else {
+            btnKelompok.className = 'btn-secondary';
+            btnIndividu.className = 'btn-primary';
+            wrapKelompok.style.display = 'none';
+            wrapIndividu.style.display = 'block';
+            syncWaliMuridDropdown('jurnal-individu');
+            loadWaliTable('Wali_Jurnal_Individu');
+        }
+    };
+
+    window.hitungPersentaseKehadiran = function () {
+        const total = parseFloat(document.getElementById('kehadiran-total')?.value) || 0;
+        const hadir = parseFloat(document.getElementById('kehadiran-hadir')?.value) || 0;
+        const persenEl = document.getElementById('kehadiran-persen');
+        if (!persenEl) return;
+
+        if (total <= 0) {
+            persenEl.value = '0%';
+        } else {
+            const pct = Math.min(100, Math.max(0, Math.round((hadir / total) * 100)));
+            persenEl.value = pct + '%';
+        }
+    };
+
+    // Evaluasi Questions Generator
+    const KARAKTER_ITEMS = [
+        "1. Saya berkata jujur dalam setiap tindakan dan perkataan saya (misalnya, tidak menyontek atau berbohong).",
+        "2. Saya disiplin dalam mengerjakan tugas sekolah dan datang tepat waktu.",
+        "3. Saya menghargai perbedaan pendapat, budaya, atau latar belakang teman saya.",
+        "4. Saya bekerja keras untuk menyelesaikan tugas atau mencapai tujuan saya tanpa menyerah.",
+        "5. Saya tidak melakukan bullying, baik secara fisik, verbal, maupun sosial terhadap teman saya.",
+        "6. Saya tidak menggunakan kata-kata kotor atau kasar saat berbicara dengan orang lain."
+    ];
+
+    const DIMENSI_ITEMS = [
+        { dim: "1. Keimanan & Ketakwaan", text: "1.1 Saya melaksanakan ibadah sesuai keyakinan saya dengan penuh kesadaran." },
+        { dim: "1. Keimanan & Ketakwaan", text: "1.2 Saya menunjukkan akhlak mulia, seperti jujur dan sopan, dalam kehidupan sehari-hari." },
+        { dim: "2. Kewargaan", text: "2.1 Saya memahami dan menghormati hak serta kewajiban sebagai warga negara Indonesia." },
+        { dim: "2. Kewargaan", text: "2.2 Saya berpartisipasi dalam kegiatan sosial atau lingkungan di sekolah/komunitas." },
+        { dim: "3. Penalaran Kritis", text: "3.1 Saya mampu menganalisis informasi atau masalah sebelum mengambil keputusan." },
+        { dim: "3. Penalaran Kritis", text: "3.2 Saya sering bertanya atau mencari solusi logis saat menghadapi tantangan belajar." },
+        { dim: "4. Kreativitas", text: "4.1 Saya menghasilkan ide atau karya baru dalam tugas sekolah atau kegiatan kreatif." },
+        { dim: "4. Kreativitas", text: "4.2 Saya berani mencoba pendekatan baru untuk menyelesaikan masalah." },
+        { dim: "5. Kolaborasi", text: "5.1 Saya bekerja sama dengan teman dalam kelompok untuk mencapai tujuan bersama." },
+        { dim: "5. Kolaborasi", text: "5.2 Saya menghargai pendapat dan kontribusi anggota kelompok lain." },
+        { dim: "6. Kemandirian", text: "6.1 Saya mampu menyelesaikan tugas tanpa selalu bergantung pada bantuan orang lain." },
+        { dim: "6. Kemandirian", text: "6.2 Saya mengatur waktu dan tugas saya sendiri dengan baik." },
+        { dim: "7. Komunikasi", text: "7.1 Saya menyampaikan ide atau pendapat dengan jelas dan sopan dalam diskusi." },
+        { dim: "7. Komunikasi", text: "7.2 Saya mendengarkan dengan penuh perhatian saat orang lain berbicara." },
+        { dim: "8. Kesehatan", text: "8.1 Saya menjaga kesehatan fisik dengan rutin berolahraga atau makan sehat." },
+        { dim: "8. Kesehatan", text: "8.2 Saya mengelola stres atau emosi dengan cara yang sehat." }
+    ];
+
+    window.renderEvaluasiQuestions = function (jenis) {
+        const container = document.getElementById('evaluasi-questions-container');
+        if (!container) return;
+
+        let html = '';
+        if (jenis === 'Karakter') {
+            html += `<h4 style="margin-bottom: 12px; font-size: 15px; font-weight: 600; color: var(--text-main);">ðŸ“‹ Pernyataan Refleksi Nilai Karakter:</h4>`;
+            KARAKTER_ITEMS.forEach((q, idx) => {
+                html += `
+                    <div class="eval-question-card">
+                        <div class="eval-question-text">${q}</div>
+                        <div class="eval-options-group">
+                            <label class="eval-radio-label">
+                                <input type="radio" name="eval_q_${idx}" value="Ya" checked> Ya
+                            </label>
+                            <label class="eval-radio-label">
+                                <input type="radio" name="eval_q_${idx}" value="Tidak"> Tidak
+                            </label>
+                        </div>
+                    </div>
+                `;
+            });
+        } else {
+            html += `<h4 style="margin-bottom: 12px; font-size: 15px; font-weight: 600; color: var(--text-main);">ðŸŒŸ Pernyataan Kuesioner 8 Dimensi Profil Lulusan (Skala SB / B / C / K):</h4>`;
+            DIMENSI_ITEMS.forEach((q, idx) => {
+                html += `
+                    <div class="eval-question-card">
+                        <div class="eval-question-text">
+                            <span style="font-weight: 600; color: var(--primary-color); display:block; font-size:12px; margin-bottom: 2px;">${q.dim}</span>
+                            ${q.text}
+                        </div>
+                        <div class="eval-options-group">
+                            <label class="eval-radio-label" title="Sangat Baik"><input type="radio" name="eval_q_${idx}" value="SB"> <span class="badge-scale badge-scale-sb">SB</span></label>
+                            <label class="eval-radio-label" title="Baik"><input type="radio" name="eval_q_${idx}" value="B" checked> <span class="badge-scale badge-scale-b">B</span></label>
+                            <label class="eval-radio-label" title="Cukup"><input type="radio" name="eval_q_${idx}" value="C"> <span class="badge-scale badge-scale-c">C</span></label>
+                            <label class="eval-radio-label" title="Kurang"><input type="radio" name="eval_q_${idx}" value="K"> <span class="badge-scale badge-scale-k">K</span></label>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+        container.innerHTML = html;
+    };
+
+    // Form submission & CRUD operations
+    window.handleWaliFormSubmit = function (sheetName, event) {
+        event.preventDefault();
+        const record = {};
+
+        if (sheetName === 'Wali_Profil_Murid') {
+            record.ID = document.getElementById('profil-id').value;
+            record['Kelas'] = document.getElementById('profil-kelas').value;
+            record['NIS'] = document.getElementById('profil-nis').value;
+            record['Nama Siswa'] = document.getElementById('profil-nama').value;
+            record['Jenis Kelamin'] = document.getElementById('profil-jk').value;
+            record['TTL'] = document.getElementById('profil-ttl').value;
+            record['Golongan Darah'] = document.getElementById('profil-goldarah').value;
+            record['Nama & Pekerjaan Ayah'] = document.getElementById('profil-ayah').value;
+            record['Status Ayah'] = document.getElementById('profil-ayah-status').value;
+            record['Nama & Pekerjaan Ibu'] = document.getElementById('profil-ibu').value;
+            record['Status Ibu'] = document.getElementById('profil-ibu-status').value;
+            record['Jumlah Saudara'] = document.getElementById('profil-saudara').value;
+            record['Anak Ke'] = document.getElementById('profil-anakke').value;
+            record['Jarak Rumah (km/waktu)'] = document.getElementById('profil-jarak').value;
+            record['Transportasi'] = document.getElementById('profil-transportasi').value;
+            record['No HP Siswa'] = document.getElementById('profil-hp-murid').value;
+            record['No HP Orang Tua'] = document.getElementById('profil-hp-ortu').value;
+        } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
+            record.ID = document.getElementById('nonkognitif-id').value;
+            record['Kelas'] = document.getElementById('nonkognitif-kelas').value;
+            record['NIS'] = document.getElementById('nonkognitif-nis').value;
+            record['Nama Siswa'] = document.getElementById('nonkognitif-nama').value;
+            record['Bakat Minat RIASEC'] = document.getElementById('nonkognitif-riasec').value;
+            record['Gaya Belajar'] = document.getElementById('nonkognitif-gayabelajar').value;
+            record['Kesulitan Belajar'] = document.getElementById('nonkognitif-kesulitan').value;
+            record['Mapel Paling Mudah'] = document.getElementById('nonkognitif-mapel-mudah').value;
+            record['Mapel Paling Sulit'] = document.getElementById('nonkognitif-mapel-sulit').value;
+            record['Mapel Pilihan'] = document.getElementById('nonkognitif-mapel-pilihan').value;
+            record['Guru Mapel Pilihan'] = document.getElementById('nonkognitif-guru-mapel').value;
+        } else if (sheetName === 'Wali_Rencana_Karir') {
+            record.ID = document.getElementById('karir-id').value;
+            record['Kelas'] = document.getElementById('karir-kelas').value;
+            record['NIS'] = document.getElementById('karir-nis').value;
+            record['Nama Siswa'] = document.getElementById('karir-nama').value;
+            record['Bakat Minat RIASEC'] = document.getElementById('karir-riasec').value;
+            record['Profesi Minat Bakat'] = document.getElementById('karir-profesi').value;
+            record['Rencana Karir'] = document.getElementById('karir-rencana').value;
+            record['Prodi / Sasaran Karir'] = document.getElementById('karir-prodi').value;
+            record['Mapel Pilihan Pendukung'] = document.getElementById('karir-mapel-pendukung').value;
+        } else if (sheetName === 'Wali_Jurnal_Kelompok') {
+            record.ID = document.getElementById('jurnal-kelompok-id').value;
+            record['Kelas'] = document.getElementById('jurnal-kelompok-kelas').value;
+            record['Tanggal Pertemuan'] = document.getElementById('jurnal-kelompok-tanggal').value;
+            record['Kegiatan'] = document.getElementById('jurnal-kelompok-kegiatan').value;
+            record['Rekomendasi Tindak Lanjut'] = document.getElementById('jurnal-kelompok-rekomendasi').value;
+            record['Keterangan'] = document.getElementById('jurnal-kelompok-keterangan').value;
+        } else if (sheetName === 'Wali_Jurnal_Individu') {
+            record.ID = document.getElementById('jurnal-individu-id').value;
+            record['Kelas'] = document.getElementById('jurnal-individu-kelas').value;
+            record['NIS'] = document.getElementById('jurnal-individu-nis').value;
+            record['Nama Siswa'] = document.getElementById('jurnal-individu-nama').value;
+            record['Tanggal Pertemuan'] = document.getElementById('jurnal-individu-tanggal').value;
+            record['Topik / Masalah'] = document.getElementById('jurnal-individu-topik').value;
+            record['Rekomendasi Tindak Lanjut'] = document.getElementById('jurnal-individu-rekomendasi').value;
+            record['Hasil Tindak Lanjut'] = document.getElementById('jurnal-individu-hasil').value;
+        } else if (sheetName === 'Wali_Catatan_Perkembangan') {
+            record.ID = document.getElementById('perkembangan-id').value;
+            record['Kelas'] = document.getElementById('perkembangan-kelas').value;
+            record['NIS'] = document.getElementById('perkembangan-nis').value;
+            record['Nama Siswa'] = document.getElementById('perkembangan-nama').value;
+            record['Periode Pemantauan'] = document.getElementById('perkembangan-periode').value;
+            record['Tanggal'] = document.getElementById('perkembangan-tanggal').value;
+            record['Akademik'] = document.getElementById('perkembangan-akademik').value;
+            record['Keterampilan'] = document.getElementById('perkembangan-keterampilan').value;
+            record['Karakter'] = document.getElementById('perkembangan-karakter').value;
+            record['Kompetensi'] = document.getElementById('perkembangan-kompetensi').value;
+            record['Hasil'] = document.getElementById('perkembangan-hasil').value;
+            record['Tindak Lanjut'] = document.getElementById('perkembangan-tindaklanjut').value;
+        } else if (sheetName === 'Wali_Rekap_Kehadiran') {
+            record.ID = document.getElementById('kehadiran-id').value;
+            record['Kelas'] = document.getElementById('kehadiran-kelas').value;
+            record['Bulan'] = document.getElementById('kehadiran-bulan').value;
+            record['NIS'] = document.getElementById('kehadiran-nis').value;
+            record['Nama Siswa'] = document.getElementById('kehadiran-nama').value;
+            record['Jumlah Pertemuan'] = document.getElementById('kehadiran-total').value;
+            record['Jumlah Hadir'] = document.getElementById('kehadiran-hadir').value;
+            record['Jumlah Tidak Hadir'] = document.getElementById('kehadiran-tidak-hadir').value;
+            record['Persentase Kehadiran'] = document.getElementById('kehadiran-persen').value;
+        } else if (sheetName === 'Wali_Instrumen_Evaluasi') {
+            record.ID = document.getElementById('evaluasi-id').value;
+            record['Kelas'] = document.getElementById('evaluasi-kelas').value;
+            record['NIS'] = document.getElementById('evaluasi-nis').value;
+            record['Nama Siswa'] = document.getElementById('evaluasi-nama').value;
+            record['Jenis Instrumen'] = document.getElementById('evaluasi-jenis').value;
+            record['Refleksi Singkat'] = document.getElementById('evaluasi-refleksi').value;
+
+            // Collect scores
+            const skorObj = {};
+            const radios = document.querySelectorAll('#evaluasi-questions-container input[type="radio"]:checked');
+            radios.forEach(r => {
+                skorObj[r.name] = r.value;
+            });
+            record['Data Skor JSON'] = JSON.stringify(skorObj);
+        }
+
+        Swal.fire({
+            title: 'Menyimpan...',
+            text: 'Sedang memproses data ke Google Spreadsheet...',
+            allowOutsideClick: false,
+            didOpen: () => { Swal.showLoading(); }
+        });
+
+        if (typeof google !== 'undefined' && google.script) {
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (res.success) {
+                        Swal.fire({ icon: 'success', title: 'Berhasil!', text: res.message, timer: 1500, showConfirmButton: false });
+                        resetWaliForm(sheetName);
+                        loadWaliTable(sheetName, true);
+                    } else {
+                        Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: res.message });
+                    }
+                })
+                .withFailureHandler(err => {
+                    Swal.fire({ icon: 'error', title: 'Kesalahan Sistem', text: String(err) });
+                })
+                .simpanGuruWaliRecord(sheetName, record);
+        } else {
+            // Local dev mode fallback
+            setTimeout(() => {
+                record.ID = record.ID || ('WALI-LOCAL-' + new Date().getTime());
+                window.appData.guruWali.cache[sheetName] = window.appData.guruWali.cache[sheetName] || [];
+                const existIdx = window.appData.guruWali.cache[sheetName].findIndex(r => r.ID === record.ID);
+                if (existIdx >= 0) {
+                    window.appData.guruWali.cache[sheetName][existIdx] = record;
+                } else {
+                    window.appData.guruWali.cache[sheetName].push(record);
+                }
+                Swal.fire({ icon: 'success', title: 'Tersimpan (Mode Lokal)', text: 'Data tersimpan di memori browser.', timer: 1500, showConfirmButton: false });
+                resetWaliForm(sheetName);
+                renderWaliTable(sheetName);
+            }, 500);
+        }
+    };
+
+    window.loadWaliTable = function (sheetName, forceRefresh) {
+        if (!sheetName) return;
+
+        if (window.appData.guruWali.cache[sheetName] && window.appData.guruWali.cache[sheetName].length > 0 && !forceRefresh) {
+            renderWaliTable(sheetName);
+            return;
+        }
+
+        const tbodyId = getTbodyIdForSheet(sheetName);
+        const tbody = document.getElementById(tbodyId);
+        if (tbody) {
+            tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding: 24px; color: var(--text-muted);">â³ Mengambil data dari Google Sheets...</td></tr>`;
+        }
+
+        if (typeof google !== 'undefined' && google.script) {
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (res.success) {
+                        window.appData.guruWali.cache[sheetName] = res.data || [];
+                        renderWaliTable(sheetName);
+                    } else {
+                        if (tbody) tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding: 24px; color:#ef4444;">Gagal memuat: ${res.message}</td></tr>`;
+                    }
+                })
+                .withFailureHandler(err => {
+                    if (tbody) tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding: 24px; color:#ef4444;">Error koneksi: ${err}</td></tr>`;
+                })
+                .getGuruWaliData(sheetName, '');
+        } else {
+            renderWaliTable(sheetName);
+        }
+    };
+
+    function getTbodyIdForSheet(sheetName) {
+        const map = {
+            'Wali_Profil_Murid': 'tbody-wali-profil',
+            'Wali_Asesmen_NonKognitif': 'tbody-wali-nonkognitif',
+            'Wali_Rencana_Karir': 'tbody-wali-karir',
+            'Wali_Jurnal_Kelompok': 'tbody-wali-jurnal-kelompok',
+            'Wali_Jurnal_Individu': 'tbody-wali-jurnal-individu',
+            'Wali_Catatan_Perkembangan': 'tbody-wali-perkembangan',
+            'Wali_Rekap_Kehadiran': 'tbody-wali-kehadiran',
+            'Wali_Instrumen_Evaluasi': 'tbody-wali-evaluasi'
+        };
+        return map[sheetName];
+    }
+
+    function getRiasecBadge(riasecStr) {
+        if (!riasecStr) return '-';
+        let char = 'R';
+        if (riasecStr.includes('(R)')) char = 'r';
+        else if (riasecStr.includes('(I)')) char = 'i';
+        else if (riasecStr.includes('(A)')) char = 'a';
+        else if (riasecStr.includes('(S)')) char = 's';
+        else if (riasecStr.includes('(E)')) char = 'e';
+        else if (riasecStr.includes('(C)')) char = 'c';
+        return `<span class="badge-riasec badge-riasec-${char}">${riasecStr}</span>`;
+    }
+
+    window.renderWaliTable = function (sheetName) {
+        const tbodyId = getTbodyIdForSheet(sheetName);
+        const tbody = document.getElementById(tbodyId);
+        if (!tbody) return;
+
+        const data = window.appData.guruWali.cache[sheetName] || [];
+
+        // Apply filters
+        let filterKelas = '';
+        let filterSearch = '';
+        let filterExtra = '';
+
+        if (sheetName === 'Wali_Profil_Murid') {
+            filterKelas = document.getElementById('filter-wali-profil-kelas')?.value || '';
+            filterSearch = document.getElementById('filter-wali-profil-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-profil').textContent = `Total: ${data.length} Murid`;
+        } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
+            filterKelas = document.getElementById('filter-wali-nonkognitif-kelas')?.value || '';
+            filterSearch = document.getElementById('filter-wali-nonkognitif-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-nonkognitif').textContent = `Total: ${data.length} Murid`;
+        } else if (sheetName === 'Wali_Rencana_Karir') {
+            filterKelas = document.getElementById('filter-wali-karir-kelas')?.value || '';
+            filterSearch = document.getElementById('filter-wali-karir-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-karir').textContent = `Total: ${data.length} Murid`;
+        } else if (sheetName === 'Wali_Jurnal_Kelompok') {
+            filterKelas = document.getElementById('filter-wali-jurnal-kelompok-kelas')?.value || '';
+            filterSearch = document.getElementById('filter-wali-jurnal-kelompok-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-jurnal-kelompok').textContent = `Total: ${data.length} Pertemuan`;
+        } else if (sheetName === 'Wali_Jurnal_Individu') {
+            filterKelas = document.getElementById('filter-wali-jurnal-individu-kelas')?.value || '';
+            filterSearch = document.getElementById('filter-wali-jurnal-individu-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-jurnal-individu').textContent = `Total: ${data.length} Catatan`;
+        } else if (sheetName === 'Wali_Catatan_Perkembangan') {
+            filterKelas = document.getElementById('filter-wali-perkembangan-kelas')?.value || '';
+            filterSearch = document.getElementById('filter-wali-perkembangan-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-perkembangan').textContent = `Total: ${data.length} Catatan`;
+        } else if (sheetName === 'Wali_Rekap_Kehadiran') {
+            filterKelas = document.getElementById('filter-wali-kehadiran-kelas')?.value || '';
+            filterExtra = document.getElementById('filter-wali-kehadiran-bulan')?.value || '';
+            filterSearch = document.getElementById('filter-wali-kehadiran-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-kehadiran').textContent = `Total: ${data.length} Rekapan`;
+        } else if (sheetName === 'Wali_Instrumen_Evaluasi') {
+            filterKelas = document.getElementById('filter-wali-evaluasi-kelas')?.value || '';
+            filterExtra = document.getElementById('filter-wali-evaluasi-jenis')?.value || '';
+            filterSearch = document.getElementById('filter-wali-evaluasi-search')?.value.toLowerCase().trim() || '';
+            document.getElementById('count-wali-evaluasi').textContent = `Total: ${data.length} Hasil`;
+        }
+
+        const filtered = data.filter(row => {
+            if (filterKelas && filterKelas !== 'Semua' && String(row['Kelas'] || '').trim().toLowerCase() !== filterKelas.toLowerCase()) {
+                return false;
+            }
+            if (filterExtra && filterExtra !== 'Semua' && filterExtra !== '') {
+                if (sheetName === 'Wali_Rekap_Kehadiran' && String(row['Bulan'] || '').trim() !== filterExtra) return false;
+                if (sheetName === 'Wali_Instrumen_Evaluasi' && String(row['Jenis Instrumen'] || '').trim() !== filterExtra) return false;
+            }
+            if (filterSearch) {
+                const combined = Object.values(row).join(' ').toLowerCase();
+                if (!combined.includes(filterSearch)) return false;
+            }
+            return true;
+        });
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="12" style="text-align: center; padding: 28px; color: var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>`;
+            return;
+        }
+
+        let rowsHtml = '';
+        filtered.forEach((r, idx) => {
+            const rowId = r.ID || r.id;
+            rowsHtml += `<tr>`;
+            rowsHtml += `<td style="text-align: center; font-weight: 500;">${idx + 1}</td>`;
+
+            if (sheetName === 'Wali_Profil_Murid') {
+                const ayahBadge = r['Status Ayah'] === 'Meninggal' ? `<span class="badge-status-meninggal">Alm</span>` : `<span class="badge-status-hidup">Hidup</span>`;
+                const ibuBadge = r['Status Ibu'] === 'Meninggal' ? `<span class="badge-status-meninggal">Almh</span>` : `<span class="badge-status-hidup">Hidup</span>`;
+
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td><code>${r['NIS'] || '-'}</code></td>`;
+                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong></td>`;
+                rowsHtml += `<td><span class="badge-scale ${r['Jenis Kelamin'] === 'P' ? 'badge-scale-b' : 'badge-scale-sb'}">${r['Jenis Kelamin'] || '-'}</span></td>`;
+                rowsHtml += `<td>${r['TTL'] || '-'}</td>`;
+                rowsHtml += `<td style="text-align:center;"><strong>${r['Golongan Darah'] || '-'}</strong></td>`;
+                rowsHtml += `<td><div>Ayah: ${r['Nama & Pekerjaan Ayah'] || '-'} ${ayahBadge}</div><div style="margin-top:2px;">Ibu: ${r['Nama & Pekerjaan Ibu'] || '-'} ${ibuBadge}</div></td>`;
+                rowsHtml += `<td>${r['Jarak Rumah (km/waktu)'] || '-'}<br><small style="color:var(--text-muted);">${r['Transportasi'] || '-'}</small></td>`;
+                rowsHtml += `<td>Murid: ${r['No HP Siswa'] || '-'}<br><small style="color:var(--text-muted);">Ortu: ${r['No HP Orang Tua'] || '-'}</small></td>`;
+            } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td><code>${r['NIS'] || '-'}</code></td>`;
+                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong></td>`;
+                rowsHtml += `<td>${getRiasecBadge(r['Bakat Minat RIASEC'])}</td>`;
+                rowsHtml += `<td><span class="badge-scale badge-scale-b">${r['Gaya Belajar'] || '-'}</span></td>`;
+                rowsHtml += `<td style="max-width: 200px;">${r['Kesulitan Belajar'] || '-'}</td>`;
+                rowsHtml += `<td><span style="color:#10b981;">âœ” ${r['Mapel Paling Mudah'] || '-'}</span><br><span style="color:#ef4444;">âœ– ${r['Mapel Paling Sulit'] || '-'}</span></td>`;
+                rowsHtml += `<td>${r['Mapel Pilihan'] || '-'}<br><small style="color:var(--text-muted);">${r['Guru Mapel Pilihan'] || '-'}</small></td>`;
+            } else if (sheetName === 'Wali_Rencana_Karir') {
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td><code>${r['NIS'] || '-'}</code></td>`;
+                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong></td>`;
+                rowsHtml += `<td>${getRiasecBadge(r['Bakat Minat RIASEC'])}</td>`;
+                rowsHtml += `<td>${r['Profesi Minat Bakat'] || '-'}</td>`;
+                rowsHtml += `<td><span class="badge-scale badge-scale-sb">${r['Rencana Karir'] || '-'}</span></td>`;
+                rowsHtml += `<td>${r['Prodi / Sasaran Karir'] || '-'}</td>`;
+                rowsHtml += `<td>${r['Mapel Pilihan Pendukung'] || '-'}</td>`;
+            } else if (sheetName === 'Wali_Jurnal_Kelompok') {
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td>${r['Tanggal Pertemuan'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width: 250px;">${r['Kegiatan'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width: 200px;">${r['Rekomendasi Tindak Lanjut'] || '-'}</td>`;
+                rowsHtml += `<td>${r['Keterangan'] || '-'}</td>`;
+            } else if (sheetName === 'Wali_Jurnal_Individu') {
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td><code>${r['NIS'] || '-'}</code></td>`;
+                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong></td>`;
+                rowsHtml += `<td>${r['Tanggal Pertemuan'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width: 220px;">${r['Topik / Masalah'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width: 200px;">${r['Rekomendasi Tindak Lanjut'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width: 200px;">${r['Hasil Tindak Lanjut'] || '-'}</td>`;
+            } else if (sheetName === 'Wali_Catatan_Perkembangan') {
+                rowsHtml += `<td>${r['Periode Pemantauan'] || '-'}<br><small style="color:var(--text-muted);">${r['Tanggal'] || '-'}</small></td>`;
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong><br><small style="color:var(--text-muted);">${r['NIS'] || '-'}</small></td>`;
+                rowsHtml += `<td style="max-width:180px;">${r['Akademik'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width:180px;">${r['Keterampilan'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width:180px;">${r['Karakter'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width:180px;">${r['Kompetensi'] || '-'}</td>`;
+                rowsHtml += `<td style="max-width:200px;"><strong>Hasil:</strong> ${r['Hasil'] || '-'}<br><strong>Tindak Lanjut:</strong> ${r['Tindak Lanjut'] || '-'}</td>`;
+            } else if (sheetName === 'Wali_Rekap_Kehadiran') {
+                rowsHtml += `<td><span class="badge-scale badge-scale-b">${r['Bulan'] || '-'}</span></td>`;
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td><code>${r['NIS'] || '-'}</code></td>`;
+                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong></td>`;
+                rowsHtml += `<td style="text-align:center;">${r['Jumlah Pertemuan'] || '0'}</td>`;
+                rowsHtml += `<td style="text-align:center; font-weight:700; color:#10b981;">${r['Jumlah Hadir'] || '0'}</td>`;
+                rowsHtml += `<td style="text-align:center; font-weight:700; color:#ef4444;">${r['Jumlah Tidak Hadir'] || '0'}</td>`;
+                rowsHtml += `<td style="text-align:center; font-weight:700; color:var(--primary-color);">${r['Persentase Kehadiran'] || '0%'}</td>`;
+            } else if (sheetName === 'Wali_Instrumen_Evaluasi') {
+                rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
+                rowsHtml += `<td><code>${r['NIS'] || '-'}</code></td>`;
+                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong></td>`;
+                rowsHtml += `<td><span class="badge-scale badge-scale-sb">${r['Jenis Instrumen'] || '-'}</span></td>`;
+
+                let skorDisplay = '-';
+                try {
+                    const parsed = JSON.parse(r['Data Skor JSON'] || '{}');
+                    const keys = Object.keys(parsed);
+                    if (keys.length > 0) {
+                        skorDisplay = `<small>${keys.length} Butir terisi</small>`;
+                    }
+                } catch (e) { }
+                rowsHtml += `<td>${skorDisplay}</td>`;
+                rowsHtml += `<td style="max-width:250px;">${r['Refleksi Singkat'] || '-'}</td>`;
+            }
+
+            rowsHtml += `
+                <td style="text-align: center;">
+                    <div style="display:flex; gap:6px; justify-content:center;">
+                        <button type="button" class="btn-table-action btn-table-edit" onclick="editWaliRecord('${sheetName}', '${rowId}')" title="Edit Data">✏️</button>
+                        <button type="button" class="btn-table-action btn-table-delete" onclick="deleteWaliRecord('${sheetName}', '${rowId}')" title="Hapus Data">🗑️</button>
+                    </div>
+                </td>
+            `;
+            rowsHtml += `</tr>`;
+        });
+
+        tbody.innerHTML = rowsHtml;
+    };
+
+    window.editWaliRecord = function (sheetName, recordId) {
+        const data = window.appData.guruWali.cache[sheetName] || [];
+        const record = data.find(r => (r.ID || r.id) === recordId);
+        if (!record) return;
+
+        if (sheetName === 'Wali_Profil_Murid') {
+            document.getElementById('profil-id').value = record.ID;
+            document.getElementById('profil-kelas').value = record['Kelas'] || '';
+            syncWaliMuridDropdown('profil');
+            document.getElementById('profil-nis').value = record['NIS'] || '';
+            document.getElementById('profil-nama').value = record['Nama Siswa'] || '';
+            document.getElementById('profil-jk').value = record['Jenis Kelamin'] || 'L';
+            document.getElementById('profil-ttl').value = record['TTL'] || '';
+            document.getElementById('profil-goldarah').value = record['Golongan Darah'] || '-';
+            document.getElementById('profil-ayah').value = record['Nama & Pekerjaan Ayah'] || '';
+            document.getElementById('profil-ayah-status').value = record['Status Ayah'] || 'Masih Hidup';
+            document.getElementById('profil-ibu').value = record['Nama & Pekerjaan Ibu'] || '';
+            document.getElementById('profil-ibu-status').value = record['Status Ibu'] || 'Masih Hidup';
+            document.getElementById('profil-saudara').value = record['Jumlah Saudara'] || '';
+            document.getElementById('profil-anakke').value = record['Anak Ke'] || '';
+            document.getElementById('profil-jarak').value = record['Jarak Rumah (km/waktu)'] || '';
+            document.getElementById('profil-transportasi').value = record['Transportasi'] || '';
+            document.getElementById('profil-hp-murid').value = record['No HP Siswa'] || '';
+            document.getElementById('profil-hp-ortu').value = record['No HP Orang Tua'] || '';
+            document.getElementById('btn-simpan-profil').innerHTML = '<span class="icon">🔄</span> Update Profil Murid';
+        } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
+            document.getElementById('nonkognitif-id').value = record.ID;
+            document.getElementById('nonkognitif-kelas').value = record['Kelas'] || '';
+            syncWaliMuridDropdown('nonkognitif');
+            document.getElementById('nonkognitif-nis').value = record['NIS'] || '';
+            document.getElementById('nonkognitif-nama').value = record['Nama Siswa'] || '';
+            document.getElementById('nonkognitif-riasec').value = record['Bakat Minat RIASEC'] || 'Realistic (R)';
+            document.getElementById('nonkognitif-gayabelajar').value = record['Gaya Belajar'] || 'Visual';
+            document.getElementById('nonkognitif-kesulitan').value = record['Kesulitan Belajar'] || '';
+            document.getElementById('nonkognitif-mapel-mudah').value = record['Mapel Paling Mudah'] || '';
+            document.getElementById('nonkognitif-mapel-sulit').value = record['Mapel Paling Sulit'] || '';
+            document.getElementById('nonkognitif-mapel-pilihan').value = record['Mapel Pilihan'] || '';
+            document.getElementById('nonkognitif-guru-mapel').value = record['Guru Mapel Pilihan'] || '';
+            document.getElementById('btn-simpan-nonkognitif').innerHTML = '<span class="icon">🔄</span> Update Asesmen';
+        } else if (sheetName === 'Wali_Rencana_Karir') {
+            document.getElementById('karir-id').value = record.ID;
+            document.getElementById('karir-kelas').value = record['Kelas'] || '';
+            syncWaliMuridDropdown('karir');
+            document.getElementById('karir-nis').value = record['NIS'] || '';
+            document.getElementById('karir-nama').value = record['Nama Siswa'] || '';
+            document.getElementById('karir-riasec').value = record['Bakat Minat RIASEC'] || 'Realistic (R)';
+            document.getElementById('karir-profesi').value = record['Profesi Minat Bakat'] || '';
+            document.getElementById('karir-rencana').value = record['Rencana Karir'] || 'Kuliah (Perguruan Tinggi)';
+            document.getElementById('karir-prodi').value = record['Prodi / Sasaran Karir'] || '';
+            document.getElementById('karir-mapel-pendukung').value = record['Mapel Pilihan Pendukung'] || '';
+            document.getElementById('btn-simpan-karir').innerHTML = '<span class="icon">🔄</span> Update Rencana Karir';
+        } else if (sheetName === 'Wali_Jurnal_Kelompok') {
+            document.getElementById('jurnal-kelompok-id').value = record.ID;
+            document.getElementById('jurnal-kelompok-kelas').value = record['Kelas'] || '';
+            document.getElementById('jurnal-kelompok-tanggal').value = record['Tanggal Pertemuan'] || '';
+            document.getElementById('jurnal-kelompok-kegiatan').value = record['Kegiatan'] || '';
+            document.getElementById('jurnal-kelompok-rekomendasi').value = record['Rekomendasi Tindak Lanjut'] || '';
+            document.getElementById('jurnal-kelompok-keterangan').value = record['Keterangan'] || '';
+            document.getElementById('btn-simpan-jurnal-kelompok').innerHTML = '<span class="icon">🔄</span> Update Jurnal';
+        } else if (sheetName === 'Wali_Jurnal_Individu') {
+            document.getElementById('jurnal-individu-id').value = record.ID;
+            document.getElementById('jurnal-individu-kelas').value = record['Kelas'] || '';
+            syncWaliMuridDropdown('jurnal-individu');
+            document.getElementById('jurnal-individu-nis').value = record['NIS'] || '';
+            document.getElementById('jurnal-individu-nama').value = record['Nama Siswa'] || '';
+            document.getElementById('jurnal-individu-tanggal').value = record['Tanggal Pertemuan'] || '';
+            document.getElementById('jurnal-individu-topik').value = record['Topik / Masalah'] || '';
+            document.getElementById('jurnal-individu-rekomendasi').value = record['Rekomendasi Tindak Lanjut'] || '';
+            document.getElementById('jurnal-individu-hasil').value = record['Hasil Tindak Lanjut'] || '';
+            document.getElementById('btn-simpan-jurnal-individu').innerHTML = '<span class="icon">🔄</span> Update Jurnal';
+        } else if (sheetName === 'Wali_Catatan_Perkembangan') {
+            document.getElementById('perkembangan-id').value = record.ID;
+            document.getElementById('perkembangan-kelas').value = record['Kelas'] || '';
+            syncWaliMuridDropdown('perkembangan');
+            document.getElementById('perkembangan-nis').value = record['NIS'] || '';
+            document.getElementById('perkembangan-nama').value = record['Nama Siswa'] || '';
+            document.getElementById('perkembangan-periode').value = record['Periode Pemantauan'] || '';
+            document.getElementById('perkembangan-tanggal').value = record['Tanggal'] || '';
+            document.getElementById('perkembangan-akademik').value = record['Akademik'] || '';
+            document.getElementById('perkembangan-keterampilan').value = record['Keterampilan'] || '';
+            document.getElementById('perkembangan-karakter').value = record['Karakter'] || '';
+            document.getElementById('perkembangan-kompetensi').value = record['Kompetensi'] || '';
+            document.getElementById('perkembangan-hasil').value = record['Hasil'] || '';
+            document.getElementById('perkembangan-tindaklanjut').value = record['Tindak Lanjut'] || '';
+            document.getElementById('btn-simpan-perkembangan').innerHTML = '<span class="icon">🔄</span> Update Catatan';
+        } else if (sheetName === 'Wali_Rekap_Kehadiran') {
+            document.getElementById('kehadiran-id').value = record.ID;
+            document.getElementById('kehadiran-kelas').value = record['Kelas'] || '';
+            syncWaliMuridDropdown('kehadiran');
+            document.getElementById('kehadiran-nis').value = record['NIS'] || '';
+            document.getElementById('kehadiran-nama').value = record['Nama Siswa'] || '';
+            document.getElementById('kehadiran-bulan').value = record['Bulan'] || 'Juli';
+            document.getElementById('kehadiran-total').value = record['Jumlah Pertemuan'] || '4';
+            document.getElementById('kehadiran-hadir').value = record['Jumlah Hadir'] || '4';
+            document.getElementById('kehadiran-tidak-hadir').value = record['Jumlah Tidak Hadir'] || '0';
+            document.getElementById('kehadiran-persen').value = record['Persentase Kehadiran'] || '100%';
+            document.getElementById('btn-simpan-kehadiran').innerHTML = '<span class="icon">🔄</span> Update Kehadiran';
+        } else if (sheetName === 'Wali_Instrumen_Evaluasi') {
+            document.getElementById('evaluasi-id').value = record.ID;
+            document.getElementById('evaluasi-kelas').value = record['Kelas'] || '';
+            syncWaliMuridDropdown('evaluasi');
+            document.getElementById('evaluasi-nis').value = record['NIS'] || '';
+            document.getElementById('evaluasi-nama').value = record['Nama Siswa'] || '';
+            document.getElementById('evaluasi-jenis').value = record['Jenis Instrumen'] || 'Karakter';
+            renderEvaluasiQuestions(record['Jenis Instrumen'] || 'Karakter');
+            document.getElementById('evaluasi-refleksi').value = record['Refleksi Singkat'] || '';
+
+            // Restore scores
+            try {
+                const parsed = JSON.parse(record['Data Skor JSON'] || '{}');
+                for (let k in parsed) {
+                    const el = document.querySelector(`input[name="${k}"][value="${parsed[k]}"]`);
+                    if (el) el.checked = true;
+                }
+            } catch (e) { }
+            document.getElementById('btn-simpan-evaluasi').innerHTML = '<span class="icon">🔄</span> Update Evaluasi';
+        }
+
+        // Scroll to form smoothly
+        window.scrollTo({ top: 100, behavior: 'smooth' });
+    };
+
+    window.deleteWaliRecord = function (sheetName, recordId) {
+        Swal.fire({
+            title: 'Hapus Data?',
+            text: 'Data yang dihapus tidak dapat dikembalikan.',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#ef4444',
+            cancelButtonColor: '#6b7280',
+            confirmButtonText: 'Ya, Hapus!',
+            cancelButtonText: 'Batal'
+        }).then(result => {
+            if (result.isConfirmed) {
+                Swal.fire({ title: 'Menghapus...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
+
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res.success) {
+                                Swal.fire({ icon: 'success', title: 'Terhapus!', text: res.message, timer: 1200, showConfirmButton: false });
+                                loadWaliTable(sheetName, true);
+                            } else {
+                                Swal.fire({ icon: 'error', title: 'Gagal', text: res.message });
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            Swal.fire({ icon: 'error', title: 'Error', text: String(err) });
+                        })
+                        .hapusGuruWaliRecord(sheetName, recordId);
+                } else {
+                    window.appData.guruWali.cache[sheetName] = (window.appData.guruWali.cache[sheetName] || []).filter(r => (r.ID || r.id) !== recordId);
+                    Swal.fire({ icon: 'success', title: 'Terhapus (Lokal)!', timer: 1200, showConfirmButton: false });
+                    renderWaliTable(sheetName);
+                }
+            }
+        });
+    };
+
+    window.resetWaliForm = function (sheetName) {
+        if (sheetName === 'Wali_Profil_Murid') {
+            document.getElementById('form-wali-profil').reset();
+            document.getElementById('profil-id').value = '';
+            document.getElementById('btn-simpan-profil').innerHTML = '<span class="icon">💾</span> Simpan Profil Murid';
+        } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
+            document.getElementById('form-wali-nonkognitif').reset();
+            document.getElementById('nonkognitif-id').value = '';
+            document.getElementById('btn-simpan-nonkognitif').innerHTML = '<span class="icon">💾</span> Simpan Asesmen Non-Kognitif';
+        } else if (sheetName === 'Wali_Rencana_Karir') {
+            document.getElementById('form-wali-karir').reset();
+            document.getElementById('karir-id').value = '';
+            document.getElementById('btn-simpan-karir').innerHTML = '<span class="icon">💾</span> Simpan Rencana Karir';
+        } else if (sheetName === 'Wali_Jurnal_Kelompok') {
+            document.getElementById('form-wali-jurnal-kelompok').reset();
+            document.getElementById('jurnal-kelompok-id').value = '';
+            document.getElementById('btn-simpan-jurnal-kelompok').innerHTML = '<span class="icon">💾</span> Simpan Jurnal Kelompok';
+        } else if (sheetName === 'Wali_Jurnal_Individu') {
+            document.getElementById('form-wali-jurnal-individu').reset();
+            document.getElementById('jurnal-individu-id').value = '';
+            document.getElementById('btn-simpan-jurnal-individu').innerHTML = '<span class="icon">💾</span> Simpan Jurnal Individu';
+        } else if (sheetName === 'Wali_Catatan_Perkembangan') {
+            document.getElementById('form-wali-perkembangan').reset();
+            document.getElementById('perkembangan-id').value = '';
+            document.getElementById('btn-simpan-perkembangan').innerHTML = '<span class="icon">💾</span> Simpan Catatan Perkembangan';
+        } else if (sheetName === 'Wali_Rekap_Kehadiran') {
+            document.getElementById('form-wali-kehadiran').reset();
+            document.getElementById('kehadiran-id').value = '';
+            document.getElementById('kehadiran-persen').value = '100%';
+            document.getElementById('btn-simpan-kehadiran').innerHTML = '<span class="icon">💾</span> Simpan Rekap Kehadiran';
+        } else if (sheetName === 'Wali_Instrumen_Evaluasi') {
+            document.getElementById('form-wali-evaluasi').reset();
+            document.getElementById('evaluasi-id').value = '';
+            renderEvaluasiQuestions('Karakter');
+            document.getElementById('btn-simpan-evaluasi').innerHTML = '<span class="icon">💾</span> Simpan Hasil Evaluasi';
+        }
+    };
+
+    window.refreshActiveWaliTab = function () {
+        const tabId = window.appData.guruWali.activeTab || 'tab-profil';
+        let sheetName = WALI_SHEET_MAP[tabId];
+        if (tabId === 'tab-jurnal') {
+            sheetName = window.appData.guruWali.jurnalMode === 'individu' ? 'Wali_Jurnal_Individu' : 'Wali_Jurnal_Kelompok';
+        }
+        if (sheetName) {
+            loadWaliTable(sheetName, true);
+        }
+    };
+
+    window.exportWaliTabExcel = function () {
+        const activeTabId = window.appData.guruWali.activeTab || 'tab-profil';
+        let activeSheetName = WALI_SHEET_MAP[activeTabId];
+        if (activeTabId === 'tab-jurnal') {
+            activeSheetName = window.appData.guruWali.jurnalMode === 'individu' ? 'Wali_Jurnal_Individu' : 'Wali_Jurnal_Kelompok';
+        }
+
+        Swal.fire({
+            title: 'Pilih Mode Export Excel',
+            text: 'Bagaimana Anda ingin mengekspor data administrasi guru wali?',
+            icon: 'question',
+            showCancelButton: true,
+            showDenyButton: true,
+            confirmButtonColor: '#3b82f6',
+            denyButtonColor: '#10b981',
+            cancelButtonColor: '#6b7280',
+            confirmButtonText: '📄 Export Tab Ini Saja',
+            denyButtonText: '📚 Export Semua Tab (1 File Excel)',
+            cancelButtonText: 'Batal'
+        }).then(result => {
+            if (result.isConfirmed) {
+                // Export single active tab
+                exportSingleWaliSheet(activeSheetName);
+            } else if (result.isDenied) {
+                // Export all sheets into 1 workbook
+                exportAllWaliSheets();
+            }
+        });
+    };
+
+    function cleanWaliDataForExport(dataList) {
+        return (dataList || []).map(item => {
+            const clean = {};
+            for (let k in item) {
+                if (k !== '_rowIndex' && k !== 'ID' && k !== 'id' && k !== 'Data Skor JSON') {
+                    clean[k] = item[k];
+                }
+            }
+            return clean;
+        });
+    }
+
+    function exportSingleWaliSheet(sheetName) {
+        const data = window.appData.guruWali.cache[sheetName] || [];
+        if (data.length === 0) {
+            Swal.fire('Info', `Tidak ada data pada ${sheetName} untuk diexport.`, 'info');
+            return;
+        }
+
+        const exportData = cleanWaliDataForExport(data);
+        const ws = XLSX.utils.json_to_sheet(exportData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, sheetName.replace('Wali_', '').substring(0, 31));
+
+        const fileName = `${sheetName}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        XLSX.writeFile(wb, fileName);
+        Swal.fire({ icon: 'success', title: 'Export Berhasil', text: `File ${fileName} telah diunduh.`, timer: 1500, showConfirmButton: false });
+    }
+
+    function exportAllWaliSheets() {
+        Swal.fire({
+            title: 'Menyiapkan Data...',
+            text: 'Sedang mengumpulkan seluruh data sheet administrasi...',
+            allowOutsideClick: false,
+            didOpen: () => { Swal.showLoading(); }
+        });
+
+        const allSheets = [
+            'Wali_Profil_Murid',
+            'Wali_Asesmen_NonKognitif',
+            'Wali_Rencana_Karir',
+            'Wali_Jurnal_Kelompok',
+            'Wali_Jurnal_Individu',
+            'Wali_Catatan_Perkembangan',
+            'Wali_Rekap_Kehadiran',
+            'Wali_Instrumen_Evaluasi'
+        ];
+
+        const wb = XLSX.utils.book_new();
+        let totalRecords = 0;
+
+        allSheets.forEach(sName => {
+            const data = window.appData.guruWali.cache[sName] || [];
+            const exportData = cleanWaliDataForExport(data);
+            totalRecords += exportData.length;
+
+            const ws = exportData.length > 0
+                ? XLSX.utils.json_to_sheet(exportData)
+                : XLSX.utils.json_to_sheet([{ Keterangan: 'Belum ada data' }]);
+
+            const sheetShortName = sName.replace('Wali_', '').replace('_', ' ').substring(0, 31);
+            XLSX.utils.book_append_sheet(wb, ws, sheetShortName);
+        });
+
+        const fileName = `Administrasi_Guru_Wali_Lengkap_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        XLSX.writeFile(wb, fileName);
+        Swal.fire({
+            icon: 'success',
+            title: 'Export Lengkap Berhasil!',
+            text: `File ${fileName} (8 Sheet) telah diunduh. Total data: ${totalRecords} baris.`,
+            timer: 2000,
+            showConfirmButton: false
+        });
+    }
+
+    // =========================================================================
+    // MODUL CETAK & EXPORT MICROSOFT WORD (.DOC) LAPORAN RESMI GURU WALI
+    // =========================================================================
+
+    window.openWaliReportModal = function () {
+        const modal = document.getElementById('modalWaliReport');
+        if (!modal) return;
+
+        // Inisialisasi dropdown kelas di modal jika belum ada opsi
+        const kelasSelect = document.getElementById('doc-filter-kelas');
+        if (kelasSelect && typeof populateKelasDropdowns === 'function') {
+            populateKelasDropdowns();
+        }
+
+        // Set kelas sesuai tab atau default
+        const activeFilterKelas = document.getElementById('filter-wali-profil-kelas')?.value || '';
+        if (kelasSelect && activeFilterKelas) {
+            kelasSelect.value = activeFilterKelas;
+        }
+
+        syncDocSiswaDropdown(kelasSelect ? kelasSelect.value : '');
+
+        modal.classList.add('active');
+        renderWaliReportDocument();
+    };
+
+    window.closeWaliReportModal = function () {
+        const modal = document.getElementById('modalWaliReport');
+        if (modal) modal.classList.remove('active');
+    };
+
+    window.onDocKelasChange = function () {
+        const kelas = document.getElementById('doc-filter-kelas')?.value || '';
+        syncDocSiswaDropdown(kelas);
+        renderWaliReportDocument();
+    };
+
+    window.syncDocSiswaDropdown = function (selectedKelas) {
+        const siswaSelect = document.getElementById('doc-filter-siswa');
+        if (!siswaSelect) return;
+
+        siswaSelect.innerHTML = '<option value="">Semua Siswa</option>';
+
+        // Kumpulkan siswa unik dari database siswa dan cache Profil Murid
+        const siswaMap = new Map();
+
+        // 1. Dari appData.siswa
+        if (window.appData.siswa && Array.isArray(window.appData.siswa)) {
+            window.appData.siswa.forEach(s => {
+                if (!selectedKelas || selectedKelas === 'Semua' || String(s.kelas).trim().toLowerCase() === String(selectedKelas).trim().toLowerCase()) {
+                    if (s.nis) {
+                        siswaMap.set(String(s.nis).trim(), { nis: s.nis, nama: s.nama, kelas: s.kelas });
+                    }
+                }
+            });
+        }
+
+        // 2. Dari cache Profil Murid jika ada data tambahan
+        const profilList = window.appData.guruWali.cache['Wali_Profil_Murid'] || [];
+        profilList.forEach(r => {
+            if (!selectedKelas || selectedKelas === 'Semua' || String(r.Kelas).trim().toLowerCase() === String(selectedKelas).trim().toLowerCase()) {
+                if (r.NIS && !siswaMap.has(String(r.NIS).trim())) {
+                    siswaMap.set(String(r.NIS).trim(), { nis: r.NIS, nama: r['Nama Siswa'] || r.NIS, kelas: r.Kelas });
+                }
+            }
+        });
+
+        // Urutkan berdasarkan nama
+        const sortedSiswa = Array.from(siswaMap.values()).sort((a, b) => (a.nama || '').localeCompare(b.nama || ''));
+
+        sortedSiswa.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s.nis;
+            opt.textContent = `${s.nama} (${s.nis})`;
+            siswaSelect.appendChild(opt);
+        });
+    };
+
+    window.renderWaliReportDocument = function () {
+        const paper = document.getElementById('wali-doc-paper');
+        if (!paper) return;
+
+        const kelas = document.getElementById('doc-filter-kelas')?.value || '';
+        const selectedSiswaNis = document.getElementById('doc-filter-siswa')?.value || '';
+        const jenis = document.getElementById('doc-filter-jenis')?.value || 'lengkap';
+
+        const p = window.appData.pengaturan || {};
+        const namaSekolah = p['Nama Sekolah'] || 'SMA / SMK NEGERI CONTOH';
+        const alamatSekolah = p['Alamat Sekolah'] || 'Jl. Pendidikan No. 123, Kabupaten / Kota';
+        const namaGuru = p['Nama Guru'] || 'Nama Guru Wali, S.Pd.';
+        const nipGuru = p['NIP Guru'] || '-';
+        const namaKepsek = p['Nama Kepala Sekolah'] || 'Nama Kepala Sekolah, M.Pd.';
+        const nipKepsek = p['NIP Kepala Sekolah'] || '-';
+        const thnAjaran = p['Tahun Pelajaran'] || p['Tahun Ajaran'] || '2025/2026';
+        const semester = p['Semester'] || 'Ganjil';
+        const tglHariIni = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+
+        const txtKelas = kelas && kelas !== 'Semua' ? `Kelas ${kelas}` : 'Seluruh Kelas Binaan';
+
+        // Cari nama siswa jika filter nama aktif
+        let targetSiswaNama = '';
+        if (selectedSiswaNis) {
+            const siswaSelect = document.getElementById('doc-filter-siswa');
+            const selectedOpt = siswaSelect?.options[siswaSelect.selectedIndex];
+            targetSiswaNama = selectedOpt ? selectedOpt.textContent : selectedSiswaNis;
+        }
+
+        // 1. Kop Surat Resmi & Judul
+        let docTitle = 'LAPORAN ADMINISTRASI PENDAMPINGAN GURU WALI';
+        let subTitle = `<strong>${txtKelas} &bull; Semester ${semester} &bull; Tahun Ajaran ${thnAjaran}</strong>`;
+
+        if (selectedSiswaNis) {
+            docTitle = 'LAPORAN REKAPITULASI PENDAMPINGAN MURID';
+            subTitle = `
+                <div style="margin-top: 4px; font-size: 11.5pt;">
+                    <strong>Siswa: ${targetSiswaNama}</strong> &bull; <strong>${txtKelas}</strong>
+                </div>
+                <div style="font-size: 10pt; color: #333; margin-top: 2px;">
+                    Semester ${semester} &bull; Tahun Ajaran ${thnAjaran}
+                </div>
+            `;
+        }
+
+        let docHtml = `
+            <div class="doc-kop-wrapper">
+                <div class="doc-kop-text">
+                    <h2>PEMERINTAH PROVINSI / DAERAH</h2>
+                    <h2>DINAS PENDIDIKAN DAN KEBUDAYAAN</h2>
+                    <h3>${namaSekolah}</h3>
+                    <p>${alamatSekolah}</p>
+                </div>
+            </div>
+            <div class="doc-kop-divider"></div>
+
+            <div class="doc-title-section">
+                <h3>${docTitle}</h3>
+                <p>${subTitle}</p>
+            </div>
+        `;
+
+        // Helper filter data per sheet
+        function getFiltered(sheetName) {
+            let list = window.appData.guruWali.cache[sheetName] || [];
+            if (kelas && kelas !== 'Semua') {
+                list = list.filter(r => String(r.Kelas || '').trim().toLowerCase() === String(kelas).trim().toLowerCase());
+            }
+            if (selectedSiswaNis) {
+                list = list.filter(r => {
+                    const rowNis = String(r.NIS || '').trim();
+                    const rowNama = String(r['Nama Siswa'] || '').trim().toLowerCase();
+                    return rowNis === String(selectedSiswaNis).trim() || targetSiswaNama.toLowerCase().includes(rowNama);
+                });
+            }
+            return list;
+        }
+
+        // 2. Bagian I: Profil Murid
+        if (jenis === 'lengkap' || jenis === 'profil_karir') {
+            const dataProfil = getFiltered('Wali_Profil_Murid');
+            docHtml += `
+                <div class="doc-section-heading">I. IDENTIFIKASI PROFIL & BIODATA MURID</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 60px;">Kelas</th>
+                            <th style="width: 75px;">NIS</th>
+                            <th>Nama Siswa</th>
+                            <th style="width: 35px;">JK</th>
+                            <th>Tempat, Tgl Lahir</th>
+                            <th>Nama Orang Tua / Wali</th>
+                            <th>No. Kontak HP</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataProfil.length === 0) {
+                docHtml += `<tr><td colspan="8" style="text-align: center; color: #666; font-style: italic;">Tidak ada data profil murid.</td></tr>`;
+            } else {
+                dataProfil.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;">${r['Kelas'] || '-'}</td>
+                            <td style="text-align: center;">${r['NIS'] || '-'}</td>
+                            <td><strong>${r['Nama Siswa'] || '-'}</strong></td>
+                            <td style="text-align: center;">${r['Jenis Kelamin'] || '-'}</td>
+                            <td>${r['TTL'] || '-'}</td>
+                            <td>Ayah: ${r['Nama & Pekerjaan Ayah'] || '-'} (${r['Status Ayah'] || 'Hidup'})<br>Ibu: ${r['Nama & Pekerjaan Ibu'] || '-'} (${r['Status Ibu'] || 'Hidup'})</td>
+                            <td>Murid: ${r['No HP Siswa'] || '-'}<br>Ortu: ${r['No HP Orang Tua'] || '-'}</td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+        }
+
+        // 3. Bagian II: Asesmen Non-Kognitif & Rencana Karir
+        if (jenis === 'lengkap' || jenis === 'profil_karir') {
+            const dataNonKog = getFiltered('Wali_Asesmen_NonKognitif');
+            docHtml += `
+                <div class="doc-section-heading">II. HASIL ASESMEN NON-KOGNITIF (RIASEC & GAYA BELAJAR)</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 75px;">NIS</th>
+                            <th>Nama Siswa</th>
+                            <th>Bakat RIASEC</th>
+                            <th>Gaya Belajar</th>
+                            <th>Kesulitan Belajar</th>
+                            <th>Mapel Mudah / Sulit</th>
+                            <th>Peminatan Mapel</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataNonKog.length === 0) {
+                docHtml += `<tr><td colspan="8" style="text-align: center; color: #666; font-style: italic;">Tidak ada data asesmen non-kognitif.</td></tr>`;
+            } else {
+                dataNonKog.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;">${r['NIS'] || '-'}</td>
+                            <td><strong>${r['Nama Siswa'] || '-'}</strong></td>
+                            <td style="text-align: center;">${r['Bakat Minat RIASEC'] || '-'}</td>
+                            <td style="text-align: center;">${r['Gaya Belajar'] || '-'}</td>
+                            <td>${r['Kesulitan Belajar'] || '-'}</td>
+                            <td>Mudah: ${r['Mapel Paling Mudah'] || '-'}<br>Sulit: ${r['Mapel Paling Sulit'] || '-'}</td>
+                            <td>${r['Mapel Pilihan'] || '-'}</td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+
+            const dataKarir = getFiltered('Wali_Rencana_Karir');
+            docHtml += `
+                <div class="doc-section-heading">III. PEMETAAN RENCANA KARIR & STUDI LANJUTAN</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 75px;">NIS</th>
+                            <th>Nama Siswa</th>
+                            <th>Profesi Idaman</th>
+                            <th>Rencana Karir</th>
+                            <th>Prodi / Target Karir</th>
+                            <th>Mapel Pendukung</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataKarir.length === 0) {
+                docHtml += `<tr><td colspan="7" style="text-align: center; color: #666; font-style: italic;">Tidak ada data rencana karir.</td></tr>`;
+            } else {
+                dataKarir.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;">${r['NIS'] || '-'}</td>
+                            <td><strong>${r['Nama Siswa'] || '-'}</strong></td>
+                            <td>${r['Profesi Minat Bakat'] || '-'}</td>
+                            <td style="text-align: center;"><strong>${r['Rencana Karir'] || '-'}</strong></td>
+                            <td>${r['Prodi / Sasaran Karir'] || '-'}</td>
+                            <td>${r['Mapel Pilihan Pendukung'] || '-'}</td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+        }
+
+        // 4. Bagian IV: Jurnal Pendampingan (Kelompok & Individu)
+        if (jenis === 'lengkap' || jenis === 'jurnal') {
+            const dataJurnalKel = getFiltered('Wali_Jurnal_Kelompok');
+            docHtml += `
+                <div class="doc-section-heading">IV. JURNAL PENDAMPINGAN KELOMPOK / KELAS</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 90px;">Tanggal</th>
+                            <th>Kegiatan Pendampingan</th>
+                            <th>Rekomendasi Tindak Lanjut</th>
+                            <th style="width: 100px;">Keterangan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataJurnalKel.length === 0) {
+                docHtml += `<tr><td colspan="5" style="text-align: center; color: #666; font-style: italic;">Tidak ada data jurnal pendampingan kelompok.</td></tr>`;
+            } else {
+                dataJurnalKel.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;">${r['Tanggal Pertemuan'] || '-'}</td>
+                            <td>${r['Kegiatan'] || '-'}</td>
+                            <td>${r['Rekomendasi Tindak Lanjut'] || '-'}</td>
+                            <td>${r['Keterangan'] || '-'}</td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+
+            const dataJurnalInd = getFiltered('Wali_Jurnal_Individu');
+            docHtml += `
+                <div class="doc-section-heading">V. JURNAL PENDAMPINGAN INDIVIDU MURID</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 85px;">Tanggal</th>
+                            <th style="width: 75px;">NIS</th>
+                            <th>Nama Siswa</th>
+                            <th>Topik / Masalah</th>
+                            <th>Rekomendasi Tindak Lanjut</th>
+                            <th>Hasil Tindak Lanjut</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataJurnalInd.length === 0) {
+                docHtml += `<tr><td colspan="7" style="text-align: center; color: #666; font-style: italic;">Tidak ada data jurnal pendampingan individu.</td></tr>`;
+            } else {
+                dataJurnalInd.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;">${r['Tanggal Pertemuan'] || '-'}</td>
+                            <td style="text-align: center;">${r['NIS'] || '-'}</td>
+                            <td><strong>${r['Nama Siswa'] || '-'}</strong></td>
+                            <td>${r['Topik / Masalah'] || '-'}</td>
+                            <td>${r['Rekomendasi Tindak Lanjut'] || '-'}</td>
+                            <td>${r['Hasil Tindak Lanjut'] || '-'}</td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+        }
+
+        // 5. Bagian V: Catatan Perkembangan & Kehadiran
+        if (jenis === 'lengkap' || jenis === 'perkembangan_presensi') {
+            const dataPerkembangan = getFiltered('Wali_Catatan_Perkembangan');
+            docHtml += `
+                <div class="doc-section-heading">VI. CATATAN PERKEMBANGAN & EVALUASI 4 PILAR MURID</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 80px;">Periode</th>
+                            <th>Nama Siswa</th>
+                            <th>Akademik</th>
+                            <th>Keterampilan</th>
+                            <th>Karakter</th>
+                            <th>Hasil & Tindak Lanjut</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataPerkembangan.length === 0) {
+                docHtml += `<tr><td colspan="7" style="text-align: center; color: #666; font-style: italic;">Tidak ada catatan perkembangan murid.</td></tr>`;
+            } else {
+                dataPerkembangan.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;">${r['Periode Pemantauan'] || '-'}</td>
+                            <td><strong>${r['Nama Siswa'] || '-'}</strong><br><small>NIS: ${r['NIS'] || '-'}</small></td>
+                            <td>${r['Akademik'] || '-'}</td>
+                            <td>${r['Keterampilan'] || '-'}</td>
+                            <td>${r['Karakter'] || '-'}</td>
+                            <td><strong>Hasil:</strong> ${r['Hasil'] || '-'}<br><strong>TL:</strong> ${r['Tindak Lanjut'] || '-'}</td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+
+            const dataPresensi = getFiltered('Wali_Rekap_Kehadiran');
+            docHtml += `
+                <div class="doc-section-heading">VII. REKAPITULASI PRESENSI / KEHADIRAN BULANAN</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 70px;">Bulan</th>
+                            <th style="width: 75px;">NIS</th>
+                            <th>Nama Siswa</th>
+                            <th style="width: 60px;">Total</th>
+                            <th style="width: 60px;">Hadir</th>
+                            <th style="width: 60px;">Absen</th>
+                            <th style="width: 80px;">Persentase</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataPresensi.length === 0) {
+                docHtml += `<tr><td colspan="8" style="text-align: center; color: #666; font-style: italic;">Tidak ada rekapan kehadiran bulanan.</td></tr>`;
+            } else {
+                dataPresensi.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;"><strong>${r['Bulan'] || '-'}</strong></td>
+                            <td style="text-align: center;">${r['NIS'] || '-'}</td>
+                            <td><strong>${r['Nama Siswa'] || '-'}</strong></td>
+                            <td style="text-align: center;">${r['Jumlah Pertemuan'] || '0'}</td>
+                            <td style="text-align: center;">${r['Jumlah Hadir'] || '0'}</td>
+                            <td style="text-align: center;">${r['Jumlah Tidak Hadir'] || '0'}</td>
+                            <td style="text-align: center;"><strong>${r['Persentase Kehadiran'] || '0%'}</strong></td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+        }
+
+        // 6. Bagian VI: Evaluasi Karakter & 8 Dimensi
+        if (jenis === 'lengkap' || jenis === 'evaluasi') {
+            const dataEvaluasi = getFiltered('Wali_Instrumen_Evaluasi');
+            docHtml += `
+                <div class="doc-section-heading">VIII. REKAPITULASI INSTRUMEN REFLEKSI & KUESIONER 8 DIMENSI</div>
+                <table class="doc-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">No</th>
+                            <th style="width: 75px;">NIS</th>
+                            <th>Nama Siswa</th>
+                            <th style="width: 140px;">Jenis Instrumen</th>
+                            <th>Refleksi Singkat & Komitmen Murid</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            if (dataEvaluasi.length === 0) {
+                docHtml += `<tr><td colspan="5" style="text-align: center; color: #666; font-style: italic;">Tidak ada data instrumen evaluasi.</td></tr>`;
+            } else {
+                dataEvaluasi.forEach((r, idx) => {
+                    docHtml += `
+                        <tr>
+                            <td style="text-align: center;">${idx + 1}</td>
+                            <td style="text-align: center;">${r['NIS'] || '-'}</td>
+                            <td><strong>${r['Nama Siswa'] || '-'}</strong></td>
+                            <td style="text-align: center;">${r['Jenis Instrumen'] || '-'}</td>
+                            <td>${r['Refleksi Singkat'] || '-'}</td>
+                        </tr>
+                    `;
+                });
+            }
+            docHtml += `</tbody></table>`;
+        }
+
+        // 7. Pengesahan & Tanda Tangan
+        docHtml += `
+            <div class="doc-signature-wrapper">
+                <div class="doc-signature-box">
+                    <p style="margin: 0;">Mengetahui,</p>
+                    <p style="margin: 0;"><strong>Kepala Sekolah</strong></p>
+                    <div class="doc-signature-space"></div>
+                    <p style="margin: 0; text-decoration: underline;"><strong>${namaKepsek}</strong></p>
+                    <p style="margin: 0;">NIP. ${nipKepsek}</p>
+                </div>
+                <div class="doc-signature-box">
+                    <p style="margin: 0;">Dibuat di: ${alamatSekolah.split(',')[0] || 'Sekolah'}</p>
+                    <p style="margin: 0;">Pada Tanggal: ${tglHariIni}</p>
+                    <p style="margin: 0;"><strong>Guru Wali Kelas</strong></p>
+                    <div class="doc-signature-space"></div>
+                    <p style="margin: 0; text-decoration: underline;"><strong>${namaGuru}</strong></p>
+                    <p style="margin: 0;">NIP. ${nipGuru}</p>
+                </div>
+            </div>
+        `;
+
+        paper.innerHTML = docHtml;
+    };
+
+    window.downloadWaliWordDoc = function () {
+        const paper = document.getElementById('wali-doc-paper');
+        if (!paper) return;
+
+        const kelas = document.getElementById('doc-filter-kelas')?.value || 'Semua';
+        const contentHtml = paper.innerHTML;
+
+        const wordTemplate = `
+            <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+            <head>
+                <meta charset='utf-8'>
+                <title>Laporan Administrasi Guru Wali</title>
+                <!--[if gte mso 9]>
+                <xml>
+                <w:WordDocument>
+                <w:View>Print</w:View>
+                <w:Zoom>100</w:Zoom>
+                <w:DoNotOptimizeForBrowser/>
+                </w:WordDocument>
+                </xml>
+                <![endif]-->
+                <style>
+                    @page Section1 {
+                        size: 595.3pt 841.9pt; /* A4 */
+                        margin: 2.0cm 2.0cm 2.0cm 2.0cm;
+                        mso-header-margin: 36.0pt;
+                        mso-footer-margin: 36.0pt;
+                        mso-paper-source: 0;
+                    }
+                    div.Section1 { page: Section1; }
+                    body {
+                        font-family: 'Times New Roman', Times, serif;
+                        font-size: 11pt;
+                        line-height: 1.35;
+                        color: #000000;
+                    }
+                    h2, h3, h4, p, td, th {
+                        color: #000000;
+                    }
+                    .doc-kop-wrapper {
+                        text-align: center;
+                        margin-bottom: 6pt;
+                    }
+                    .doc-kop-text h2 {
+                        font-size: 13pt;
+                        font-weight: bold;
+                        margin: 0;
+                        text-transform: uppercase;
+                    }
+                    .doc-kop-text h3 {
+                        font-size: 12pt;
+                        font-weight: bold;
+                        margin: 2pt 0;
+                        text-transform: uppercase;
+                    }
+                    .doc-kop-text p {
+                        font-size: 9.5pt;
+                        margin: 2pt 0 0 0;
+                    }
+                    .doc-kop-divider {
+                        border-top: 2pt solid #000000;
+                        border-bottom: 0.75pt solid #000000;
+                        height: 3pt;
+                        margin: 6pt 0 16pt 0;
+                    }
+                    .doc-title-section {
+                        text-align: center;
+                        margin-bottom: 16pt;
+                    }
+                    .doc-title-section h3 {
+                        font-size: 12pt;
+                        font-weight: bold;
+                        text-decoration: underline;
+                        text-transform: uppercase;
+                        margin: 0;
+                    }
+                    .doc-title-section p {
+                        font-size: 10.5pt;
+                        margin: 3pt 0 0 0;
+                    }
+                    .doc-section-heading {
+                        font-size: 11pt;
+                        font-weight: bold;
+                        margin: 16pt 0 6pt 0;
+                    }
+                    table.doc-table {
+                        width: 100%;
+                        border-collapse: collapse;
+                        margin-bottom: 14pt;
+                    }
+                    table.doc-table th, table.doc-table td {
+                        border: 0.5pt solid #000000;
+                        padding: 4.5pt 6pt;
+                        font-size: 9.5pt;
+                        vertical-align: top;
+                    }
+                    table.doc-table th {
+                        background-color: #f2f2f2;
+                        font-weight: bold;
+                        text-align: center;
+                    }
+                    .doc-signature-wrapper {
+                        margin-top: 30pt;
+                        width: 100%;
+                    }
+                    .doc-signature-box {
+                        width: 45%;
+                        text-align: center;
+                    }
+                    .doc-signature-space {
+                        height: 55pt;
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="Section1">
+                    ${contentHtml}
+                </div>
+            </body>
+            </html>
+        `;
+
+        const blob = new Blob(['\ufeff', wordTemplate], {
+            type: 'application/msword;charset=utf-8'
+        });
+
+        const selectedSiswaNis = document.getElementById('doc-filter-siswa')?.value || '';
+        let cleanSiswa = '';
+        if (selectedSiswaNis) {
+            const siswaSelect = document.getElementById('doc-filter-siswa');
+            const selectedOpt = siswaSelect?.options[siswaSelect.selectedIndex];
+            const rawNama = selectedOpt ? selectedOpt.textContent.split('(')[0].trim() : selectedSiswaNis;
+            cleanSiswa = rawNama.replace(/[^a-zA-Z0-9]/g, '_') + '_';
+        }
+
+        const cleanKelas = (kelas && kelas !== 'Semua') ? `Kelas_${kelas}_` : '';
+        const fileName = `Laporan_Resmi_Guru_Wali_${cleanKelas}${cleanSiswa}${new Date().toISOString().slice(0, 10)}.doc`;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        Swal.fire({
+            icon: 'success',
+            title: 'Berhasil Diexport!',
+            text: `Dokumen resmi Word (${fileName}) telah siap dan diunduh.`,
+            timer: 2000,
+            showConfirmButton: false
+        });
+    };
+
+    window.printWaliReportDoc = function () {
+        window.print();
+    };
+
+    // =========================================================================
+    // MODUL MANAJEMEN DATA PENGGUNA (ADMIN & GURU) & SUB-TAB PENGATURAN
+    // =========================================================================
+
+    window.appData.usersCache = [];
+
+    window.switchPengaturanTab = function (tabKey) {
+        const btnSekolah = document.getElementById('tab-btn-setting-sekolah');
+        const btnPengguna = document.getElementById('tab-btn-setting-pengguna');
+        const paneSekolah = document.getElementById('pane-pengaturan-sekolah');
+        const panePengguna = document.getElementById('pane-pengaturan-pengguna');
+
+        if (tabKey === 'sekolah') {
+            btnSekolah?.classList.add('active');
+            btnPengguna?.classList.remove('active');
+            if (paneSekolah) paneSekolah.style.display = 'block';
+            if (panePengguna) panePengguna.style.display = 'none';
+        } else if (tabKey === 'pengguna') {
+            btnSekolah?.classList.remove('active');
+            btnPengguna?.classList.add('active');
+            if (paneSekolah) paneSekolah.style.display = 'none';
+            if (panePengguna) panePengguna.style.display = 'block';
+            loadUserData();
+        }
+    };
+
+    window.togglePasswordVisibility = function (inputId, btnEl) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+        if (input.type === 'password') {
+            input.type = 'text';
+            if (btnEl) btnEl.textContent = '🔒';
+        } else {
+            input.type = 'password';
+            if (btnEl) btnEl.textContent = '👁️';
+        }
+    };
+
+    window.loadUserData = function (forceRefresh = false) {
+        const tbody = document.getElementById('tbody-data-pengguna');
+        if (tbody) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">
+                        <span class="icon">⏳</span> Mengambil data pengguna dari database spreadsheet...
+                    </td>
+                </tr>
+            `;
+        }
+
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+            console.log('Mengambil data pengguna dari Google Apps Script...');
+            google.script.run
+                .withSuccessHandler(res => {
+                    console.log('Respon getDataPengguna:', res);
+                    if (res && res.success) {
+                        window.appData.usersCache = res.data || [];
+                        renderUserTable();
+                    } else {
+                        if (tbody) {
+                            tbody.innerHTML = `
+                                <tr>
+                                    <td colspan="7" style="text-align: center; padding: 24px; color: #ef4444;">
+                                        <div><strong>Gagal Memuat Data Pengguna:</strong> ${escapeHtml(res?.message || 'Terjadi kesalahan sistem.')}</div>
+                                        <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
+                                            <span>🔄</span> Coba Lagi
+                                        </button>
+                                    </td>
+                                </tr>
+                            `;
+                        }
+                    }
+                })
+                .withFailureHandler(err => {
+                    console.error('Error getDataPengguna:', err);
+                    if (tbody) {
+                        tbody.innerHTML = `
+                            <tr>
+                                <td colspan="7" style="text-align: center; padding: 24px; color: #ef4444;">
+                                    <div><strong>Gagal Terhubung ke Backend:</strong> ${escapeHtml(err.message || String(err))}</div>
+                                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Pastikan Anda telah menyalin dan menyimpan file <code>code.gs</code> terbaru ke Google Apps Script Editor.</div>
+                                    <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
+                                        <span>🔄</span> Coba Muat Ulang
+                                    </button>
+                                </td>
+                            </tr>
+                        `;
+                    }
+                })
+                .getDataPengguna();
+        } else {
+            window.appData.usersCache = [
+                { username: 'admin', password: '••••••••', nama: 'Administrator', role: 'Admin', timestamp: '2026-08-18' },
+                { username: 'guru', password: '••••••••', nama: 'Guru Mata Pelajaran', role: 'Guru', timestamp: '2026-08-18' }
+            ];
+            renderUserTable();
+        }
+    };
+
+    window.renderUserTable = function () {
+        const tbody = document.getElementById('tbody-data-pengguna');
+        if (!tbody) return;
+
+        const searchQuery = (document.getElementById('filter-user-search')?.value || '').trim().toLowerCase();
+        let users = window.appData.usersCache || [];
+
+        if (searchQuery) {
+            users = users.filter(u =>
+                (u.username || '').toLowerCase().includes(searchQuery) ||
+                (u.nama || '').toLowerCase().includes(searchQuery) ||
+                (u.role || '').toLowerCase().includes(searchQuery)
+            );
+        }
+
+        const totalUsers = users.length;
+        const perPage = window.appData.userPerPage || 10;
+        const totalPages = Math.max(1, Math.ceil(totalUsers / perPage));
+
+        if (window.appData.userPage > totalPages) window.appData.userPage = totalPages;
+        if (window.appData.userPage < 1) window.appData.userPage = 1;
+
+        const currentPage = window.appData.userPage;
+        const startIndex = (currentPage - 1) * perPage;
+        const endIndex = Math.min(startIndex + perPage, totalUsers);
+        const paginatedUsers = users.slice(startIndex, endIndex);
+
+        // Update Pagination Controls UI
+        const infoEl = document.getElementById('user-pagination-info');
+        const pagesEl = document.getElementById('user-pagination-pages');
+        const prevBtn = document.getElementById('user-prev-btn');
+        const nextBtn = document.getElementById('user-next-btn');
+
+        if (infoEl) {
+            if (totalUsers === 0) {
+                infoEl.textContent = 'Menampilkan 0-0 dari 0 data';
+            } else {
+                infoEl.textContent = `Menampilkan ${startIndex + 1}-${endIndex} dari ${totalUsers} data`;
+            }
+        }
+        if (pagesEl) {
+            pagesEl.textContent = `Halaman ${currentPage} dari ${totalPages}`;
+        }
+        if (prevBtn) {
+            prevBtn.disabled = (currentPage <= 1);
+        }
+        if (nextBtn) {
+            nextBtn.disabled = (currentPage >= totalPages);
+        }
+
+        if (totalUsers === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">
+                        Belum ada data pengguna yang sesuai.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        let html = '';
+        paginatedUsers.forEach((u, idx) => {
+            const rowNumber = startIndex + idx + 1;
+            const isAdmin = (u.role || '').toLowerCase() === 'admin';
+            const roleBadge = isAdmin
+                ? `<span class="badge-role-admin">Admin</span>`
+                : `<span class="badge-role-guru">Guru</span>`;
+
+            const pwdMaskId = `pwd-mask-${rowNumber}`;
+            const pwdVal = String(u.password || '');
+            const maskedPwd = '•'.repeat(Math.min(Math.max(pwdVal.length, 6), 10));
+
+            html += `
+                <tr>
+                    <td style="text-align: center; font-weight: 500;">${rowNumber}</td>
+                    <td>
+                        <div style="font-weight: 600; color: var(--text-main); font-family: monospace;">${escapeHtml(u.username)}</div>
+                    </td>
+                    <td>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span id="${pwdMaskId}" style="font-family: monospace; font-size: 13px; color: var(--text-muted);">${maskedPwd}</span>
+                            <button type="button" onclick="toggleTableRowPassword('${pwdMaskId}', decodeURIComponent('${encodeURIComponent(pwdVal)}'), this)" title="Lihat/Sembunyikan" style="background: transparent; border: none; cursor: pointer; font-size: 14px; padding: 2px;">
+                                👁️
+                            </button>
+                        </div>
+                    </td>
+                    <td style="font-weight: 500;">${escapeHtml(u.nama)}</td>
+                    <td style="text-align: center;">${roleBadge}</td>
+                    <td style="font-size: 12px; color: var(--text-muted);">${escapeHtml(u.timestamp || '-')}</td>
+                    <td style="text-align: center;">
+                        <div style="display: flex; gap: 6px; justify-content: center;">
+                            <button type="button" class="btn-secondary" onclick="editUser(decodeURIComponent('${encodeURIComponent(u.username)}'))" style="padding: 4px 8px; font-size: 12px;" title="Edit Data">
+                                ✏️
+                            </button>
+                            <button type="button" class="btn-secondary" onclick="deleteUser(decodeURIComponent('${encodeURIComponent(u.username)}'))" style="padding: 4px 8px; font-size: 12px; color: #ef4444;" title="Hapus Pengguna">
+                                🗑️
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+
+        tbody.innerHTML = html;
+    };
+
+    window.changeUserPage = function (delta) {
+        let users = window.appData.usersCache || [];
+        const searchQuery = (document.getElementById('filter-user-search')?.value || '').trim().toLowerCase();
+        if (searchQuery) {
+            users = users.filter(u =>
+                (u.username || '').toLowerCase().includes(searchQuery) ||
+                (u.nama || '').toLowerCase().includes(searchQuery) ||
+                (u.role || '').toLowerCase().includes(searchQuery)
+            );
+        }
+        const totalPages = Math.max(1, Math.ceil(users.length / (window.appData.userPerPage || 10)));
+        const newPage = (window.appData.userPage || 1) + delta;
+        if (newPage >= 1 && newPage <= totalPages) {
+            window.appData.userPage = newPage;
+            renderUserTable();
+        }
+    };
+
+    window.toggleTableRowPassword = function (spanId, rawPassword, btnEl) {
+        const span = document.getElementById(spanId);
+        if (!span) return;
+        if (span.getAttribute('data-shown') === 'true') {
+            span.textContent = '•'.repeat(Math.min(Math.max(rawPassword.length, 6), 10));
+            span.setAttribute('data-shown', 'false');
+            if (btnEl) btnEl.textContent = '👁️';
+        } else {
+            span.textContent = rawPassword;
+            span.setAttribute('data-shown', 'true');
+            if (btnEl) btnEl.textContent = '🔒';
+        }
+    };
+
+    window.handleUserFormSubmit = function (event) {
+        event.preventDefault();
+
+        const isEdit = document.getElementById('user-is-edit').value === 'true';
+        const oldUsername = document.getElementById('user-old-username').value;
+        const username = document.getElementById('user-username').value.trim();
+        const password = document.getElementById('user-password').value.trim();
+        const nama = document.getElementById('user-nama').value.trim();
+        const role = document.getElementById('user-role').value;
+
+        if (!username || !password || !nama || !role) {
+            Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Harap isi seluruh kolom yang bertanda bintang (*).' });
+            return;
+        }
+
+        const submitBtn = document.getElementById('btn-submit-user');
+        const origText = submitBtn.innerHTML;
+        submitBtn.innerHTML = '<span class="icon">⏳</span> Menyimpan...';
+        submitBtn.disabled = true;
+
+        const payload = {
+            isEdit: isEdit,
+            oldUsername: oldUsername,
+            username: username,
+            password: password,
+            nama: nama,
+            role: role
+        };
+
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+            google.script.run
+                .withSuccessHandler(res => {
+                    submitBtn.innerHTML = origText;
+                    submitBtn.disabled = false;
+
+                    if (res && res.success) {
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Berhasil!',
+                            text: res.message,
+                            timer: 2000,
+                            showConfirmButton: false
+                        });
+                        resetUserForm();
+                        loadUserData(true);
+                    } else {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Gagal Menyimpan',
+                            text: res?.message || 'Terjadi kesalahan saat menyimpan data pengguna.'
+                        });
+                    }
+                })
+                .withFailureHandler(err => {
+                    submitBtn.innerHTML = origText;
+                    submitBtn.disabled = false;
+                    Swal.fire({ icon: 'error', title: 'Kesalahan Server', text: err.message || err });
+                })
+                .simpanDataPengguna(payload);
+        } else {
+            submitBtn.innerHTML = origText;
+            submitBtn.disabled = false;
+            Swal.fire({ icon: 'success', title: 'Berhasil (Demo)', text: 'Data pengguna tersimpan.', timer: 1500, showConfirmButton: false });
+            resetUserForm();
+        }
+    };
+
+    window.editUser = function (username) {
+        const user = (window.appData.usersCache || []).find(u => String(u.username).trim().toLowerCase() === String(username).trim().toLowerCase());
+        if (!user) return;
+
+        document.getElementById('user-is-edit').value = 'true';
+        document.getElementById('user-old-username').value = user.username;
+        document.getElementById('user-username').value = user.username;
+        document.getElementById('user-password').value = user.password || '';
+        document.getElementById('user-nama').value = user.nama || '';
+        document.getElementById('user-role').value = user.role || 'Guru';
+
+        document.getElementById('user-form-title').textContent = `Edit Akun Pengguna: ${user.username}`;
+        const submitBtn = document.getElementById('btn-submit-user');
+        if (submitBtn) {
+            submitBtn.innerHTML = '<span class="icon">🔄</span> Update Pengguna';
+        }
+
+        document.getElementById('form-user-management')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+
+    window.deleteUser = function (username) {
+        Swal.fire({
+            title: 'Hapus Pengguna?',
+            text: `Apakah Anda yakin ingin menghapus akun '${username}' dari sistem?`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#ef4444',
+            cancelButtonColor: '#6b7280',
+            confirmButtonText: 'Ya, Hapus!',
+            cancelButtonText: 'Batal'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                if (typeof google !== 'undefined' && google.script && google.script.run) {
+                    Swal.showLoading();
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res && res.success) {
+                                Swal.fire({ icon: 'success', title: 'Terhapus!', text: res.message, timer: 1800, showConfirmButton: false });
+                                loadUserData(true);
+                            } else {
+                                Swal.fire({ icon: 'error', title: 'Gagal Menghapus', text: res?.message || 'Pengguna tidak dapat dihapus.' });
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            Swal.fire({ icon: 'error', title: 'Error', text: err.message || err });
+                        })
+                        .hapusDataPengguna(username);
+                }
+            }
+        });
+    };
+
+    window.resetUserForm = function () {
+        document.getElementById('user-is-edit').value = 'false';
+        document.getElementById('user-old-username').value = '';
+        document.getElementById('form-user-management')?.reset();
+        document.getElementById('user-form-title').textContent = 'Tambah Akun Pengguna Baru';
+        const submitBtn = document.getElementById('btn-submit-user');
+        if (submitBtn) {
+            submitBtn.innerHTML = '<span class="icon">💾</span> Simpan Pengguna';
+        }
+    };
+
