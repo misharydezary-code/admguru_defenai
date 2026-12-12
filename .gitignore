@@ -8,6 +8,8 @@ test_syntax.js
 update_script.py
 biologi.txt
 Template Import Siswa.xlsx
+*.xlsx
+blog.xml
 Guru Wali/
 
 # File template lama GAS (sudah digantikan style.css & script.js)

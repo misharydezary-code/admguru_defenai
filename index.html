@@ -16,6 +16,8 @@
 
     <!-- SheetJS (xlsx) untuk Export/Import Excel -->
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <!-- ExcelJS untuk Export Rekap Nilai dengan Styling, Merge, Kop, & Rumus -->
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
     <!-- html2pdf untuk Export PDF -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -975,11 +977,17 @@
                         </div>
                     </div>
 
-                    <div class="filter-card" style="margin-bottom: 24px;">
+                    <div class="filter-card" style="margin-bottom: 20px;">
                         <div class="form-group">
                             <label>Pilih Kelas</label>
                             <select id="rekap-nilai-kelas" class="dynamic-kelas-select" required>
                                 <option value="" disabled selected>Pilih Kelas...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Pilih Menu (Opsional)</label>
+                            <select id="rekap-nilai-menu" class="dynamic-menu-select">
+                                <option value="">Semua Menu</option>
                             </select>
                         </div>
                         <div class="form-group">
@@ -995,13 +1003,37 @@
                         </div>
                     </div>
 
+                    <div id="rekap-nilai-kop-preview" class="jurnal-card" style="margin-bottom: 16px; padding: 16px 20px; display: none;">
+                        <div style="text-align: center; border-bottom: 2px solid var(--border-color); padding-bottom: 10px; margin-bottom: 12px;">
+                            <div id="rekap-kop-instansi" style="font-size: 12px; color: var(--text-muted); white-space: pre-line;"></div>
+                            <div id="rekap-kop-sekolah" style="font-size: 16px; font-weight: 700; color: var(--text-color); margin-top: 2px;"></div>
+                            <div id="rekap-kop-alamat" style="font-size: 12px; color: var(--text-muted);"></div>
+                            <div style="font-size: 14px; font-weight: 700; color: var(--primary-color); margin-top: 8px; letter-spacing: 0.4px;">
+                                REKAPITULASI NILAI SUMATIF AKHIR SEMESTER
+                            </div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: 13px;">
+                            <div style="display: grid; grid-template-columns: auto 1fr; gap: 4px 12px;">
+                                <span style="color: var(--text-muted);">Mata Pelajaran</span><strong id="rekap-meta-mapel">: -</strong>
+                                <span style="color: var(--text-muted);">Kelas / Menu</span><strong id="rekap-meta-kelas">: -</strong>
+                                <span style="color: var(--text-muted);">KKM</span><strong id="rekap-meta-kkm">: -</strong>
+                            </div>
+                            <div style="display: grid; grid-template-columns: auto 1fr; gap: 4px 12px;">
+                                <span style="color: var(--text-muted);">Semester</span><strong id="rekap-meta-semester">: -</strong>
+                                <span style="color: var(--text-muted);">Tahun Pelajaran</span><strong id="rekap-meta-tahun">: -</strong>
+                                <span style="color: var(--text-muted);">Bobot Nilai</span><strong id="rekap-meta-bobot">: -</strong>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="jurnal-card">
                         <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
+                            <table class="data-table rekap-standar-table" id="rekap-nilai-table">
+                                <thead id="rekap-nilai-thead">
                                     <tr>
                                         <th style="width: 50px;">No</th>
-                                        <th>Nama Siswa & NIS</th>
+                                        <th>Nama Santri / Siswa</th>
+                                        <th>NIS</th>
                                         <th style="text-align: center;">Formatif<br><span
                                                 style="font-size: 11px; font-weight: 400; color: var(--text-muted);"
                                                 id="label-bobot-f">(30%)</span></th>
@@ -1017,12 +1049,13 @@
                                 </thead>
                                 <tbody id="rekap-nilai-tbody">
                                     <tr>
-                                        <td colspan="6"
+                                        <td colspan="7"
                                             style="text-align:center; padding:32px; color:var(--text-muted);">
                                             Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.
                                         </td>
                                     </tr>
                                 </tbody>
+                                <tfoot id="rekap-nilai-tfoot"></tfoot>
                             </table>
                         </div>
 
@@ -1392,12 +1425,51 @@
                                     <input type="text" id="setting-Alamat Sekolah" placeholder="Jl. Pendidikan">
                                 </div>
                                 <div class="form-group">
+                                    <label>Kop Instansi / Dinas (Opsional)</label>
+                                    <input type="text" id="setting-Kop Instansi" placeholder="PEMERINTAH PROVINSI ... / DINAS PENDIDIKAN ...">
+                                </div>
+                                <div class="form-group">
+                                    <label>Telp Sekolah (Opsional)</label>
+                                    <input type="text" id="setting-Telp Sekolah" placeholder="0812-xxxx-xxxx">
+                                </div>
+                                <div class="form-group">
                                     <label>Nama Guru</label>
                                     <input type="text" id="setting-Nama Guru" placeholder="Guru Hebat">
                                 </div>
                                 <div class="form-group">
                                     <label>Nama Kepala Sekolah</label>
                                     <input type="text" id="setting-Nama Kepala Sekolah" placeholder="Kepala Sekolah">
+                                </div>
+
+                                <hr class="full-width"
+                                    style="border:0; border-top:1px solid var(--border-color); margin:12px 0;">
+
+                                <div class="form-group">
+                                    <label>Semester</label>
+                                    <input type="text" id="setting-Semester" placeholder="1 / Ganjil">
+                                </div>
+                                <div class="form-group">
+                                    <label>Tahun Pelajaran</label>
+                                    <input type="text" id="setting-Tahun Pelajaran" placeholder="2026-2027">
+                                </div>
+                                <div class="form-group">
+                                    <label>KKM / KKTP</label>
+                                    <input type="number" id="setting-KKM" min="0" max="100" placeholder="76">
+                                </div>
+                                <div class="form-group">
+                                    <label>Label Nama Peserta Didik</label>
+                                    <select id="setting-Label Nama Siswa">
+                                        <option value="Nama Santri">Nama Santri</option>
+                                        <option value="Nama Siswa">Nama Siswa</option>
+                                    </select>
+                                </div>
+                                <div class="form-group full-width">
+                                    <label>Label Sumatif Akhir Semester (di Rekap & Excel)</label>
+                                    <select id="setting-Label Sumatif Semester">
+                                        <option value="PSAS">PSAS</option>
+                                        <option value="PSAT">PSAT</option>
+                                        <option value="Sumatif Semester">Sumatif Semester</option>
+                                    </select>
                                 </div>
 
                                 <hr class="full-width"
@@ -2965,6 +3037,10 @@
                         <label>Menu Kelas</label>
                         <input type="text" id="siswaMenu" placeholder="Misal: A, B, C, dll" required>
                     </div>
+                    <div class="form-group full-width">
+                        <label>Prestasi (Opsional)</label>
+                        <textarea id="siswaPrestasi" rows="2" placeholder="Opsional: Peserta OSN, Juara Lomba, dll"></textarea>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer">
@@ -3044,11 +3120,15 @@
                     <div style="font-size: 13px; color: var(--text-muted); margin-top: 8px;" id="bobotTotalInfo">
                         Total bobot: 100%
                     </div>
+                    <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
+                        <button type="button" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;" onclick="setPresetBobot(30, 40, 30)">Preset 30/40/30</button>
+                        <button type="button" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;" onclick="setPresetBobot(0, 50, 50)">Preset 0/50/50</button>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer">
                 <button class="btn-secondary" onclick="closeModalBobot()">Batal</button>
-                <button class="btn-primary" onclick="simpanBobot()">Simpan Pengaturan</button>
+                <button class="btn-primary" id="btnSimpanBobot" onclick="simpanBobot()">Simpan Pengaturan</button>
             </div>
         </div>
     </div>

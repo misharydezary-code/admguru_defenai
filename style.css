@@ -2530,3 +2530,78 @@
         display: block;
         animation: fadeIn 0.3s ease-in-out;
     }
+
+    /* Rekap Nilai Standar Multi-Level Table */
+    .rekap-standar-table {
+        border-collapse: collapse;
+        width: 100%;
+    }
+
+    .rekap-standar-table th,
+    .rekap-standar-table td {
+        border: 1px solid var(--border-color);
+        padding: 10px 10px;
+        vertical-align: middle;
+    }
+
+    .rekap-standar-table thead th {
+        text-align: center;
+        font-size: 12px;
+        font-weight: 600;
+        background: rgba(255, 255, 255, 0.04);
+        white-space: nowrap;
+    }
+
+    body.light-mode .rekap-standar-table thead th {
+        background: #f1f5f9;
+    }
+
+    .rekap-standar-table td.rekap-col-nama {
+        min-width: 190px;
+        font-weight: 600;
+    }
+
+    .rekap-standar-table td.rekap-col-prestasi {
+        min-width: 150px;
+        max-width: 220px;
+        font-size: 12px;
+        white-space: pre-line;
+    }
+
+    .rekap-standar-table td.rekap-col-tp,
+    .rekap-standar-table th.rekap-col-tp {
+        min-width: 56px;
+        text-align: center;
+    }
+
+    .rekap-standar-table td.rekap-col-score {
+        min-width: 85px;
+        text-align: center;
+        font-weight: 600;
+    }
+
+    .rekap-standar-table td.rekap-col-desc {
+        min-width: 230px;
+        max-width: 320px;
+        font-size: 12px;
+        line-height: 1.45;
+        white-space: normal;
+    }
+
+    .rekap-standar-table tfoot td {
+        font-weight: 700;
+        background: rgba(0, 210, 255, 0.08);
+        border-top: 2px solid var(--primary-color);
+    }
+
+    body.light-mode .rekap-standar-table tfoot td {
+        background: #eff6ff;
+    }
+
+    .rekap-below-kkm {
+        color: #f87171 !important;
+    }
+
+    body.light-mode .rekap-below-kkm {
+        color: #dc2626 !important;
+    }

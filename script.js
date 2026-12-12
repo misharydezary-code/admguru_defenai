@@ -334,9 +334,10 @@
                         const dataArray = json.map(row => ({
                             kelas: row['Kelas'] || row['kelas'] || '',
                             nis: row['NIS'] || row['nis'] || '',
-                            nama: row['Nama Siswa'] || row['Nama'] || row['nama'] || '',
+                            nama: row['Nama Siswa'] || row['Nama Santri'] || row['Nama'] || row['nama'] || '',
                             jk: row['Jenis Kelamin'] || row['JK'] || row['L/P'] || '',
-                            menu: row['Menu'] || row['menu'] || ''
+                            menu: row['Menu'] || row['menu'] || '',
+                            prestasi: row['Prestasi'] || row['Prestasi Santri'] || row['Prestasi Siswa'] || row['prestasi'] || ''
                         })).filter(s => s.kelas && s.nama);
 
                         if (dataArray.length === 0) {
@@ -596,16 +597,24 @@
             // Isi form input jika ada
             const keys = [
                 'Link Logo', 'Link Background Image', 'Judul Aplikasi', 'Sub Judul Aplikasi',
-                'Nama Sekolah', 'Alamat Sekolah', 'Nama Guru', 'Nama Kepala Sekolah',
-                'Link TTD Guru', 'Link TTD Kepala Sekolah'
+                'Nama Sekolah', 'Alamat Sekolah', 'Kop Instansi', 'Telp Sekolah',
+                'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
+                'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
+                'Label Nama Siswa', 'Label Sumatif Semester'
             ];
 
             keys.forEach(key => {
                 const input = document.getElementById('setting-' + key);
-                if (input && data[key]) {
+                if (input && data[key] !== undefined && data[key] !== '') {
                     input.value = data[key];
                 }
             });
+
+            if (typeof renderRekapNilaiTable === 'function' &&
+                document.getElementById('rekap-nilai-kelas')?.value &&
+                document.getElementById('rekap-nilai-mapel')?.value) {
+                renderRekapNilaiTable();
+            }
         }
 
         // ==========================================
@@ -1084,15 +1093,16 @@
             const uniqueKelas = new Set();
 
             rows.forEach(row => {
-                // Asumsi urutan kolom: Kelas(0), NIS(1), Nama(2), L/P(3), Menu(4)
+                // Asumsi urutan kolom: Kelas(0), NIS(1), Nama(2), L/P(3), Menu(4), Prestasi(5 opsional)
                 const kelas = row[0] ? row[0].toString().trim() : '';
                 const nis = row[1] ? row[1].toString().trim() : '';
                 const nama = row[2] ? row[2].toString().trim() : '';
                 const jk = row[3] ? row[3].toString().trim() : '';
                 const menu = row[4] ? row[4].toString().trim() : '';
+                const prestasi = row[5] ? row[5].toString().trim() : '';
 
                 if (kelas && nama) {
-                    parsedSiswa.push({ kelas, nis, nama, jk, menu });
+                    parsedSiswa.push({ kelas, nis, nama, jk, menu, prestasi });
                     uniqueKelas.add(kelas);
                 }
             });
@@ -1155,6 +1165,9 @@
                     } else if (selectId === 'g7-menu') {
                         window.appData.g7Page = 1;
                         renderG7Students(document.getElementById('g7-kelas').value);
+                    } else if (selectId === 'rekap-nilai-menu') {
+                        window.appData.rekapNilaiPage = 1;
+                        renderRekapNilaiTable();
                     }
                 };
             });
@@ -1207,6 +1220,9 @@
                     } else if (selectId === 'datasiswa-kelas') {
                         window.appData.siswaPage = 1; // Reset page on class change
                         renderDataSiswa(selectedKelas);
+                    } else if (selectId === 'rekap-nilai-kelas') {
+                        window.appData.rekapNilaiPage = 1;
+                        renderRekapNilaiTable();
                     }
                 };
 
@@ -2081,8 +2097,10 @@
 
                 const keys = [
                     'Link Logo', 'Link Background Image', 'Judul Aplikasi', 'Sub Judul Aplikasi',
-                    'Nama Sekolah', 'Alamat Sekolah', 'Nama Guru', 'Nama Kepala Sekolah',
-                    'Link TTD Guru', 'Link TTD Kepala Sekolah', 'ID Folder Drive'
+                    'Nama Sekolah', 'Alamat Sekolah', 'Kop Instansi', 'Telp Sekolah',
+                    'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
+                    'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
+                    'Label Nama Siswa', 'Label Sumatif Semester'
                 ];
 
                 let dataPengaturan = {};
@@ -2136,7 +2154,8 @@
                 'NIS': s.nis,
                 'Nama Siswa': s.nama,
                 'Jenis Kelamin': s.jk,
-                'Menu': s.menu || ''
+                'Menu': s.menu || '',
+                'Prestasi': s.prestasi || ''
             }));
             const ws = XLSX.utils.json_to_sheet(wsData);
             const wb = XLSX.utils.book_new();
@@ -2173,6 +2192,8 @@
             const jkOpt = siswa.jk.toUpperCase() === 'L' || siswa.jk.toUpperCase() === 'LAKI-LAKI' ? 'L' : 'P';
             document.getElementById('siswaJk').value = jkOpt;
             document.getElementById('siswaMenu').value = siswa.menu || '';
+            const prestasiEl = document.getElementById('siswaPrestasi');
+            if (prestasiEl) prestasiEl.value = siswa.prestasi || '';
 
             document.getElementById('modalSiswa').classList.add('active');
         };
@@ -2187,6 +2208,7 @@
             const nama = document.getElementById('siswaNama').value.trim();
             const jk = document.getElementById('siswaJk').value;
             const menu = document.getElementById('siswaMenu').value.trim();
+            const prestasi = document.getElementById('siswaPrestasi')?.value.trim() || '';
 
             if (!kelas || !nis || !nama || !jk || !menu) {
                 Swal.fire({ title: 'Perhatian', text: 'Mohon lengkapi semua data!', icon: 'warning' });
@@ -2201,7 +2223,7 @@
             btnSimpan.textContent = 'Menyimpan...';
             btnSimpan.disabled = true;
 
-            const data = { kelas, nis, nama, jk, menu };
+            const data = { kelas, nis, nama, jk, menu, prestasi };
 
             if (mode === 'add') {
                 if (typeof google !== 'undefined' && google.script) {
@@ -2789,159 +2811,391 @@
         // FITUR PENGATURAN BOBOT NILAI & REKAP NILAI
         // ==========================================
 
-        function updateLabelBobot() {
-            const bF = window.appData.pengaturan['Bobot Formatif'] || 30;
-            const bM = window.appData.pengaturan['Bobot Sumatif Materi'] || 40;
-            const bS = window.appData.pengaturan['Bobot Sumatif Semester'] || 30;
+        function getBobotConfig() {
+            const p = window.appData.pengaturan || {};
+            const parseWeight = (val, fallback) => {
+                if (val === undefined || val === null || val === '') return fallback;
+                const num = parseFloat(val);
+                return isNaN(num) ? fallback : num;
+            };
+            return {
+                f: parseWeight(p['Bobot Formatif'], 30),
+                m: parseWeight(p['Bobot Sumatif Materi'], 40),
+                s: parseWeight(p['Bobot Sumatif Semester'], 30)
+            };
+        }
+        window.getBobotConfig = getBobotConfig;
 
-            if (document.getElementById('label-bobot-f')) document.getElementById('label-bobot-f').textContent = `(${bF}%)`;
-            if (document.getElementById('label-bobot-sm')) document.getElementById('label-bobot-sm').textContent = `(${bM}%)`;
-            if (document.getElementById('label-bobot-sas')) document.getElementById('label-bobot-sas').textContent = `(${bS}%)`;
+        function isSameNisValue(nisA, nisB) {
+            const a = String(nisA === null || nisA === undefined ? '' : nisA).trim();
+            const b = String(nisB === null || nisB === undefined ? '' : nisB).trim();
+            if (!a || !b) return false;
+            if (a === b) return true;
+            const digitsA = a.replace(/[^0-9]/g, '');
+            const digitsB = b.replace(/[^0-9]/g, '');
+            return Boolean(digitsA && digitsB && digitsA === digitsB);
         }
 
-        function renderRekapNilaiTable() {
-            const tbody = document.getElementById('rekap-nilai-tbody');
-            if (!tbody) return;
+        function findNarasiByNis(nis) {
+            const cache = window.appData.narasiCache || {};
+            const key = String(nis || '').trim();
+            if (key && cache[key]) return cache[key];
+            for (const k in cache) {
+                if (isSameNisValue(k, key)) return cache[k];
+            }
+            return { tertinggi: '', terendah: '' };
+        }
 
-            // Adjust table header styling dynamically to fix overlap
-            const thList = document.querySelectorAll('#penilaian-rekap-nilai th');
-            thList.forEach(th => {
-                if (th.textContent.includes('Formatif') || th.textContent.includes('Sumatif')) {
-                    th.style.minWidth = '130px';
+        function computeStudentRekap(siswaObj, mapel) {
+            const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+            let sumF = 0, countF = 0;
+            let sumM = 0, countM = 0;
+            let sumS = 0, countS = 0;
+            const tpScores = new Array(10).fill(null);
+
+            (window.appData.nilaiData || []).forEach(d => {
+                const isNisMatch = isSameNisValue(d.nis, siswaObj.nis);
+                const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                const isMapelMatch = (cleanDMapel === cleanMapel);
+
+                if (isNisMatch && isMapelMatch && Array.isArray(d.scores)) {
+                    let tempSum = 0;
+                    let tempCount = 0;
+                    d.scores.forEach(score => {
+                        if (score !== '' && score !== null && !isNaN(score)) {
+                            tempSum += parseFloat(score);
+                            tempCount++;
+                        }
+                    });
+
+                    const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    if (ases.includes('bab') || ases.includes('lingkupmateri')) {
+                        for (let j = 0; j < Math.min(10, d.scores.length); j++) {
+                            const val = d.scores[j];
+                            if (val !== '' && val !== null && !isNaN(val)) {
+                                tpScores[j] = parseFloat(val);
+                            }
+                        }
+                    }
+
+                    if (tempCount > 0) {
+                        const avg = tempSum / tempCount;
+                        if (ases.includes('formatif')) {
+                            sumF += avg; countF++;
+                        } else if (ases.includes('bab') || ases.includes('lingkupmateri')) {
+                            sumM += avg; countM++;
+                        } else if (ases.includes('semester')) {
+                            sumS += avg; countS++;
+                        }
+                    }
                 }
             });
 
+            const avgF = countF > 0 ? (sumF / countF) : null;
+            const avgM = countM > 0 ? (sumM / countM) : null;
+            const avgS = countS > 0 ? (sumS / countS) : null;
+
+            const bobot = getBobotConfig();
+            const bF = bobot.f / 100;
+            const bM = bobot.m / 100;
+            const bS = bobot.s / 100;
+
+            let finalGradeNum = null;
+            if (avgF !== null || avgM !== null || avgS !== null) {
+                let validWeight = 0;
+                if (avgF !== null) validWeight += bF;
+                if (avgM !== null) validWeight += bM;
+                if (avgS !== null) validWeight += bS;
+                if (validWeight > 0) {
+                    finalGradeNum = (((avgF || 0) * bF) + ((avgM || 0) * bM) + ((avgS || 0) * bS)) / validWeight;
+                } else {
+                    finalGradeNum = 0;
+                }
+            }
+
+            const narasi = findNarasiByNis(siswaObj.nis);
+            let maxTpIdx = 0;
+            for (let j = 0; j < 10; j++) {
+                if (tpScores[j] !== null) maxTpIdx = j + 1;
+            }
+
+            return {
+                nis: siswaObj.nis || '',
+                nama: siswaObj.nama || '',
+                kelas: siswaObj.kelas || '',
+                menu: siswaObj.menu || '',
+                prestasi: siswaObj.prestasi || '',
+                avgF,
+                tpScores,
+                maxTpIdx,
+                avgM,
+                avgS,
+                finalGradeNum,
+                descTinggi: narasi.tertinggi || '',
+                descRendah: narasi.terendah || ''
+            };
+        }
+        window.computeStudentRekap = computeStudentRekap;
+
+        function getRekapMetaConfig() {
+            const p = window.appData.pengaturan || {};
+            const bobot = getBobotConfig();
+            return {
+                kopInstansi: p['Kop Instansi'] || '',
+                namaSekolah: p['Nama Sekolah'] || 'Nama Sekolah',
+                alamatSekolah: p['Alamat Sekolah'] || '',
+                telpSekolah: p['Telp Sekolah'] || '',
+                semester: p['Semester'] || '1 / Ganjil',
+                tahunPelajaran: p['Tahun Pelajaran'] || '2026-2027',
+                kkm: p['KKM'] !== undefined && p['KKM'] !== '' ? parseFloat(p['KKM']) : 75,
+                labelNama: p['Label Nama Siswa'] || 'Nama Santri',
+                labelPSAS: p['Label Sumatif Semester'] || 'PSAS',
+                bobot
+            };
+        }
+
+        function updateLabelBobot() {
+            const bobot = getBobotConfig();
+            if (document.getElementById('label-bobot-f')) document.getElementById('label-bobot-f').textContent = `(${bobot.f}%)`;
+            if (document.getElementById('label-bobot-sm')) document.getElementById('label-bobot-sm').textContent = `(${bobot.m}%)`;
+            if (document.getElementById('label-bobot-sas')) document.getElementById('label-bobot-sas').textContent = `(${bobot.s}%)`;
+        }
+
+        function formatScoreDisplay(val, digits = 1) {
+            if (val === null || val === undefined || isNaN(val)) return '-';
+            return Number.isInteger(val) ? String(val) : Number(val).toFixed(digits);
+        }
+
+        function getFilteredRekapStudents(kelas, menu, search) {
+            let list = (!kelas || kelas === 'Semua Kelas')
+                ? (window.appData.siswa || []).slice()
+                : getSiswaByKelas(kelas).slice();
+
+            if (menu) {
+                list = list.filter(s => s.menu && s.menu.trim() === menu);
+            }
+            if (search) {
+                list = list.filter(s =>
+                    String(s.nama || '').toLowerCase().includes(search) ||
+                    String(s.nis || '').toLowerCase().includes(search)
+                );
+            }
+            const multiClass = (!kelas || kelas === 'Semua Kelas' || Boolean(menu));
+            list.sort((a, b) => {
+                if (multiClass) {
+                    const cmpK = String(a.kelas || '').localeCompare(String(b.kelas || ''));
+                    if (cmpK !== 0) return cmpK;
+                }
+                return String(a.nama || '').localeCompare(String(b.nama || ''));
+            });
+            return list;
+        }
+
+        function buildRekapDataset(kelas, menu, mapel, search) {
+            const students = getFilteredRekapStudents(kelas, menu, search);
+            const rows = students.map((s, idx) => ({
+                no: idx + 1,
+                ...computeStudentRekap(s, mapel)
+            }));
+
+            let maxTp = 5;
+            rows.forEach(r => {
+                if (r.maxTpIdx > maxTp) maxTp = r.maxTpIdx;
+            });
+            const tpCount = Math.min(10, Math.max(5, maxTp));
+            const showKelasCol = (kelas === 'Semua Kelas' || Boolean(menu));
+            const showPrestasiCol = rows.some(r => Boolean(r.prestasi && r.prestasi.trim() !== ''));
+
+            // Hitung rata-rata kelas per kolom
+            const calcColAvg = (getter) => {
+                let sum = 0, cnt = 0;
+                rows.forEach(r => {
+                    const v = getter(r);
+                    if (v !== null && v !== undefined && !isNaN(v)) {
+                        sum += v;
+                        cnt++;
+                    }
+                });
+                return cnt > 0 ? (sum / cnt) : null;
+            };
+
+            const classAverages = {
+                avgF: calcColAvg(r => r.avgF),
+                tps: Array.from({ length: tpCount }, (_, i) => calcColAvg(r => r.tpScores[i])),
+                avgM: calcColAvg(r => r.avgM),
+                avgS: calcColAvg(r => r.avgS),
+                finalGradeNum: calcColAvg(r => r.finalGradeNum)
+            };
+
+            return { rows, tpCount, showKelasCol, showPrestasiCol, classAverages };
+        }
+
+        function renderRekapNilaiTable() {
+            const thead = document.getElementById('rekap-nilai-thead');
+            const tbody = document.getElementById('rekap-nilai-tbody');
+            const tfoot = document.getElementById('rekap-nilai-tfoot');
+            const kopPreview = document.getElementById('rekap-nilai-kop-preview');
+            if (!tbody) return;
+
             const kelas = document.getElementById('rekap-nilai-kelas')?.value;
+            const menu = document.getElementById('rekap-nilai-menu')?.value || '';
             const mapel = document.getElementById('rekap-nilai-mapel')?.value;
             const search = document.getElementById('rekap-nilai-search')?.value.toLowerCase().trim();
 
             updateLabelBobot();
+            const meta = getRekapMetaConfig();
 
             if (!kelas || !mapel) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:32px; color:var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
+                if (kopPreview) kopPreview.style.display = 'none';
+                if (tfoot) tfoot.innerHTML = '';
+                tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:32px; color:var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
+                window.appData.currentRekapNilai = [];
+                window.appData.currentRekapExport = null;
                 return;
             }
 
-            let siswaList = getSiswaByKelas(kelas);
-            if (search) {
-                siswaList = siswaList.filter(s => s.nama.toLowerCase().includes(search));
+            if (kopPreview) {
+                kopPreview.style.display = 'block';
+                const alamatFull = [meta.alamatSekolah, meta.telpSekolah ? `Telp: ${meta.telpSekolah}` : ''].filter(Boolean).join(' • ');
+                const kelasLabel = menu ? `${kelas} (Menu ${menu})` : kelas;
+                document.getElementById('rekap-kop-instansi').textContent = meta.kopInstansi;
+                document.getElementById('rekap-kop-instansi').style.display = meta.kopInstansi ? 'block' : 'none';
+                document.getElementById('rekap-kop-sekolah').textContent = meta.namaSekolah;
+                document.getElementById('rekap-kop-alamat').textContent = alamatFull;
+                document.getElementById('rekap-meta-mapel').textContent = `: ${mapel}`;
+                document.getElementById('rekap-meta-kelas').textContent = `: ${kelasLabel}`;
+                document.getElementById('rekap-meta-kkm').textContent = `: ${isNaN(meta.kkm) ? '-' : meta.kkm}`;
+                document.getElementById('rekap-meta-semester').textContent = `: ${meta.semester}`;
+                document.getElementById('rekap-meta-tahun').textContent = `: ${meta.tahunPelajaran}`;
+                document.getElementById('rekap-meta-bobot').textContent = `: Formatif ${meta.bobot.f}% • Sumatif ${meta.bobot.m}% • ${meta.labelPSAS} ${meta.bobot.s}%`;
             }
 
-            if (siswaList.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:32px; color:var(--text-muted);">Tidak ada data siswa ditemukan.</td></tr>';
+            const dataset = buildRekapDataset(kelas, menu, mapel, search);
+            const { rows, tpCount, showKelasCol, showPrestasiCol, classAverages } = dataset;
+
+            if (thead) {
+                const tpHeaders = Array.from({ length: tpCount }, (_, i) => `<th class="rekap-col-tp">TP ${i + 1}</th>`).join('');
+                thead.innerHTML = `
+                    <tr>
+                        <th rowspan="2" style="width: 48px;">No.</th>
+                        <th rowspan="2">${escapeHtml(meta.labelNama)}</th>
+                        ${showKelasCol ? '<th rowspan="2">Kelas</th>' : ''}
+                        <th rowspan="2">NIS</th>
+                        ${showPrestasiCol ? '<th rowspan="2">Prestasi</th>' : ''}
+                        <th rowspan="2">Formatif<br><span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.f}%)</span></th>
+                        <th colspan="${tpCount}">Nilai Sumatif</th>
+                        <th rowspan="2">Rata-rata<br>Sumatif <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.m}%)</span></th>
+                        <th rowspan="2">${escapeHtml(meta.labelPSAS)}<br><span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.s}%)</span></th>
+                        <th rowspan="2" style="color: var(--primary-color);">Nilai<br>Akhir</th>
+                        <th rowspan="2">Deskripsi Capaian<br>Tertinggi</th>
+                        <th rowspan="2">Deskripsi Capaian<br>Terendah</th>
+                    </tr>
+                    <tr>${tpHeaders}</tr>
+                `;
+            }
+
+            const totalCols = 8 + tpCount + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
+
+            if (rows.length === 0) {
+                if (tfoot) tfoot.innerHTML = '';
+                tbody.innerHTML = `<tr><td colspan="${totalCols}" style="text-align:center; padding:32px; color:var(--text-muted);">Tidak ada data siswa ditemukan.</td></tr>`;
+                window.appData.currentRekapNilai = [];
+                window.appData.currentRekapExport = null;
+                if (document.getElementById('rekap-nilai-info')) {
+                    document.getElementById('rekap-nilai-info').innerText = 'Menampilkan 0-0 dari 0 data';
+                    document.getElementById('rekap-nilai-pages').innerText = 'Halaman 1 dari 1';
+                    document.getElementById('rekap-nilai-prev').disabled = true;
+                    document.getElementById('rekap-nilai-next').disabled = true;
+                }
                 return;
             }
 
-            // Hapus peringatan blokir agar daftar siswa tetap muncul meskipun belum sinkronisasi nilai
-
-            const bF = parseFloat(window.appData.pengaturan['Bobot Formatif'] || 30) / 100;
-            const bM = parseFloat(window.appData.pengaturan['Bobot Sumatif Materi'] || 40) / 100;
-            const bS = parseFloat(window.appData.pengaturan['Bobot Sumatif Semester'] || 30) / 100;
-
-            // Calculate pagination
-            const totalSiswa = siswaList.length;
+            const totalSiswa = rows.length;
             const totalPages = Math.ceil(totalSiswa / window.appData.rekapNilaiPerPage) || 1;
-
             if (window.appData.rekapNilaiPage > totalPages) window.appData.rekapNilaiPage = totalPages;
             if (window.appData.rekapNilaiPage < 1) window.appData.rekapNilaiPage = 1;
 
             const startIndex = (window.appData.rekapNilaiPage - 1) * window.appData.rekapNilaiPerPage;
             const endIndex = startIndex + window.appData.rekapNilaiPerPage;
 
+            window.appData.currentRekapNilai = rows.map(r => {
+                const flat = {
+                    'No': r.no,
+                    [meta.labelNama]: r.nama
+                };
+                if (showKelasCol) flat['Kelas'] = r.kelas;
+                flat['NIS'] = r.nis;
+                if (showPrestasiCol) flat['Prestasi'] = r.prestasi || '-';
+                flat[`Formatif (${meta.bobot.f}%)`] = formatScoreDisplay(r.avgF);
+                for (let j = 0; j < tpCount; j++) {
+                    flat[`TP ${j + 1}`] = formatScoreDisplay(r.tpScores[j]);
+                }
+                flat['Rata-rata Sumatif'] = formatScoreDisplay(r.avgM);
+                flat[meta.labelPSAS] = formatScoreDisplay(r.avgS);
+                flat['Nilai Akhir'] = formatScoreDisplay(r.finalGradeNum);
+                flat['Deskripsi Capaian Tertinggi'] = r.descTinggi;
+                flat['Deskripsi Capaian Terendah'] = r.descRendah;
+                return flat;
+            });
+
+            window.appData.currentRekapExport = {
+                kelas,
+                menu,
+                mapel,
+                search,
+                meta,
+                dataset
+            };
+
             let html = '';
+            const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
 
-            // Simpan current data rekap untuk fungsi export
-            window.appData.currentRekapNilai = [];
+            rows.slice(startIndex, endIndex).forEach(r => {
+                const tpCells = Array.from({ length: tpCount }, (_, j) => {
+                    const v = r.tpScores[j];
+                    const cls = (kkmVal !== null && v !== null && v < kkmVal) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
+                    return `<td class="${cls}">${formatScoreDisplay(v)}</td>`;
+                }).join('');
 
-            // Pembersihan string mapel untuk pencocokan maksimal
-            const cleanMapel = String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '');
+                const belowKkmFinal = (kkmVal !== null && r.finalGradeNum !== null && r.finalGradeNum < kkmVal);
+                const finalClass = belowKkmFinal ? 'rekap-col-score rekap-below-kkm' : 'rekap-col-score';
+                const finalStyle = belowKkmFinal ? '' : 'color: var(--primary-color);';
 
-            siswaList.forEach((s, idx) => {
-                let sumF = 0, countF = 0;
-                let sumM = 0, countM = 0;
-                let sumS = 0, countS = 0;
-
-                window.appData.nilaiData.forEach(d => {
-                    // Gunakan replace(/[^0-9]/g, '') agar NIS kebal dari spasi atau karakter aneh
-                    const cleanDNis = String(d.nis).replace(/[^0-9]/g, '');
-                    const cleanSNis = String(s.nis).replace(/[^0-9]/g, '');
-                    const isNisMatch = (cleanDNis === cleanSNis) && cleanDNis !== '';
-                    const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                    const isMapelMatch = (cleanDMapel === cleanMapel);
-
-                    if (isNisMatch && isMapelMatch && Array.isArray(d.scores)) {
-                        let tempSum = 0;
-                        let tempCount = 0;
-                        d.scores.forEach(score => {
-                            if (score !== '' && score !== null && !isNaN(score)) {
-                                tempSum += parseFloat(score);
-                                tempCount++;
-                            }
-                        });
-
-                        if (tempCount > 0) {
-                            const avg = tempSum / tempCount;
-                            const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                            if (ases.includes('formatif')) {
-                                sumF += avg; countF++;
-                            } else if (ases.includes('bab') || ases.includes('lingkupmateri')) {
-                                sumM += avg; countM++;
-                            } else if (ases.includes('semester')) {
-                                sumS += avg; countS++;
-                            }
-                        }
-                    }
-                });
-
-                const avgF = countF > 0 ? (sumF / countF) : 0;
-                const avgM = countM > 0 ? (sumM / countM) : 0;
-                const avgS = countS > 0 ? (sumS / countS) : 0;
-
-                let finalGradeNum = 0;
-                if (countF > 0 || countM > 0 || countS > 0) {
-                    let validWeight = 0;
-                    if (countF > 0) validWeight += bF;
-                    if (countM > 0) validWeight += bM;
-                    if (countS > 0) validWeight += bS;
-                    if (validWeight > 0) {
-                        finalGradeNum = ((avgF * bF) + (avgM * bM) + (avgS * bS)) / validWeight;
-                    }
-                }
-
-                const displayF = countF > 0 ? avgF.toFixed(1) : '-';
-                const displayM = countM > 0 ? avgM.toFixed(1) : '-';
-                const displayS = countS > 0 ? avgS.toFixed(1) : '-';
-                const finalGrade = finalGradeNum > 0 ? finalGradeNum.toFixed(1) : '0';
-
-                window.appData.currentRekapNilai.push({
-                    'No': idx + 1,
-                    'NIS': s.nis,
-                    'Nama Siswa': s.nama,
-                    'Rata-rata Formatif': displayF,
-                    'Rata-rata Sumatif Akhir Bab': displayM,
-                    'Sumatif Semester': displayS,
-                    'Nilai Akhir (Rapor)': finalGrade
-                });
-
-                if (idx >= startIndex && idx < endIndex) {
-                    html += `
-                    <tr>
-                        <td>${idx + 1}</td>
-                        <td>
-                            <div style="font-weight:600; color:var(--text-color);">${s.nama}</div>
-                            <div style="font-size:12px; color:var(--text-light);">NIS: ${s.nis}</div>
-                        </td>
-                        <td style="text-align: center;">${displayF}</td>
-                        <td style="text-align: center;">${displayM}</td>
-                        <td style="text-align: center;">${displayS}</td>
-                        <td style="text-align: center; font-weight: 600; color: var(--primary-color);">${finalGrade}</td>
-                    </tr>`;
-                }
+                html += `
+                <tr>
+                    <td style="text-align:center;">${r.no}</td>
+                    <td class="rekap-col-nama">${escapeHtml(r.nama)}</td>
+                    ${showKelasCol ? `<td style="text-align:center; white-space:nowrap;">${escapeHtml(r.kelas)}</td>` : ''}
+                    <td style="text-align:center;">${escapeHtml(r.nis || '-')}</td>
+                    ${showPrestasiCol ? `<td class="rekap-col-prestasi">${escapeHtml(r.prestasi || '-')}</td>` : ''}
+                    <td class="rekap-col-score">${formatScoreDisplay(r.avgF)}</td>
+                    ${tpCells}
+                    <td class="rekap-col-score">${formatScoreDisplay(r.avgM)}</td>
+                    <td class="rekap-col-score">${formatScoreDisplay(r.avgS)}</td>
+                    <td class="${finalClass}" style="${finalStyle}">${r.finalGradeNum !== null ? formatScoreDisplay(r.finalGradeNum) : '0'}</td>
+                    <td class="rekap-col-desc">${escapeHtml(r.descTinggi || '-')}</td>
+                    <td class="rekap-col-desc">${escapeHtml(r.descRendah || '-')}</td>
+                </tr>`;
             });
 
             tbody.innerHTML = html;
 
-            // Update Pagination UI
+            if (tfoot) {
+                const labelColSpan = 3 + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
+                const tpAvgCells = classAverages.tps.map(v => `<td class="rekap-col-tp">${formatScoreDisplay(v)}</td>`).join('');
+                tfoot.innerHTML = `
+                    <tr>
+                        <td colspan="${labelColSpan}" style="text-align: center; letter-spacing: 0.3px;">NILAI RATA-RATA KELAS</td>
+                        <td class="rekap-col-score">${formatScoreDisplay(classAverages.avgF)}</td>
+                        ${tpAvgCells}
+                        <td class="rekap-col-score">${formatScoreDisplay(classAverages.avgM)}</td>
+                        <td class="rekap-col-score">${formatScoreDisplay(classAverages.avgS)}</td>
+                        <td class="rekap-col-score" style="color: var(--primary-color);">${formatScoreDisplay(classAverages.finalGradeNum)}</td>
+                        <td colspan="2"></td>
+                    </tr>
+                `;
+            }
+
             if (document.getElementById('rekap-nilai-info')) {
                 document.getElementById('rekap-nilai-info').innerText = `Menampilkan ${startIndex + 1}-${Math.min(endIndex, totalSiswa)} dari ${totalSiswa} data`;
                 document.getElementById('rekap-nilai-pages').innerText = `Halaman ${window.appData.rekapNilaiPage} dari ${totalPages}`;
@@ -2951,6 +3205,7 @@
         }
 
         document.getElementById('rekap-nilai-kelas')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
+        document.getElementById('rekap-nilai-menu')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
         document.getElementById('rekap-nilai-mapel')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
         document.getElementById('rekap-nilai-search')?.addEventListener('input', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
 
@@ -3017,16 +3272,27 @@
                         .withSuccessHandler(function (response) {
                             window.appData.nilaiData = parseNilaiResponse(response);
                             console.log("Data Nilai Tersinkronisasi:", window.appData.nilaiData.length, "baris");
-                            renderRekapNilaiTable();
-                            Swal.close();
-                            if (window.appData.nilaiData.length > 0) {
-                                Swal.fire('Berhasil', `${window.appData.nilaiData.length} baris nilai berhasil dimuat dari spreadsheet!`, 'success');
-                            } else {
-                                Swal.fire('Data Kosong', 'Data nilai di spreadsheet masih kosong. Silakan isi nilai lewat halaman Buku Nilai terlebih dahulu.', 'warning');
-                            }
-                            if (typeof window.syncBukuNilaiUI === 'function') {
-                                window.syncBukuNilaiUI();
-                            }
+                            google.script.run
+                                .withSuccessHandler(function (narasiRes) {
+                                    if (narasiRes && narasiRes.success && Array.isArray(narasiRes.data)) {
+                                        window.appData.narasiCache = window.appData.narasiCache || {};
+                                        narasiRes.data.forEach(item => {
+                                            window.appData.narasiCache[item.nis] = item;
+                                        });
+                                    }
+                                    renderRekapNilaiTable();
+                                    Swal.close();
+                                    if (window.appData.nilaiData.length > 0) {
+                                        Swal.fire('Berhasil', `${window.appData.nilaiData.length} baris nilai berhasil dimuat dari spreadsheet!`, 'success');
+                                    } else {
+                                        Swal.fire('Data Kosong', 'Data nilai di spreadsheet masih kosong. Silakan isi nilai lewat halaman Buku Nilai terlebih dahulu.', 'warning');
+                                    }
+                                })
+                                .withFailureHandler(function () {
+                                    renderRekapNilaiTable();
+                                    Swal.close();
+                                })
+                                .getSemuaNarasi();
                         })
                         .withFailureHandler(function (error) {
                             console.error("Gagal load nilai:", error);
@@ -3043,28 +3309,346 @@
             });
         }
 
-        window.exportExcelRekapNilai = function () {
-            if (!window.appData.currentRekapNilai || window.appData.currentRekapNilai.length === 0) {
+        function excelColLetter(colIdx1Based) {
+            let temp = '';
+            let n = colIdx1Based;
+            while (n > 0) {
+                const rem = (n - 1) % 26;
+                temp = String.fromCharCode(65 + rem) + temp;
+                n = Math.floor((n - 1) / 26);
+            }
+            return temp;
+        }
+
+        function sanitizeSheetName(name) {
+            return String(name || 'Rekap').replace(/[\\/*?:[\]]/g, '-').slice(0, 31) || 'Rekap';
+        }
+
+        function writeRekapSheetExcelJS(workbook, sheetTitle, sheetKelasLabel, mapel, meta, dataset) {
+            const { rows, tpCount, showKelasCol, showPrestasiCol } = dataset;
+            const ws = workbook.addWorksheet(sanitizeSheetName(sheetTitle));
+
+            const thinBorder = {
+                top: { style: 'thin', color: { argb: 'FF475569' } },
+                left: { style: 'thin', color: { argb: 'FF475569' } },
+                bottom: { style: 'thin', color: { argb: 'FF475569' } },
+                right: { style: 'thin', color: { argb: 'FF475569' } }
+            };
+            const headerFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
+            const footerFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEDF2F7' } };
+
+            // Indeks kolom (1-based)
+            let c = 1;
+            const colNo = c++;
+            const colNama = c++;
+            const colKelas = showKelasCol ? c++ : null;
+            const colNis = c++;
+            const colPrestasi = showPrestasiCol ? c++ : null;
+            const colFormatif = c++;
+            const colTpStart = c;
+            const colTpEnd = c + tpCount - 1;
+            c += tpCount;
+            const colAvgSumatif = c++;
+            const colPSAS = c++;
+            const colNilaiAkhir = c++;
+            const colDescTinggi = c++;
+            const colDescRendah = c++;
+            const totalCols = c - 1;
+
+            // Lebar kolom rapi
+            const widths = [];
+            widths[colNo - 1] = 6;
+            widths[colNama - 1] = 30;
+            if (colKelas) widths[colKelas - 1] = 10;
+            widths[colNis - 1] = 14;
+            if (colPrestasi) widths[colPrestasi - 1] = 24;
+            widths[colFormatif - 1] = 12;
+            for (let j = colTpStart; j <= colTpEnd; j++) widths[j - 1] = 8;
+            widths[colAvgSumatif - 1] = 14;
+            widths[colPSAS - 1] = 12;
+            widths[colNilaiAkhir - 1] = 13;
+            widths[colDescTinggi - 1] = 42;
+            widths[colDescRendah - 1] = 42;
+            widths.forEach((w, idx) => { ws.getColumn(idx + 1).width = w; });
+
+            // Baris 1: Kop Sekolah
+            const kopLines = [];
+            if (meta.kopInstansi) kopLines.push(meta.kopInstansi);
+            if (meta.namaSekolah) kopLines.push(meta.namaSekolah);
+            const alamatTelp = [meta.alamatSekolah, meta.telpSekolah ? `Telp: ${meta.telpSekolah}` : ''].filter(Boolean).join(' ');
+            if (alamatTelp) kopLines.push(alamatTelp);
+
+            ws.mergeCells(1, 1, 1, totalCols);
+            const kopCell = ws.getCell(1, 1);
+            kopCell.value = kopLines.join('\n') || 'REKAPITULASI NILAI';
+            kopCell.font = { name: 'Calibri', size: 11, bold: true };
+            kopCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+            ws.getRow(1).height = Math.max(42, kopLines.length * 16);
+
+            // Baris 3: Judul Laporan
+            ws.mergeCells(3, 1, 3, totalCols);
+            const titleCell = ws.getCell(3, 1);
+            titleCell.value = 'REKAPITULASI NILAI SUMATIF AKHIR SEMESTER';
+            titleCell.font = { name: 'Calibri', size: 13, bold: true };
+            titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+            ws.getRow(3).height = 22;
+
+            // Baris 4-6: Metadata Kiri & Kanan
+            const rightLabelCol = Math.max(colAvgSumatif, totalCols - 2);
+            const rightValCol = rightLabelCol + 1;
+
+            ws.getCell(4, 1).value = 'Mata Pelajaran';
+            ws.getCell(4, 2).value = `: ${mapel}`;
+            ws.getCell(5, 1).value = 'Kelas';
+            ws.getCell(5, 2).value = `: ${sheetKelasLabel}`;
+            ws.getCell(6, 1).value = 'KKM';
+            ws.getCell(6, 2).value = `: ${isNaN(meta.kkm) ? '-' : meta.kkm}`;
+
+            ws.getCell(4, rightLabelCol).value = 'Semester';
+            ws.getCell(4, rightValCol).value = `: ${meta.semester}`;
+            ws.getCell(5, rightLabelCol).value = 'Tahun Pelajaran';
+            ws.getCell(5, rightValCol).value = `: ${meta.tahunPelajaran}`;
+            ws.getCell(6, rightLabelCol).value = 'Bobot Nilai';
+            ws.getCell(6, rightValCol).value = `: Formatif ${meta.bobot.f}% | Sumatif ${meta.bobot.m}% | ${meta.labelPSAS} ${meta.bobot.s}%`;
+
+            [4, 5, 6].forEach(r => {
+                ws.getCell(r, 1).font = { name: 'Calibri', size: 10, bold: true };
+                ws.getCell(r, 2).font = { name: 'Calibri', size: 10, bold: true };
+                ws.getCell(r, rightLabelCol).font = { name: 'Calibri', size: 10, bold: true };
+                ws.getCell(r, rightValCol).font = { name: 'Calibri', size: 10 };
+            });
+
+            // Baris 8-9: Header 2 Baris
+            const mergeAndStyleHeader = (r1, c1, r2, c2, text) => {
+                if (r1 !== r2 || c1 !== c2) {
+                    ws.mergeCells(r1, c1, r2, c2);
+                }
+                const cell = ws.getCell(r1, c1);
+                cell.value = text;
+                for (let rr = r1; rr <= r2; rr++) {
+                    for (let cc = c1; cc <= c2; cc++) {
+                        const target = ws.getCell(rr, cc);
+                        target.font = { name: 'Calibri', size: 10, bold: true };
+                        target.fill = headerFill;
+                        target.border = thinBorder;
+                        target.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                    }
+                }
+            };
+
+            mergeAndStyleHeader(8, colNo, 9, colNo, 'No.');
+            mergeAndStyleHeader(8, colNama, 9, colNama, meta.labelNama);
+            if (colKelas) mergeAndStyleHeader(8, colKelas, 9, colKelas, 'Kelas');
+            mergeAndStyleHeader(8, colNis, 9, colNis, 'NIS');
+            if (colPrestasi) mergeAndStyleHeader(8, colPrestasi, 9, colPrestasi, 'Prestasi Santri');
+            mergeAndStyleHeader(8, colFormatif, 9, colFormatif, `Formatif\n(${meta.bobot.f}%)`);
+            mergeAndStyleHeader(8, colTpStart, 8, colTpEnd, 'Nilai Sumatif');
+            for (let j = 0; j < tpCount; j++) {
+                mergeAndStyleHeader(9, colTpStart + j, 9, colTpStart + j, `TP ${j + 1}`);
+            }
+            mergeAndStyleHeader(8, colAvgSumatif, 9, colAvgSumatif, `Rata-rata\nSumatif (${meta.bobot.m}%)`);
+            mergeAndStyleHeader(8, colPSAS, 9, colPSAS, `${meta.labelPSAS}\n(${meta.bobot.s}%)`);
+            mergeAndStyleHeader(8, colNilaiAkhir, 9, colNilaiAkhir, 'Nilai Akhir');
+            mergeAndStyleHeader(8, colDescTinggi, 9, colDescTinggi, 'Deskripsi Capaian Tertinggi');
+            mergeAndStyleHeader(8, colDescRendah, 9, colDescRendah, 'Deskripsi Capaian Terendah');
+            ws.getRow(8).height = 24;
+            ws.getRow(9).height = 20;
+
+            const tpStartL = excelColLetter(colTpStart);
+            const tpEndL = excelColLetter(colTpEnd);
+            const fL = excelColLetter(colFormatif);
+            const avgML = excelColLetter(colAvgSumatif);
+            const psasL = excelColLetter(colPSAS);
+
+            const bF = meta.bobot.f / 100;
+            const bM = meta.bobot.m / 100;
+            const bS = meta.bobot.s / 100;
+            const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
+
+            const startDataRow = 10;
+            rows.forEach((r, idx) => {
+                const rowNum = startDataRow + idx;
+                const row = ws.getRow(rowNum);
+
+                row.getCell(colNo).value = r.no;
+                row.getCell(colNama).value = r.nama;
+                if (colKelas) row.getCell(colKelas).value = r.kelas;
+                row.getCell(colNis).value = r.nis ? String(r.nis) : '';
+                if (colPrestasi) row.getCell(colPrestasi).value = r.prestasi || '';
+                row.getCell(colFormatif).value = r.avgF !== null ? Number(r.avgF.toFixed(2)) : null;
+
+                for (let j = 0; j < tpCount; j++) {
+                    const tpVal = r.tpScores[j];
+                    row.getCell(colTpStart + j).value = tpVal !== null ? Number(tpVal) : null;
+                }
+
+                // Rumus Rata-rata Sumatif
+                const avgFormula = `IF(COUNT(${tpStartL}${rowNum}:${tpEndL}${rowNum})>0,AVERAGE(${tpStartL}${rowNum}:${tpEndL}${rowNum}),"")`;
+                row.getCell(colAvgSumatif).value = {
+                    formula: avgFormula,
+                    result: r.avgM !== null ? Number(r.avgM.toFixed(2)) : ''
+                };
+
+                row.getCell(colPSAS).value = r.avgS !== null ? Number(r.avgS.toFixed(2)) : null;
+
+                // Rumus Nilai Akhir 3 Komponen Berbobot
+                const weightedSum = `(IF(ISNUMBER(${fL}${rowNum}),${fL}${rowNum}*${bF},0)+IF(ISNUMBER(${avgML}${rowNum}),${avgML}${rowNum}*${bM},0)+IF(ISNUMBER(${psasL}${rowNum}),${psasL}${rowNum}*${bS},0))`;
+                const validWeightExpr = `(IF(ISNUMBER(${fL}${rowNum}),${bF},0)+IF(ISNUMBER(${avgML}${rowNum}),${bM},0)+IF(ISNUMBER(${psasL}${rowNum}),${bS},0))`;
+                const finalFormula = `IF(${validWeightExpr}>0,${weightedSum}/${validWeightExpr},"")`;
+                row.getCell(colNilaiAkhir).value = {
+                    formula: finalFormula,
+                    result: r.finalGradeNum !== null ? Number(r.finalGradeNum.toFixed(2)) : ''
+                };
+
+                row.getCell(colDescTinggi).value = r.descTinggi || '';
+                row.getCell(colDescRendah).value = r.descRendah || '';
+
+                for (let cc = 1; cc <= totalCols; cc++) {
+                    const cell = row.getCell(cc);
+                    cell.border = thinBorder;
+                    cell.font = { name: 'Calibri', size: 10 };
+                    if (cc === colNama || cc === colPrestasi || cc === colDescTinggi || cc === colDescRendah) {
+                        cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+                    } else {
+                        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                    }
+                    if (cc === colFormatif || cc === colAvgSumatif || cc === colPSAS || cc === colNilaiAkhir) {
+                        cell.numFmt = '0.0';
+                    }
+                }
+                row.getCell(colNilaiAkhir).font = {
+                    name: 'Calibri',
+                    size: 10,
+                    bold: true,
+                    color: (kkmVal !== null && r.finalGradeNum !== null && r.finalGradeNum < kkmVal)
+                        ? { argb: 'FFDC2626' }
+                        : { argb: 'FF0F172A' }
+                };
+            });
+
+            // Baris Footer: NILAI RATA-RATA KELAS
+            if (rows.length > 0) {
+                const endDataRow = startDataRow + rows.length - 1;
+                const footerRowNum = endDataRow + 1;
+                const labelEndCol = colPrestasi || colNis;
+
+                ws.mergeCells(footerRowNum, 1, footerRowNum, labelEndCol);
+                ws.getCell(footerRowNum, 1).value = 'NILAI RATA-RATA KELAS';
+
+                const numericCols = [colFormatif];
+                for (let j = colTpStart; j <= colTpEnd; j++) numericCols.push(j);
+                numericCols.push(colAvgSumatif, colPSAS, colNilaiAkhir);
+
+                const avgMap = {};
+                avgMap[colFormatif] = dataset.classAverages.avgF;
+                for (let j = 0; j < tpCount; j++) avgMap[colTpStart + j] = dataset.classAverages.tps[j];
+                avgMap[colAvgSumatif] = dataset.classAverages.avgM;
+                avgMap[colPSAS] = dataset.classAverages.avgS;
+                avgMap[colNilaiAkhir] = dataset.classAverages.finalGradeNum;
+
+                numericCols.forEach(cc => {
+                    const colL = excelColLetter(cc);
+                    ws.getCell(footerRowNum, cc).value = {
+                        formula: `IF(COUNT(${colL}${startDataRow}:${colL}${endDataRow})>0,AVERAGE(${colL}${startDataRow}:${colL}${endDataRow}),"")`,
+                        result: avgMap[cc] !== null && avgMap[cc] !== undefined ? Number(avgMap[cc].toFixed(2)) : ''
+                    };
+                    ws.getCell(footerRowNum, cc).numFmt = '0.0';
+                });
+
+                for (let cc = 1; cc <= totalCols; cc++) {
+                    const cell = ws.getCell(footerRowNum, cc);
+                    cell.border = thinBorder;
+                    cell.fill = footerFill;
+                    cell.font = { name: 'Calibri', size: 10, bold: true };
+                    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                }
+                ws.getRow(footerRowNum).height = 22;
+            }
+
+            ws.pageSetup = {
+                orientation: 'landscape',
+                paperSize: 9,
+                fitToPage: true,
+                fitToWidth: 1,
+                fitToHeight: 0
+            };
+        }
+
+        window.exportExcelRekapNilai = async function () {
+            const exp = window.appData.currentRekapExport;
+            if (!exp || !exp.dataset || !exp.dataset.rows || exp.dataset.rows.length === 0) {
                 Swal.fire('Info', 'Tidak ada data rekap nilai untuk diekspor.', 'info');
                 return;
             }
-            const kelas = document.getElementById('rekap-nilai-kelas').value || 'Unknown';
-            const mapel = document.getElementById('rekap-nilai-mapel').value || 'Unknown';
-            const wb = XLSX.utils.book_new();
-            const ws = XLSX.utils.json_to_sheet(window.appData.currentRekapNilai);
-            ws['!cols'] = [{ wch: 5 }, { wch: 15 }, { wch: 35 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }];
-            XLSX.utils.book_append_sheet(wb, ws, "Rekap Nilai");
-            XLSX.writeFile(wb, `Leger_Nilai_${kelas}_${mapel}.xlsx`);
+
+            const { kelas, menu, mapel, search, meta, dataset } = exp;
+            const fileLabel = menu ? `Menu_${menu}` : kelas;
+            const filename = `REKAP_NILAI_${mapel}_${fileLabel}.xlsx`.replace(/\s+/g, '_');
+
+            if (typeof ExcelJS === 'undefined') {
+                // Fallback SheetJS jika CDN ExcelJS tidak termuat
+                const wb = XLSX.utils.book_new();
+                const ws = XLSX.utils.json_to_sheet(window.appData.currentRekapNilai || []);
+                XLSX.utils.book_append_sheet(wb, ws, 'Rekap Nilai');
+                XLSX.writeFile(wb, filename);
+                return;
+            }
+
+            try {
+                const wb = new ExcelJS.Workbook();
+                wb.creator = 'SMART Teacher (AdmGuru)';
+                wb.created = new Date();
+
+                if (kelas === 'Semua Kelas' && !menu && !search) {
+                    const kelasList = Array.from(new Set((window.appData.siswa || []).map(s => s.kelas).filter(Boolean))).sort();
+                    kelasList.forEach(k => {
+                        const dsKelas = buildRekapDataset(k, '', mapel, '');
+                        if (dsKelas.rows.length > 0) {
+                            writeRekapSheetExcelJS(wb, k, k, mapel, meta, dsKelas);
+                        }
+                    });
+                    if (wb.worksheets.length === 0) {
+                        writeRekapSheetExcelJS(wb, 'Rekap Nilai', kelas, mapel, meta, dataset);
+                    }
+                } else {
+                    const sheetName = menu ? `Menu ${menu}` : kelas;
+                    const kelasLabel = menu ? `${kelas} (Menu ${menu})` : kelas;
+                    writeRekapSheetExcelJS(wb, sheetName, kelasLabel, mapel, meta, dataset);
+                }
+
+                const buffer = await wb.xlsx.writeBuffer();
+                const blob = new Blob([buffer], {
+                    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error('Gagal export ExcelJS:', err);
+                Swal.fire('Error', 'Gagal membuat file Excel: ' + err.message, 'error');
+            }
         }
 
         window.openModalBobot = function () {
             document.getElementById('modalBobot').classList.add('active');
 
-            // Set current values
-            document.getElementById('bobotFormatif').value = window.appData.pengaturan['Bobot Formatif'] || 30;
-            document.getElementById('bobotSumatifMateri').value = window.appData.pengaturan['Bobot Sumatif Materi'] || 40;
-            document.getElementById('bobotSumatifSemester').value = window.appData.pengaturan['Bobot Sumatif Semester'] || 30;
+            const bobot = getBobotConfig();
+            document.getElementById('bobotFormatif').value = bobot.f;
+            document.getElementById('bobotSumatifMateri').value = bobot.m;
+            document.getElementById('bobotSumatifSemester').value = bobot.s;
 
+            validateBobotTotal();
+        }
+
+        window.setPresetBobot = function (f, m, s) {
+            document.getElementById('bobotFormatif').value = f;
+            document.getElementById('bobotSumatifMateri').value = m;
+            document.getElementById('bobotSumatifSemester').value = s;
             validateBobotTotal();
         }
 
@@ -3101,8 +3685,10 @@
             }
 
             const btn = document.getElementById('btnSimpanBobot');
-            btn.textContent = 'Menyimpan...';
-            btn.disabled = true;
+            if (btn) {
+                btn.textContent = 'Menyimpan...';
+                btn.disabled = true;
+            }
 
             const payload = {
                 'Bobot Formatif': document.getElementById('bobotFormatif').value,
@@ -3113,8 +3699,10 @@
             if (typeof google !== 'undefined' && google.script) {
                 google.script.run
                     .withSuccessHandler(function (res) {
-                        btn.textContent = 'Simpan';
-                        btn.disabled = false;
+                        if (btn) {
+                            btn.textContent = 'Simpan Pengaturan';
+                            btn.disabled = false;
+                        }
                         if (res.success) {
                             window.appData.pengaturan['Bobot Formatif'] = payload['Bobot Formatif'];
                             window.appData.pengaturan['Bobot Sumatif Materi'] = payload['Bobot Sumatif Materi'];
@@ -3129,35 +3717,39 @@
                             });
                             closeModalBobot();
 
-                            // Re-calculate Rekap Nilai
                             if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
 
-                            // Re-calculate Rapor if a student is selected
                             const nis = window.appData.selectedRaporSiswa;
-                            if (nis) {
+                            if (nis && typeof window.selectRaporStudent === 'function') {
                                 window.selectRaporStudent(nis);
+                            }
+                            if (typeof window.renderRaporTable === 'function') {
+                                window.renderRaporTable();
                             }
                         } else {
                             Swal.fire('Gagal', res.message, 'error');
                         }
                     })
                     .withFailureHandler(function (err) {
-                        btn.textContent = 'Simpan';
-                        btn.disabled = false;
+                        if (btn) {
+                            btn.textContent = 'Simpan Pengaturan';
+                            btn.disabled = false;
+                        }
                         Swal.fire('Error', 'Gagal menghubungi server.', 'error');
                     })
                     .simpanPengaturan(payload);
             } else {
-                // Fallback for local testing
                 window.appData.pengaturan['Bobot Formatif'] = payload['Bobot Formatif'];
                 window.appData.pengaturan['Bobot Sumatif Materi'] = payload['Bobot Sumatif Materi'];
                 window.appData.pengaturan['Bobot Sumatif Semester'] = payload['Bobot Sumatif Semester'];
                 closeModalBobot();
-                btn.textContent = 'Simpan';
-                btn.disabled = false;
-
+                if (btn) {
+                    btn.textContent = 'Simpan Pengaturan';
+                    btn.disabled = false;
+                }
+                if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
                 const nis = window.appData.selectedRaporSiswa;
-                if (nis) window.selectRaporStudent(nis);
+                if (nis && typeof window.selectRaporStudent === 'function') window.selectRaporStudent(nis);
             }
         }
 
@@ -4162,65 +4754,11 @@
     });
 
     function calculateNilaiAkhir(nis, mapel) {
-        const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-        let sumFormatif = 0, countFormatif = 0;
-        let sumMateri = 0, countMateri = 0;
-        let sumSemester = 0, countSemester = 0;
-
-        if (window.appData.nilaiData) {
-            window.appData.nilaiData.forEach(d => {
-                const isNisMatch = String(d.nis).trim() === String(nis).trim();
-                const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                const isMapelMatch = (cleanDMapel === cleanMapel);
-
-                if (isNisMatch && isMapelMatch && Array.isArray(d.scores)) {
-                    let tempSum = 0;
-                    let tempCount = 0;
-
-                    d.scores.forEach(score => {
-                        if (score !== '' && score !== null && !isNaN(score)) {
-                            tempSum += parseFloat(score);
-                            tempCount++;
-                        }
-                    });
-
-                    if (tempCount > 0) {
-                        const avg = tempSum / tempCount;
-                        const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                        if (ases.includes('formatif')) {
-                            sumFormatif += avg;
-                            countFormatif++;
-                        } else if (ases.includes('bab') || ases.includes('lingkupmateri')) {
-                            sumMateri += avg;
-                            countMateri++;
-                        } else if (ases.includes('semester')) {
-                            sumSemester += avg;
-                            countSemester++;
-                        }
-                    }
-                }
-            });
+        if (typeof window.computeStudentRekap === 'function') {
+            const res = window.computeStudentRekap({ nis }, mapel);
+            return res.finalGradeNum !== null ? res.finalGradeNum.toFixed(1) : '0';
         }
-
-        const avgF = countFormatif > 0 ? (sumFormatif / countFormatif) : 0;
-        const avgM = countMateri > 0 ? (sumMateri / countMateri) : 0;
-        const avgS = countSemester > 0 ? (sumSemester / countSemester) : 0;
-
-        const bF = parseFloat(window.appData.pengaturan['Bobot Formatif'] || 30) / 100;
-        const bM = parseFloat(window.appData.pengaturan['Bobot Sumatif Materi'] || 40) / 100;
-        const bS = parseFloat(window.appData.pengaturan['Bobot Sumatif Semester'] || 30) / 100;
-
-        let finalGradeNum = 0;
-        if (countFormatif > 0 || countMateri > 0 || countSemester > 0) {
-            let validWeight = 0;
-            if (countFormatif > 0) validWeight += bF;
-            if (countMateri > 0) validWeight += bM;
-            if (countSemester > 0) validWeight += bS;
-            if (validWeight > 0) {
-                finalGradeNum = ((avgF * bF) + (avgM * bM) + (avgS * bS)) / validWeight;
-            }
-        }
-        return finalGradeNum > 0 ? finalGradeNum.toFixed(1) : '0';
+        return '0';
     }
 
     window.generateNarasiBulk = function () {
