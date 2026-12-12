@@ -1223,6 +1223,25 @@
                     } else if (selectId === 'rekap-nilai-kelas') {
                         window.appData.rekapNilaiPage = 1;
                         renderRekapNilaiTable();
+                    } else {
+                        const waliKelasPrefixMap = {
+                            'profil-kelas': 'profil',
+                            'nonkognitif-kelas': 'nonkognitif',
+                            'karir-kelas': 'karir',
+                            'jurnal-individu-kelas': 'jurnal-individu',
+                            'perkembangan-kelas': 'perkembangan',
+                            'kehadiran-kelas': 'kehadiran',
+                            'evaluasi-kelas': 'evaluasi'
+                        };
+                        if (waliKelasPrefixMap[selectId]) {
+                            const waliPrefix = waliKelasPrefixMap[selectId];
+                            if (typeof window.syncWaliMuridDropdown === 'function') {
+                                window.syncWaliMuridDropdown(waliPrefix);
+                            }
+                            if (typeof window.clearWaliStudentPhoto === 'function') {
+                                window.clearWaliStudentPhoto(waliPrefix);
+                            }
+                        }
                     }
                 };
 
@@ -4973,6 +4992,32 @@
         if (typeof populateKelasDropdowns === 'function') {
             populateKelasDropdowns();
         }
+        // Preload Wali_Profil_Murid agar Link Foto & data profil tersedia di semua tab Guru Wali
+        if ((!window.appData.guruWali.cache['Wali_Profil_Murid'] || window.appData.guruWali.cache['Wali_Profil_Murid'].length === 0) &&
+            typeof google !== 'undefined' && google.script) {
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (res && res.success) {
+                        window.appData.guruWali.cache['Wali_Profil_Murid'] = res.data || [];
+                        const activeTab = window.appData.guruWali.activeTab || 'tab-profil';
+                        const prefixMap = {
+                            'tab-profil': 'profil',
+                            'tab-nonkognitif': 'nonkognitif',
+                            'tab-karir': 'karir',
+                            'tab-perkembangan': 'perkembangan',
+                            'tab-kehadiran': 'kehadiran',
+                            'tab-evaluasi': 'evaluasi'
+                        };
+                        if (prefixMap[activeTab]) {
+                            syncWaliMuridDropdown(prefixMap[activeTab]);
+                        }
+                        if (activeTab === 'tab-profil') {
+                            renderWaliTable('Wali_Profil_Murid');
+                        }
+                    }
+                })
+                .getGuruWaliData('Wali_Profil_Murid', '');
+        }
         const activeTab = window.appData.guruWali.activeTab || 'tab-profil';
         window.switchWaliTab(activeTab);
     };
@@ -5018,37 +5063,264 @@
         }
     };
 
+    function getWaliPhotoFromRecord(rec) {
+        if (!rec) return '';
+        return String(rec['Link Foto'] || rec['link_foto'] || rec['Foto'] || rec['foto'] || '').trim();
+    }
+
+    function normalizeWaliFotoUrl(url) {
+        const raw = String(url || '').trim();
+        if (!raw) return '';
+        // Dukungan link Google Drive share jika suatu saat user menempelkan URL Drive
+        const driveMatch = raw.match(/drive\.google\.com\/file\/d\/([^/]+)/i) || raw.match(/drive\.google\.com\/open\?id=([^&]+)/i);
+        if (driveMatch && driveMatch[1]) {
+            return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w400`;
+        }
+        return raw;
+    }
+
+    function findWaliProfilRecord(nis, nama, kelas) {
+        const list = window.appData.guruWali.cache['Wali_Profil_Murid'] || [];
+        const targetNis = String(nis || '').trim();
+        const targetNama = String(nama || '').trim().toLowerCase();
+        const targetKelas = String(kelas || '').trim().toLowerCase();
+
+        if (targetNis) {
+            const byNis = list.find(r => {
+                const rn = String(r['NIS'] || '').trim();
+                if (!rn) return false;
+                if (rn === targetNis) return true;
+                const d1 = rn.replace(/[^0-9]/g, '');
+                const d2 = targetNis.replace(/[^0-9]/g, '');
+                return Boolean(d1 && d2 && d1 === d2);
+            });
+            if (byNis) return byNis;
+        }
+
+        if (targetNama) {
+            const byName = list.find(r => {
+                const rNama = String(r['Nama Siswa'] || '').trim().toLowerCase();
+                const rKelas = String(r['Kelas'] || '').trim().toLowerCase();
+                return rNama === targetNama && (!targetKelas || !rKelas || rKelas === targetKelas);
+            });
+            if (byName) return byName;
+        }
+
+        return null;
+    }
+
+    function renderWaliStudentPhoto(prefix, info) {
+        const form = document.getElementById(`form-wali-${prefix}`);
+        if (!form) return;
+
+        let banner = document.getElementById(`wali-photo-banner-${prefix}`);
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = `wali-photo-banner-${prefix}`;
+            banner.className = 'wali-photo-banner';
+            banner.style.display = 'none';
+            form.insertBefore(banner, form.firstChild);
+        }
+
+        if (!info || (!info.nama && !info.linkFoto)) {
+            banner.style.display = 'none';
+            banner.innerHTML = '';
+            return;
+        }
+
+        const photoUrl = normalizeWaliFotoUrl(info.linkFoto);
+        const safeNama = escapeHtml(info.nama || 'Santri / Siswa');
+        const safeNis = escapeHtml(info.nis || '-');
+        const safeKelas = escapeHtml(info.kelas || '-');
+        const jkText = info.jk ? (String(info.jk).toUpperCase().startsWith('P') ? 'Perempuan (P)' : 'Laki-laki (L)') : '';
+
+        const imgHtml = photoUrl
+            ? `<img src="${escapeHtml(photoUrl)}" alt="${safeNama}" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"><div class="wali-photo-fallback" style="display:none;"><span>👤</span></div>`
+            : `<div class="wali-photo-fallback"><span>👤</span></div>`;
+
+        banner.innerHTML = `
+            <div class="wali-photo-frame">${imgHtml}</div>
+            <div class="wali-photo-meta">
+                <h4>${safeNama}</h4>
+                <div class="wali-photo-sub">
+                    <span><strong>NIS:</strong> ${safeNis}</span>
+                    <span>•</span>
+                    <span><strong>Kelas:</strong> ${safeKelas}</span>
+                    ${jkText ? `<span>•</span><span>${escapeHtml(jkText)}</span>` : ''}
+                </div>
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                    ${photoUrl ? '📷 Foto profil santri aktif' : 'ℹ️ Belum ada link foto di sheet Wali_Profil_Murid'}
+                </div>
+            </div>
+        `;
+        banner.style.display = 'flex';
+    }
+
+    window.clearWaliStudentPhoto = function (prefix) {
+        const banner = document.getElementById(`wali-photo-banner-${prefix}`);
+        if (banner) {
+            banner.style.display = 'none';
+            banner.innerHTML = '';
+        }
+    };
+
+    window.previewProfilFotoInput = function (url) {
+        const nama = document.getElementById('profil-nama')?.value.trim() || '';
+        const nis = document.getElementById('profil-nis')?.value.trim() || '';
+        const kelas = document.getElementById('profil-kelas')?.value || '';
+        const jk = document.getElementById('profil-jk')?.value || '';
+        if (!url && !nama) {
+            window.clearWaliStudentPhoto('profil');
+            return;
+        }
+        renderWaliStudentPhoto('profil', { nama: nama || 'Pratinjau Foto Santri', nis, kelas, jk, linkFoto: url });
+    };
+
     window.syncWaliMuridDropdown = function (prefix) {
         const kelasSelect = document.getElementById(`${prefix}-kelas`);
         const studentPicker = document.getElementById(`${prefix}-siswa-picker`);
         if (!kelasSelect || !studentPicker) return;
 
-        const selectedKelas = kelasSelect.value;
+        const selectedKelas = String(kelasSelect.value || '').trim();
+        const prevVal = studentPicker.value;
         studentPicker.innerHTML = '<option value="">-- Pilih dari Database Siswa --</option>';
 
-        if (!selectedKelas || !window.appData.siswa) return;
+        if (!selectedKelas) return;
+        const targetKelasLower = selectedKelas.toLowerCase();
 
-        const filtered = window.appData.siswa.filter(s => String(s.kelas).trim() === String(selectedKelas).trim());
-        filtered.forEach(s => {
+        const siswaMap = new Map();
+        (window.appData.siswa || []).forEach(s => {
+            if (String(s.kelas || '').trim().toLowerCase() === targetKelasLower) {
+                const key = s.nis ? `NIS:${String(s.nis).trim()}` : `NAME:${String(s.nama || '').trim().toLowerCase()}`;
+                if (!siswaMap.has(key)) {
+                    siswaMap.set(key, {
+                        value: s.nis ? String(s.nis).trim() : `NAME:${s.nama}`,
+                        nis: s.nis || '',
+                        nama: s.nama || '',
+                        jk: s.jk || '-',
+                        kelas: s.kelas || selectedKelas
+                    });
+                }
+            }
+        });
+
+        // Gabungkan juga data dari Wali_Profil_Murid bila ada siswa yang belum masuk Data_Siswa
+        const profilList = window.appData.guruWali.cache['Wali_Profil_Murid'] || [];
+        profilList.forEach(r => {
+            if (String(r['Kelas'] || '').trim().toLowerCase() === targetKelasLower) {
+                const rNis = String(r['NIS'] || '').trim();
+                const rNama = String(r['Nama Siswa'] || '').trim();
+                if (!rNis && !rNama) return;
+                const key = rNis ? `NIS:${rNis}` : `NAME:${rNama.toLowerCase()}`;
+                if (!siswaMap.has(key)) {
+                    siswaMap.set(key, {
+                        value: rNis || `NAME:${rNama}`,
+                        nis: rNis,
+                        nama: rNama || rNis,
+                        jk: r['Jenis Kelamin'] || '-',
+                        kelas: r['Kelas'] || selectedKelas
+                    });
+                }
+            }
+        });
+
+        const sorted = Array.from(siswaMap.values()).sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+        sorted.forEach(s => {
             const opt = document.createElement('option');
-            opt.value = s.nis;
-            opt.textContent = `${s.nama} (${s.nis}) - ${s.jk || '-'}`;
+            opt.value = s.value;
+            opt.textContent = `${s.nama}${s.nis ? ` (${s.nis})` : ''} - ${s.jk || '-'}`;
             studentPicker.appendChild(opt);
         });
+
+        if (prevVal && Array.from(studentPicker.options).some(o => o.value === prevVal)) {
+            studentPicker.value = prevVal;
+        }
     };
 
-    window.autoFillWaliSiswa = function (prefix, nis) {
-        if (!nis || !window.appData.siswa) return;
-        const student = window.appData.siswa.find(s => String(s.nis).trim() === String(nis).trim());
+    window.autoFillWaliSiswa = function (prefix, pickerValue) {
+        if (!pickerValue) {
+            window.clearWaliStudentPhoto(prefix);
+            return;
+        }
+
+        const kelasSelect = document.getElementById(`${prefix}-kelas`);
+        const selectedKelas = kelasSelect ? String(kelasSelect.value || '').trim() : '';
+        const isNameKey = String(pickerValue).startsWith('NAME:');
+        const lookupVal = isNameKey ? String(pickerValue).slice(5).trim() : String(pickerValue).trim();
+
+        let student = null;
+        if (window.appData.siswa) {
+            student = window.appData.siswa.find(s => {
+                if (isNameKey) {
+                    return String(s.nama || '').trim().toLowerCase() === lookupVal.toLowerCase() &&
+                        (!selectedKelas || String(s.kelas || '').trim().toLowerCase() === selectedKelas.toLowerCase());
+                }
+                return String(s.nis || '').trim() === lookupVal;
+            });
+        }
+
+        const profilRecord = isNameKey
+            ? findWaliProfilRecord('', lookupVal, selectedKelas)
+            : findWaliProfilRecord(lookupVal, student ? student.nama : '', selectedKelas);
+
+        if (!student && profilRecord) {
+            student = {
+                nis: profilRecord['NIS'] || '',
+                nama: profilRecord['Nama Siswa'] || '',
+                jk: profilRecord['Jenis Kelamin'] || '',
+                kelas: profilRecord['Kelas'] || selectedKelas
+            };
+        }
         if (!student) return;
 
         const nisInput = document.getElementById(`${prefix}-nis`);
         const namaInput = document.getElementById(`${prefix}-nama`);
         const jkSelect = document.getElementById(`${prefix}-jk`);
 
-        if (nisInput) nisInput.value = student.nis;
-        if (namaInput) namaInput.value = student.nama;
-        if (jkSelect && student.jk) jkSelect.value = student.jk.toUpperCase().startsWith('P') ? 'P' : 'L';
+        if (nisInput) nisInput.value = student.nis || '';
+        if (namaInput) namaInput.value = student.nama || '';
+        if (jkSelect && student.jk) jkSelect.value = String(student.jk).toUpperCase().startsWith('P') ? 'P' : 'L';
+
+        const linkFoto = getWaliPhotoFromRecord(profilRecord);
+        renderWaliStudentPhoto(prefix, {
+            nama: student.nama,
+            nis: student.nis,
+            kelas: student.kelas || selectedKelas,
+            jk: student.jk,
+            linkFoto
+        });
+
+        // Jika di tab Profil Murid dan santri sudah punya baris di Wali_Profil_Murid (misalnya sudah berisi Link Foto), muat datanya agar update aman
+        if (prefix === 'profil') {
+            const fotoInput = document.getElementById('profil-foto');
+            if (fotoInput) fotoInput.value = linkFoto;
+
+            if (profilRecord) {
+                document.getElementById('profil-id').value = profilRecord.ID || '';
+                document.getElementById('profil-ttl').value = profilRecord['TTL'] || '';
+                document.getElementById('profil-goldarah').value = profilRecord['Golongan Darah'] || '-';
+                document.getElementById('profil-ayah').value = profilRecord['Nama & Pekerjaan Ayah'] || '';
+                document.getElementById('profil-ayah-status').value = profilRecord['Status Ayah'] || 'Masih Hidup';
+                document.getElementById('profil-ibu').value = profilRecord['Nama & Pekerjaan Ibu'] || '';
+                document.getElementById('profil-ibu-status').value = profilRecord['Status Ibu'] || 'Masih Hidup';
+                document.getElementById('profil-saudara').value = profilRecord['Jumlah Saudara'] || '';
+                document.getElementById('profil-anakke').value = profilRecord['Anak Ke'] || '';
+                document.getElementById('profil-jarak').value = profilRecord['Jarak Rumah (km/waktu)'] || '';
+                document.getElementById('profil-transportasi').value = profilRecord['Transportasi'] || '';
+                document.getElementById('profil-hp-murid').value = profilRecord['No HP Siswa'] || '';
+                document.getElementById('profil-hp-ortu').value = profilRecord['No HP Orang Tua'] || '';
+                const btnProfil = document.getElementById('btn-simpan-profil');
+                if (btnProfil && profilRecord.ID) {
+                    btnProfil.innerHTML = '<span class="icon">🔄</span> Update Profil Murid';
+                }
+            } else {
+                document.getElementById('profil-id').value = '';
+                const btnProfil = document.getElementById('btn-simpan-profil');
+                if (btnProfil) {
+                    btnProfil.innerHTML = '<span class="icon">💾</span> Simpan Profil Murid';
+                }
+            }
+        }
     };
 
     window.setWaliJurnalMode = function (mode) {
@@ -5184,6 +5456,7 @@
             record['Transportasi'] = document.getElementById('profil-transportasi').value;
             record['No HP Siswa'] = document.getElementById('profil-hp-murid').value;
             record['No HP Orang Tua'] = document.getElementById('profil-hp-ortu').value;
+            record['Link Foto'] = document.getElementById('profil-foto')?.value.trim() || '';
         } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
             record.ID = document.getElementById('nonkognitif-id').value;
             record['Kelas'] = document.getElementById('nonkognitif-kelas').value;
@@ -5322,6 +5595,21 @@
                     if (res.success) {
                         window.appData.guruWali.cache[sheetName] = res.data || [];
                         renderWaliTable(sheetName);
+                        if (sheetName === 'Wali_Profil_Murid') {
+                            const activeTab = window.appData.guruWali.activeTab || 'tab-profil';
+                            const prefixMap = {
+                                'tab-profil': 'profil',
+                                'tab-nonkognitif': 'nonkognitif',
+                                'tab-karir': 'karir',
+                                'tab-perkembangan': 'perkembangan',
+                                'tab-kehadiran': 'kehadiran',
+                                'tab-evaluasi': 'evaluasi'
+                            };
+                            if (prefixMap[activeTab]) syncWaliMuridDropdown(prefixMap[activeTab]);
+                            if (activeTab === 'tab-jurnal' && window.appData.guruWali.jurnalMode === 'individu') {
+                                syncWaliMuridDropdown('jurnal-individu');
+                            }
+                        }
                     } else {
                         if (tbody) tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding: 24px; color:#ef4444;">Gagal memuat: ${res.message}</td></tr>`;
                     }
@@ -5438,10 +5726,14 @@
             if (sheetName === 'Wali_Profil_Murid') {
                 const ayahBadge = r['Status Ayah'] === 'Meninggal' ? `<span class="badge-status-meninggal">Alm</span>` : `<span class="badge-status-hidup">Hidup</span>`;
                 const ibuBadge = r['Status Ibu'] === 'Meninggal' ? `<span class="badge-status-meninggal">Almh</span>` : `<span class="badge-status-hidup">Hidup</span>`;
+                const fotoUrl = normalizeWaliFotoUrl(getWaliPhotoFromRecord(r));
+                const avatarHtml = fotoUrl
+                    ? `<img src="${escapeHtml(fotoUrl)}" alt="" class="wali-table-avatar" referrerpolicy="no-referrer" onerror="this.style.display='none';">`
+                    : '';
 
                 rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
                 rowsHtml += `<td><code>${r['NIS'] || '-'}</code></td>`;
-                rowsHtml += `<td><strong>${r['Nama Siswa'] || '-'}</strong></td>`;
+                rowsHtml += `<td><div style="display:flex; align-items:center; gap:8px;">${avatarHtml}<strong>${r['Nama Siswa'] || '-'}</strong></div></td>`;
                 rowsHtml += `<td><span class="badge-scale ${r['Jenis Kelamin'] === 'P' ? 'badge-scale-b' : 'badge-scale-sb'}">${r['Jenis Kelamin'] || '-'}</span></td>`;
                 rowsHtml += `<td>${r['TTL'] || '-'}</td>`;
                 rowsHtml += `<td style="text-align:center;"><strong>${r['Golongan Darah'] || '-'}</strong></td>`;
@@ -5554,6 +5846,15 @@
             document.getElementById('profil-transportasi').value = record['Transportasi'] || '';
             document.getElementById('profil-hp-murid').value = record['No HP Siswa'] || '';
             document.getElementById('profil-hp-ortu').value = record['No HP Orang Tua'] || '';
+            const fotoUrl = getWaliPhotoFromRecord(record);
+            if (document.getElementById('profil-foto')) document.getElementById('profil-foto').value = fotoUrl;
+            renderWaliStudentPhoto('profil', {
+                nama: record['Nama Siswa'],
+                nis: record['NIS'],
+                kelas: record['Kelas'],
+                jk: record['Jenis Kelamin'],
+                linkFoto: fotoUrl
+            });
             document.getElementById('btn-simpan-profil').innerHTML = '<span class="icon">🔄</span> Update Profil Murid';
         } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
             document.getElementById('nonkognitif-id').value = record.ID;
@@ -5561,6 +5862,12 @@
             syncWaliMuridDropdown('nonkognitif');
             document.getElementById('nonkognitif-nis').value = record['NIS'] || '';
             document.getElementById('nonkognitif-nama').value = record['Nama Siswa'] || '';
+            renderWaliStudentPhoto('nonkognitif', {
+                nama: record['Nama Siswa'],
+                nis: record['NIS'],
+                kelas: record['Kelas'],
+                linkFoto: getWaliPhotoFromRecord(findWaliProfilRecord(record['NIS'], record['Nama Siswa'], record['Kelas']))
+            });
             document.getElementById('nonkognitif-riasec').value = record['Bakat Minat RIASEC'] || 'Realistic (R)';
             document.getElementById('nonkognitif-gayabelajar').value = record['Gaya Belajar'] || 'Visual';
             document.getElementById('nonkognitif-kesulitan').value = record['Kesulitan Belajar'] || '';
@@ -5575,6 +5882,12 @@
             syncWaliMuridDropdown('karir');
             document.getElementById('karir-nis').value = record['NIS'] || '';
             document.getElementById('karir-nama').value = record['Nama Siswa'] || '';
+            renderWaliStudentPhoto('karir', {
+                nama: record['Nama Siswa'],
+                nis: record['NIS'],
+                kelas: record['Kelas'],
+                linkFoto: getWaliPhotoFromRecord(findWaliProfilRecord(record['NIS'], record['Nama Siswa'], record['Kelas']))
+            });
             document.getElementById('karir-riasec').value = record['Bakat Minat RIASEC'] || 'Realistic (R)';
             document.getElementById('karir-profesi').value = record['Profesi Minat Bakat'] || '';
             document.getElementById('karir-rencana').value = record['Rencana Karir'] || 'Kuliah (Perguruan Tinggi)';
@@ -5595,6 +5908,12 @@
             syncWaliMuridDropdown('jurnal-individu');
             document.getElementById('jurnal-individu-nis').value = record['NIS'] || '';
             document.getElementById('jurnal-individu-nama').value = record['Nama Siswa'] || '';
+            renderWaliStudentPhoto('jurnal-individu', {
+                nama: record['Nama Siswa'],
+                nis: record['NIS'],
+                kelas: record['Kelas'],
+                linkFoto: getWaliPhotoFromRecord(findWaliProfilRecord(record['NIS'], record['Nama Siswa'], record['Kelas']))
+            });
             document.getElementById('jurnal-individu-tanggal').value = record['Tanggal Pertemuan'] || '';
             document.getElementById('jurnal-individu-topik').value = record['Topik / Masalah'] || '';
             document.getElementById('jurnal-individu-rekomendasi').value = record['Rekomendasi Tindak Lanjut'] || '';
@@ -5606,6 +5925,12 @@
             syncWaliMuridDropdown('perkembangan');
             document.getElementById('perkembangan-nis').value = record['NIS'] || '';
             document.getElementById('perkembangan-nama').value = record['Nama Siswa'] || '';
+            renderWaliStudentPhoto('perkembangan', {
+                nama: record['Nama Siswa'],
+                nis: record['NIS'],
+                kelas: record['Kelas'],
+                linkFoto: getWaliPhotoFromRecord(findWaliProfilRecord(record['NIS'], record['Nama Siswa'], record['Kelas']))
+            });
             document.getElementById('perkembangan-periode').value = record['Periode Pemantauan'] || '';
             document.getElementById('perkembangan-tanggal').value = record['Tanggal'] || '';
             document.getElementById('perkembangan-akademik').value = record['Akademik'] || '';
@@ -5621,6 +5946,12 @@
             syncWaliMuridDropdown('kehadiran');
             document.getElementById('kehadiran-nis').value = record['NIS'] || '';
             document.getElementById('kehadiran-nama').value = record['Nama Siswa'] || '';
+            renderWaliStudentPhoto('kehadiran', {
+                nama: record['Nama Siswa'],
+                nis: record['NIS'],
+                kelas: record['Kelas'],
+                linkFoto: getWaliPhotoFromRecord(findWaliProfilRecord(record['NIS'], record['Nama Siswa'], record['Kelas']))
+            });
             document.getElementById('kehadiran-bulan').value = record['Bulan'] || 'Juli';
             document.getElementById('kehadiran-total').value = record['Jumlah Pertemuan'] || '4';
             document.getElementById('kehadiran-hadir').value = record['Jumlah Hadir'] || '4';
@@ -5633,6 +5964,12 @@
             syncWaliMuridDropdown('evaluasi');
             document.getElementById('evaluasi-nis').value = record['NIS'] || '';
             document.getElementById('evaluasi-nama').value = record['Nama Siswa'] || '';
+            renderWaliStudentPhoto('evaluasi', {
+                nama: record['Nama Siswa'],
+                nis: record['NIS'],
+                kelas: record['Kelas'],
+                linkFoto: getWaliPhotoFromRecord(findWaliProfilRecord(record['NIS'], record['Nama Siswa'], record['Kelas']))
+            });
             document.getElementById('evaluasi-jenis').value = record['Jenis Instrumen'] || 'Karakter';
             renderEvaluasiQuestions(record['Jenis Instrumen'] || 'Karakter');
             document.getElementById('evaluasi-refleksi').value = record['Refleksi Singkat'] || '';
@@ -5693,14 +6030,17 @@
         if (sheetName === 'Wali_Profil_Murid') {
             document.getElementById('form-wali-profil').reset();
             document.getElementById('profil-id').value = '';
+            window.clearWaliStudentPhoto('profil');
             document.getElementById('btn-simpan-profil').innerHTML = '<span class="icon">💾</span> Simpan Profil Murid';
         } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
             document.getElementById('form-wali-nonkognitif').reset();
             document.getElementById('nonkognitif-id').value = '';
+            window.clearWaliStudentPhoto('nonkognitif');
             document.getElementById('btn-simpan-nonkognitif').innerHTML = '<span class="icon">💾</span> Simpan Asesmen Non-Kognitif';
         } else if (sheetName === 'Wali_Rencana_Karir') {
             document.getElementById('form-wali-karir').reset();
             document.getElementById('karir-id').value = '';
+            window.clearWaliStudentPhoto('karir');
             document.getElementById('btn-simpan-karir').innerHTML = '<span class="icon">💾</span> Simpan Rencana Karir';
         } else if (sheetName === 'Wali_Jurnal_Kelompok') {
             document.getElementById('form-wali-jurnal-kelompok').reset();
@@ -5709,19 +6049,23 @@
         } else if (sheetName === 'Wali_Jurnal_Individu') {
             document.getElementById('form-wali-jurnal-individu').reset();
             document.getElementById('jurnal-individu-id').value = '';
+            window.clearWaliStudentPhoto('jurnal-individu');
             document.getElementById('btn-simpan-jurnal-individu').innerHTML = '<span class="icon">💾</span> Simpan Jurnal Individu';
         } else if (sheetName === 'Wali_Catatan_Perkembangan') {
             document.getElementById('form-wali-perkembangan').reset();
             document.getElementById('perkembangan-id').value = '';
+            window.clearWaliStudentPhoto('perkembangan');
             document.getElementById('btn-simpan-perkembangan').innerHTML = '<span class="icon">💾</span> Simpan Catatan Perkembangan';
         } else if (sheetName === 'Wali_Rekap_Kehadiran') {
             document.getElementById('form-wali-kehadiran').reset();
             document.getElementById('kehadiran-id').value = '';
             document.getElementById('kehadiran-persen').value = '100%';
+            window.clearWaliStudentPhoto('kehadiran');
             document.getElementById('btn-simpan-kehadiran').innerHTML = '<span class="icon">💾</span> Simpan Rekap Kehadiran';
         } else if (sheetName === 'Wali_Instrumen_Evaluasi') {
             document.getElementById('form-wali-evaluasi').reset();
             document.getElementById('evaluasi-id').value = '';
+            window.clearWaliStudentPhoto('evaluasi');
             renderEvaluasiQuestions('Karakter');
             document.getElementById('btn-simpan-evaluasi').innerHTML = '<span class="icon">💾</span> Simpan Hasil Evaluasi';
         }

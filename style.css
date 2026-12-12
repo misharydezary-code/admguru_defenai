@@ -2605,3 +2605,86 @@
     body.light-mode .rekap-below-kkm {
         color: #dc2626 !important;
     }
+
+    /* Guru Wali Student Photo Banner */
+    .wali-photo-banner {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 14px 18px;
+        margin-bottom: 18px;
+        border-radius: 14px;
+        background: linear-gradient(135deg, rgba(0, 210, 255, 0.08), rgba(59, 130, 246, 0.1));
+        border: 1px solid rgba(0, 210, 255, 0.25);
+        animation: fadeIn 0.25s ease-in-out;
+    }
+
+    body.light-mode .wali-photo-banner {
+        background: linear-gradient(135deg, #eff6ff, #f8fafc);
+        border-color: #bfdbfe;
+    }
+
+    .wali-photo-frame {
+        width: 84px;
+        height: 102px;
+        border-radius: 12px;
+        overflow: hidden;
+        flex-shrink: 0;
+        border: 2px solid var(--primary-color);
+        background: var(--solid-card-bg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: var(--shadow-sm);
+    }
+
+    .wali-photo-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .wali-photo-fallback {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-muted);
+        font-size: 28px;
+        width: 100%;
+        height: 100%;
+    }
+
+    .wali-photo-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .wali-photo-meta h4 {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text-color);
+        margin: 0;
+    }
+
+    .wali-photo-meta .wali-photo-sub {
+        font-size: 13px;
+        color: var(--text-muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+    }
+
+    .wali-table-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1px solid var(--border-color);
+        vertical-align: middle;
+        flex-shrink: 0;
+    }
