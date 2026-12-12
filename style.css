@@ -2688,3 +2688,99 @@
         vertical-align: middle;
         flex-shrink: 0;
     }
+
+    /* Photo Zoom Lightbox */
+    .wali-photo-frame img,
+    .wali-table-avatar {
+        cursor: zoom-in;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .wali-photo-frame img:hover,
+    .wali-table-avatar:hover {
+        transform: scale(1.06);
+        box-shadow: 0 0 12px rgba(0, 210, 255, 0.35);
+    }
+
+    .wali-photo-lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: rgba(5, 10, 20, 0.86);
+        backdrop-filter: blur(8px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        animation: fadeIn 0.2s ease;
+    }
+
+    .wali-photo-lightbox.active {
+        display: flex;
+    }
+
+    .wali-photo-lightbox-card {
+        position: relative;
+        max-width: 92vw;
+        max-height: 92vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        background: var(--solid-card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    .wali-photo-lightbox-img-wrap {
+        overflow: auto;
+        max-width: 86vw;
+        max-height: 74vh;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .wali-photo-lightbox-img-wrap img {
+        max-width: 100%;
+        max-height: 74vh;
+        object-fit: contain;
+        border-radius: 10px;
+        cursor: zoom-in;
+        transition: transform 0.25s ease;
+        transform-origin: center center;
+    }
+
+    .wali-photo-lightbox-img-wrap img.zoomed-2x {
+        transform: scale(1.75);
+        cursor: zoom-out;
+    }
+
+    .wali-photo-lightbox-caption {
+        color: var(--text-color);
+        font-size: 14px;
+        font-weight: 600;
+        text-align: center;
+    }
+
+    .wali-photo-lightbox-close {
+        position: absolute;
+        top: -12px;
+        right: -12px;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        border: 1px solid var(--border-color);
+        background: #ef4444;
+        color: #ffffff;
+        font-size: 20px;
+        line-height: 1;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }

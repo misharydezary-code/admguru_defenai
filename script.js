@@ -5132,6 +5132,60 @@
         return null;
     }
 
+    window.openWaliPhotoZoom = function (el) {
+        if (!el) return;
+        const url = el.getAttribute('data-photo-url') || el.getAttribute('src') || '';
+        const caption = el.getAttribute('data-photo-caption') || el.getAttribute('alt') || '';
+        if (!url) return;
+
+        let overlay = document.getElementById('wali-photo-lightbox');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'wali-photo-lightbox';
+            overlay.className = 'wali-photo-lightbox';
+            overlay.innerHTML = `
+                <div class="wali-photo-lightbox-card" onclick="event.stopPropagation()">
+                    <button type="button" class="wali-photo-lightbox-close" onclick="closeWaliPhotoZoom()" title="Tutup">&times;</button>
+                    <div class="wali-photo-lightbox-img-wrap">
+                        <img id="wali-photo-lightbox-img" src="" alt="" referrerpolicy="no-referrer" onclick="this.classList.toggle('zoomed-2x')" title="Klik foto untuk perbesar / perkecil">
+                    </div>
+                    <div class="wali-photo-lightbox-caption" id="wali-photo-lightbox-caption"></div>
+                    <div style="font-size: 12px; color: var(--text-muted);">Klik foto untuk zoom 1.75x &bull; Tekan Esc atau klik luar untuk menutup</div>
+                </div>
+            `;
+            overlay.addEventListener('click', window.closeWaliPhotoZoom);
+            document.body.appendChild(overlay);
+        }
+
+        const img = document.getElementById('wali-photo-lightbox-img');
+        const cap = document.getElementById('wali-photo-lightbox-caption');
+        if (img) {
+            img.classList.remove('zoomed-2x');
+            img.src = url;
+            img.alt = caption;
+        }
+        if (cap) cap.textContent = caption;
+        overlay.classList.add('active');
+    };
+
+    window.closeWaliPhotoZoom = function () {
+        const overlay = document.getElementById('wali-photo-lightbox');
+        if (overlay) {
+            overlay.classList.remove('active');
+            const img = document.getElementById('wali-photo-lightbox-img');
+            if (img) img.classList.remove('zoomed-2x');
+        }
+    };
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            const overlay = document.getElementById('wali-photo-lightbox');
+            if (overlay && overlay.classList.contains('active')) {
+                window.closeWaliPhotoZoom();
+            }
+        }
+    });
+
     function renderWaliStudentPhoto(prefix, info) {
         const form = document.getElementById(`form-wali-${prefix}`);
         if (!form) return;
@@ -5157,8 +5211,10 @@
         const safeKelas = escapeHtml(info.kelas || '-');
         const jkText = info.jk ? (String(info.jk).toUpperCase().startsWith('P') ? 'Perempuan (P)' : 'Laki-laki (L)') : '';
 
+        const captionText = `${info.nama || 'Santri / Siswa'}${info.nis ? ` (${info.nis})` : ''}${info.kelas ? ` - ${info.kelas}` : ''}`;
+        const safeCaption = escapeHtml(captionText);
         const imgHtml = photoUrl
-            ? `<img src="${escapeHtml(photoUrl)}" alt="${safeNama}" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"><div class="wali-photo-fallback" style="display:none;"><span>👤</span></div>`
+            ? `<img src="${escapeHtml(photoUrl)}" alt="${safeNama}" data-photo-url="${escapeHtml(photoUrl)}" data-photo-caption="${safeCaption}" onclick="openWaliPhotoZoom(this)" title="Klik untuk memperbesar foto" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"><div class="wali-photo-fallback" style="display:none;"><span>👤</span></div>`
             : `<div class="wali-photo-fallback"><span>👤</span></div>`;
 
         banner.innerHTML = `
@@ -5855,8 +5911,9 @@
                 const ayahBadge = r['Status Ayah'] === 'Meninggal' ? `<span class="badge-status-meninggal">Alm</span>` : `<span class="badge-status-hidup">Hidup</span>`;
                 const ibuBadge = r['Status Ibu'] === 'Meninggal' ? `<span class="badge-status-meninggal">Almh</span>` : `<span class="badge-status-hidup">Hidup</span>`;
                 const fotoUrl = normalizeWaliFotoUrl(getWaliPhotoFromRecord(r));
+                const rowCaption = escapeHtml(`${r['Nama Siswa'] || '-'}${r['NIS'] ? ` (${r['NIS']})` : ''}${r['Kelas'] ? ` - ${r['Kelas']}` : ''}`);
                 const avatarHtml = fotoUrl
-                    ? `<img src="${escapeHtml(fotoUrl)}" alt="" class="wali-table-avatar" referrerpolicy="no-referrer" onerror="this.style.display='none';">`
+                    ? `<img src="${escapeHtml(fotoUrl)}" alt="${escapeHtml(r['Nama Siswa'] || '')}" data-photo-url="${escapeHtml(fotoUrl)}" data-photo-caption="${rowCaption}" onclick="openWaliPhotoZoom(this)" title="Klik untuk memperbesar foto" class="wali-table-avatar" referrerpolicy="no-referrer" onerror="this.style.display='none';">`
                     : '';
 
                 rowsHtml += `<td><strong>${r['Kelas'] || '-'}</strong></td>`;
