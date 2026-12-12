@@ -1224,6 +1224,16 @@
                         window.appData.rekapNilaiPage = 1;
                         renderRekapNilaiTable();
                     } else {
+                        const waliFilterSheetMap = {
+                            'filter-wali-profil-kelas': 'Wali_Profil_Murid',
+                            'filter-wali-nonkognitif-kelas': 'Wali_Asesmen_NonKognitif',
+                            'filter-wali-karir-kelas': 'Wali_Rencana_Karir',
+                            'filter-wali-jurnal-kelompok-kelas': 'Wali_Jurnal_Kelompok',
+                            'filter-wali-jurnal-individu-kelas': 'Wali_Jurnal_Individu',
+                            'filter-wali-perkembangan-kelas': 'Wali_Catatan_Perkembangan',
+                            'filter-wali-kehadiran-kelas': 'Wali_Rekap_Kehadiran',
+                            'filter-wali-evaluasi-kelas': 'Wali_Instrumen_Evaluasi'
+                        };
                         const waliKelasPrefixMap = {
                             'profil-kelas': 'profil',
                             'nonkognitif-kelas': 'nonkognitif',
@@ -1233,7 +1243,20 @@
                             'kehadiran-kelas': 'kehadiran',
                             'evaluasi-kelas': 'evaluasi'
                         };
-                        if (waliKelasPrefixMap[selectId]) {
+                        if (waliFilterSheetMap[selectId]) {
+                            const targetSheet = waliFilterSheetMap[selectId];
+                            if (window.appData.guruWali) {
+                                window.appData.guruWali.pages = window.appData.guruWali.pages || {};
+                                window.appData.guruWali.pages[targetSheet] = 1;
+                            }
+                            if (typeof window.renderWaliTable === 'function') {
+                                window.renderWaliTable(targetSheet);
+                            }
+                        } else if (selectId === 'doc-filter-kelas') {
+                            if (typeof window.onDocKelasChange === 'function') {
+                                window.onDocKelasChange();
+                            }
+                        } else if (waliKelasPrefixMap[selectId]) {
                             const waliPrefix = waliKelasPrefixMap[selectId];
                             if (typeof window.syncWaliMuridDropdown === 'function') {
                                 window.syncWaliMuridDropdown(waliPrefix);
@@ -5649,6 +5672,70 @@
         return `<span class="badge-riasec badge-riasec-${char}">${riasecStr}</span>`;
     }
 
+    function normalizeWaliKelasKey(val) {
+        return String(val || '').trim().toLowerCase().replace(/[\s-]+/g, '');
+    }
+
+    function updateWaliPaginationUI(sheetName, tbody, totalFiltered, startIndex, endIndex, totalPages) {
+        const containerId = `pagination-${sheetName}`;
+        let container = document.getElementById(containerId);
+        if (!container && tbody) {
+            const tableResp = tbody.closest('.table-responsive');
+            if (tableResp && tableResp.parentElement) {
+                container = document.createElement('div');
+                container.className = 'pagination';
+                container.id = containerId;
+                container.style.cssText = 'display: flex; justify-content: space-between; align-items: center; margin-top: 16px; flex-wrap: wrap; gap: 10px;';
+                container.innerHTML = `
+                    <span class="pagination-info" id="pagination-info-${sheetName}">Menampilkan 0-0 dari 0 data</span>
+                    <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                        <button type="button" class="btn-secondary" id="pagination-prev-${sheetName}" style="padding: 6px 12px;" disabled>Sebelumnya</button>
+                        <span class="pagination-pages" id="pagination-pages-${sheetName}" style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                        <button type="button" class="btn-secondary" id="pagination-next-${sheetName}" style="padding: 6px 12px;" disabled>Selanjutnya</button>
+                    </div>
+                `;
+                tableResp.insertAdjacentElement('afterend', container);
+            }
+        }
+        if (!container) return;
+
+        const infoEl = document.getElementById(`pagination-info-${sheetName}`);
+        const pagesEl = document.getElementById(`pagination-pages-${sheetName}`);
+        const prevBtn = document.getElementById(`pagination-prev-${sheetName}`);
+        const nextBtn = document.getElementById(`pagination-next-${sheetName}`);
+
+        const currentPage = (window.appData.guruWali.pages && window.appData.guruWali.pages[sheetName]) || 1;
+
+        if (infoEl) {
+            infoEl.textContent = totalFiltered === 0
+                ? 'Menampilkan 0-0 dari 0 data'
+                : `Menampilkan ${startIndex + 1}-${Math.min(endIndex, totalFiltered)} dari ${totalFiltered} data`;
+        }
+        if (pagesEl) {
+            pagesEl.textContent = `Halaman ${currentPage} dari ${totalPages}`;
+        }
+        if (prevBtn) {
+            prevBtn.disabled = currentPage <= 1 || totalFiltered === 0;
+            prevBtn.onclick = () => {
+                window.appData.guruWali.pages = window.appData.guruWali.pages || {};
+                if ((window.appData.guruWali.pages[sheetName] || 1) > 1) {
+                    window.appData.guruWali.pages[sheetName] = (window.appData.guruWali.pages[sheetName] || 1) - 1;
+                    window.renderWaliTable(sheetName);
+                }
+            };
+        }
+        if (nextBtn) {
+            nextBtn.disabled = currentPage >= totalPages || totalFiltered === 0;
+            nextBtn.onclick = () => {
+                window.appData.guruWali.pages = window.appData.guruWali.pages || {};
+                if ((window.appData.guruWali.pages[sheetName] || 1) < totalPages) {
+                    window.appData.guruWali.pages[sheetName] = (window.appData.guruWali.pages[sheetName] || 1) + 1;
+                    window.renderWaliTable(sheetName);
+                }
+            };
+        }
+    }
+
     window.renderWaliTable = function (sheetName) {
         const tbodyId = getTbodyIdForSheet(sheetName);
         const tbody = document.getElementById(tbodyId);
@@ -5660,46 +5747,59 @@
         let filterKelas = '';
         let filterSearch = '';
         let filterExtra = '';
+        let countElId = '';
+        let countUnit = 'Data';
 
         if (sheetName === 'Wali_Profil_Murid') {
             filterKelas = document.getElementById('filter-wali-profil-kelas')?.value || '';
             filterSearch = document.getElementById('filter-wali-profil-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-profil').textContent = `Total: ${data.length} Murid`;
+            countElId = 'count-wali-profil';
+            countUnit = 'Murid';
         } else if (sheetName === 'Wali_Asesmen_NonKognitif') {
             filterKelas = document.getElementById('filter-wali-nonkognitif-kelas')?.value || '';
             filterSearch = document.getElementById('filter-wali-nonkognitif-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-nonkognitif').textContent = `Total: ${data.length} Murid`;
+            countElId = 'count-wali-nonkognitif';
+            countUnit = 'Murid';
         } else if (sheetName === 'Wali_Rencana_Karir') {
             filterKelas = document.getElementById('filter-wali-karir-kelas')?.value || '';
             filterSearch = document.getElementById('filter-wali-karir-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-karir').textContent = `Total: ${data.length} Murid`;
+            countElId = 'count-wali-karir';
+            countUnit = 'Murid';
         } else if (sheetName === 'Wali_Jurnal_Kelompok') {
             filterKelas = document.getElementById('filter-wali-jurnal-kelompok-kelas')?.value || '';
             filterSearch = document.getElementById('filter-wali-jurnal-kelompok-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-jurnal-kelompok').textContent = `Total: ${data.length} Pertemuan`;
+            countElId = 'count-wali-jurnal-kelompok';
+            countUnit = 'Pertemuan';
         } else if (sheetName === 'Wali_Jurnal_Individu') {
             filterKelas = document.getElementById('filter-wali-jurnal-individu-kelas')?.value || '';
             filterSearch = document.getElementById('filter-wali-jurnal-individu-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-jurnal-individu').textContent = `Total: ${data.length} Catatan`;
+            countElId = 'count-wali-jurnal-individu';
+            countUnit = 'Catatan';
         } else if (sheetName === 'Wali_Catatan_Perkembangan') {
             filterKelas = document.getElementById('filter-wali-perkembangan-kelas')?.value || '';
             filterSearch = document.getElementById('filter-wali-perkembangan-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-perkembangan').textContent = `Total: ${data.length} Catatan`;
+            countElId = 'count-wali-perkembangan';
+            countUnit = 'Catatan';
         } else if (sheetName === 'Wali_Rekap_Kehadiran') {
             filterKelas = document.getElementById('filter-wali-kehadiran-kelas')?.value || '';
             filterExtra = document.getElementById('filter-wali-kehadiran-bulan')?.value || '';
             filterSearch = document.getElementById('filter-wali-kehadiran-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-kehadiran').textContent = `Total: ${data.length} Rekapan`;
+            countElId = 'count-wali-kehadiran';
+            countUnit = 'Rekapan';
         } else if (sheetName === 'Wali_Instrumen_Evaluasi') {
             filterKelas = document.getElementById('filter-wali-evaluasi-kelas')?.value || '';
             filterExtra = document.getElementById('filter-wali-evaluasi-jenis')?.value || '';
             filterSearch = document.getElementById('filter-wali-evaluasi-search')?.value.toLowerCase().trim() || '';
-            document.getElementById('count-wali-evaluasi').textContent = `Total: ${data.length} Hasil`;
+            countElId = 'count-wali-evaluasi';
+            countUnit = 'Hasil';
         }
 
+        const normFilterKelas = normalizeWaliKelasKey(filterKelas);
         const filtered = data.filter(row => {
-            if (filterKelas && filterKelas !== 'Semua' && String(row['Kelas'] || '').trim().toLowerCase() !== filterKelas.toLowerCase()) {
-                return false;
+            if (filterKelas && filterKelas !== 'Semua' && filterKelas !== 'Semua Kelas') {
+                if (normalizeWaliKelasKey(row['Kelas']) !== normFilterKelas) {
+                    return false;
+                }
             }
             if (filterExtra && filterExtra !== 'Semua' && filterExtra !== '') {
                 if (sheetName === 'Wali_Rekap_Kehadiran' && String(row['Bulan'] || '').trim() !== filterExtra) return false;
@@ -5712,16 +5812,44 @@
             return true;
         });
 
-        if (filtered.length === 0) {
+        const countEl = countElId ? document.getElementById(countElId) : null;
+        if (countEl) {
+            countEl.textContent = (filtered.length === data.length)
+                ? `Total: ${data.length} ${countUnit}`
+                : `Menampilkan ${filtered.length} dari ${data.length} ${countUnit}`;
+        }
+
+        window.appData.guruWali.pages = window.appData.guruWali.pages || {};
+        window.appData.guruWali.lastFilters = window.appData.guruWali.lastFilters || {};
+        const filterSig = `${filterKelas}||${filterExtra}||${filterSearch}`;
+        if (window.appData.guruWali.lastFilters[sheetName] !== filterSig) {
+            window.appData.guruWali.lastFilters[sheetName] = filterSig;
+            window.appData.guruWali.pages[sheetName] = 1;
+        }
+
+        const perPage = 10;
+        const totalFiltered = filtered.length;
+        const totalPages = Math.ceil(totalFiltered / perPage) || 1;
+        let currentPage = window.appData.guruWali.pages[sheetName] || 1;
+        if (currentPage > totalPages) currentPage = totalPages;
+        if (currentPage < 1) currentPage = 1;
+        window.appData.guruWali.pages[sheetName] = currentPage;
+
+        if (totalFiltered === 0) {
             tbody.innerHTML = `<tr><td colspan="12" style="text-align: center; padding: 28px; color: var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>`;
+            updateWaliPaginationUI(sheetName, tbody, 0, 0, 0, 1);
             return;
         }
 
+        const startIndex = (currentPage - 1) * perPage;
+        const endIndex = startIndex + perPage;
+        const paginated = filtered.slice(startIndex, endIndex);
+
         let rowsHtml = '';
-        filtered.forEach((r, idx) => {
-            const rowId = r.ID || r.id;
+        paginated.forEach((r, idx) => {
+            const rowId = r.ID || r.id || (r._rowIndex ? `ROW_${r._rowIndex}` : `IDX_${startIndex + idx}`);
             rowsHtml += `<tr>`;
-            rowsHtml += `<td style="text-align: center; font-weight: 500;">${idx + 1}</td>`;
+            rowsHtml += `<td style="text-align: center; font-weight: 500;">${startIndex + idx + 1}</td>`;
 
             if (sheetName === 'Wali_Profil_Murid') {
                 const ayahBadge = r['Status Ayah'] === 'Meninggal' ? `<span class="badge-status-meninggal">Alm</span>` : `<span class="badge-status-hidup">Hidup</span>`;
@@ -5820,15 +5948,16 @@
         });
 
         tbody.innerHTML = rowsHtml;
+        updateWaliPaginationUI(sheetName, tbody, totalFiltered, startIndex, endIndex, totalPages);
     };
 
     window.editWaliRecord = function (sheetName, recordId) {
         const data = window.appData.guruWali.cache[sheetName] || [];
-        const record = data.find(r => (r.ID || r.id) === recordId);
+        const record = data.find((r, i) => (r.ID || r.id || (r._rowIndex ? `ROW_${r._rowIndex}` : `IDX_${i}`)) === recordId);
         if (!record) return;
 
         if (sheetName === 'Wali_Profil_Murid') {
-            document.getElementById('profil-id').value = record.ID;
+            document.getElementById('profil-id').value = record.ID || '';
             document.getElementById('profil-kelas').value = record['Kelas'] || '';
             syncWaliMuridDropdown('profil');
             document.getElementById('profil-nis').value = record['NIS'] || '';
