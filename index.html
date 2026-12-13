@@ -1003,6 +1003,41 @@
                         </div>
                     </div>
 
+                    <!-- Bar Pengaturan Persentase Dinamis (Formatif, Sumatif, PSAS) -->
+                    <div class="jurnal-card" id="rekap-bobot-inline-card" style="margin-bottom: 16px; padding: 14px 20px;">
+                        <div style="display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                            <div style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px;">
+                                <div class="form-group" style="margin: 0; min-width: 110px;">
+                                    <label style="font-size: 12px;">Formatif (%)</label>
+                                    <input type="number" id="inline-bobot-formatif" min="0" max="100" step="any" value="30"
+                                        style="padding: 8px 10px; font-size: 13px;">
+                                </div>
+                                <div class="form-group" style="margin: 0; min-width: 110px;">
+                                    <label style="font-size: 12px;">Sumatif (%)</label>
+                                    <input type="number" id="inline-bobot-sumatif" min="0" max="100" step="any" value="40"
+                                        style="padding: 8px 10px; font-size: 13px;">
+                                </div>
+                                <div class="form-group" style="margin: 0; min-width: 110px;">
+                                    <label style="font-size: 12px;"><span id="inline-label-psas">PSAS</span> (%)</label>
+                                    <input type="number" id="inline-bobot-psas" min="0" max="100" step="any" value="30"
+                                        style="padding: 8px 10px; font-size: 13px;">
+                                </div>
+                                <div style="display: flex; flex-direction: column; justify-content: center; padding-bottom: 6px;">
+                                    <span id="inline-bobot-total" style="font-size: 13px; font-weight: 700; color: var(--success);">Total: 100%</span>
+                                </div>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" class="btn-secondary" style="font-size: 12px; padding: 6px 10px;" onclick="setPresetBobot(30, 40, 30, true)">30/40/30</button>
+                                <button type="button" class="btn-secondary" style="font-size: 12px; padding: 6px 10px;" onclick="setPresetBobot(0, 50, 50, true)">0/50/50</button>
+                                <button type="button" class="btn-secondary" style="font-size: 12px; padding: 6px 10px;" onclick="setPresetBobot(20, 40, 40, true)">20/40/40</button>
+                                <button type="button" class="btn-secondary" style="font-size: 12px; padding: 6px 10px;" onclick="setPresetBobot(40, 30, 30, true)">40/30/30</button>
+                                <button type="button" class="btn-primary" id="btn-simpan-bobot-inline" onclick="simpanBobotInline()" style="padding: 8px 14px; font-size: 13px;">
+                                    💾 Terapkan &amp; Simpan
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     <div id="rekap-nilai-kop-preview" class="jurnal-card" style="margin-bottom: 16px; padding: 16px 20px; display: none;">
                         <div style="text-align: center; border-bottom: 2px solid var(--border-color); padding-bottom: 10px; margin-bottom: 12px;">
                             <div id="rekap-kop-instansi" style="font-size: 12px; color: var(--text-muted); white-space: pre-line;"></div>
@@ -1470,6 +1505,20 @@
                                         <option value="PSAT">PSAT</option>
                                         <option value="Sumatif Semester">Sumatif Semester</option>
                                     </select>
+                                </div>
+
+                                <div class="form-group">
+                                    <label>Bobot Formatif (%)</label>
+                                    <input type="number" id="setting-Bobot Formatif" min="0" max="100" step="any" placeholder="30">
+                                </div>
+                                <div class="form-group">
+                                    <label>Bobot Sumatif (%)</label>
+                                    <input type="number" id="setting-Bobot Sumatif Materi" min="0" max="100" step="any" placeholder="40">
+                                </div>
+                                <div class="form-group full-width">
+                                    <label>Bobot PSAS / Sumatif Semester (%)</label>
+                                    <input type="number" id="setting-Bobot Sumatif Semester" min="0" max="100" step="any" placeholder="30">
+                                    <small style="display:block; margin-top:4px; color:var(--text-light); font-size:12px;">Total ketiga bobot harus tepat 100%.</small>
                                 </div>
 
                                 <hr class="full-width"
@@ -3125,15 +3174,15 @@
                 <form id="formBobot">
                     <div class="form-group full-width">
                         <label>Formatif (Tujuan Pembelajaran) - %</label>
-                        <input type="number" id="bobotFormatif" min="0" max="100" value="30" required>
+                        <input type="number" id="bobotFormatif" min="0" max="100" step="any" value="30" required>
                     </div>
                     <div class="form-group full-width">
                         <label>Sumatif (Akhir Lingkup Materi) - %</label>
-                        <input type="number" id="bobotSumatifMateri" min="0" max="100" value="40" required>
+                        <input type="number" id="bobotSumatifMateri" min="0" max="100" step="any" value="40" required>
                     </div>
                     <div class="form-group full-width">
-                        <label>Sumatif Akhir Semester - %</label>
-                        <input type="number" id="bobotSumatifSemester" min="0" max="100" value="30" required>
+                        <label><span id="modal-label-psas">PSAS</span> (Sumatif Akhir Semester) - %</label>
+                        <input type="number" id="bobotSumatifSemester" min="0" max="100" step="any" value="30" required>
                     </div>
                     <div style="font-size: 13px; color: var(--text-muted); margin-top: 8px;" id="bobotTotalInfo">
                         Total bobot: 100%
@@ -3141,6 +3190,8 @@
                     <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
                         <button type="button" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;" onclick="setPresetBobot(30, 40, 30)">Preset 30/40/30</button>
                         <button type="button" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;" onclick="setPresetBobot(0, 50, 50)">Preset 0/50/50</button>
+                        <button type="button" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;" onclick="setPresetBobot(20, 40, 40)">Preset 20/40/40</button>
+                        <button type="button" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;" onclick="setPresetBobot(40, 30, 30)">Preset 40/30/30</button>
                     </div>
                 </form>
             </div>

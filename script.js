@@ -600,7 +600,8 @@
                 'Nama Sekolah', 'Alamat Sekolah', 'Kop Instansi', 'Telp Sekolah',
                 'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
                 'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
-                'Label Nama Siswa', 'Label Sumatif Semester'
+                'Label Nama Siswa', 'Label Sumatif Semester',
+                'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester'
             ];
 
             keys.forEach(key => {
@@ -609,6 +610,10 @@
                     input.value = data[key];
                 }
             });
+
+            if (typeof window.syncBobotInputsUI === 'function') {
+                window.syncBobotInputsUI();
+            }
 
             if (typeof renderRekapNilaiTable === 'function' &&
                 document.getElementById('rekap-nilai-kelas')?.value &&
@@ -2133,16 +2138,13 @@
         const btnSimpanPengaturan = document.getElementById('btn-simpan-pengaturan');
         if (btnSimpanPengaturan) {
             btnSimpanPengaturan.addEventListener('click', function () {
-                const oldText = this.innerHTML;
-                this.innerHTML = 'Menyimpan...';
-                this.disabled = true;
-
                 const keys = [
                     'Link Logo', 'Link Background Image', 'Judul Aplikasi', 'Sub Judul Aplikasi',
                     'Nama Sekolah', 'Alamat Sekolah', 'Kop Instansi', 'Telp Sekolah',
                     'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
                     'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
-                    'Label Nama Siswa', 'Label Sumatif Semester'
+                    'Label Nama Siswa', 'Label Sumatif Semester',
+                    'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester'
                 ];
 
                 let dataPengaturan = {};
@@ -2152,6 +2154,24 @@
                         dataPengaturan[key] = input.value;
                     }
                 });
+
+                // Validasi bobot jika diisi di Pengaturan
+                const bfRaw = dataPengaturan['Bobot Formatif'];
+                const bmRaw = dataPengaturan['Bobot Sumatif Materi'];
+                const bsRaw = dataPengaturan['Bobot Sumatif Semester'];
+                if (bfRaw !== '' || bmRaw !== '' || bsRaw !== '') {
+                    const bf = parseFloat(bfRaw || 0);
+                    const bm = parseFloat(bmRaw || 0);
+                    const bs = parseFloat(bsRaw || 0);
+                    if (isNaN(bf) || isNaN(bm) || isNaN(bs) || bf < 0 || bm < 0 || bs < 0 || Math.abs((bf + bm + bs) - 100) >= 0.01) {
+                        Swal.fire('Peringatan', 'Total Bobot Formatif, Sumatif, dan PSAS harus tepat 100% dan tidak boleh negatif.', 'warning');
+                        return;
+                    }
+                }
+
+                const oldText = this.innerHTML;
+                this.innerHTML = 'Menyimpan...';
+                this.disabled = true;
 
                 if (typeof google !== 'undefined' && google.script) {
                     google.script.run.withSuccessHandler(res => {
@@ -3676,10 +3696,141 @@
             }
         }
 
+        function syncBobotInputsUI() {
+            const bobot = getBobotConfig();
+            const labelPsas = (window.appData.pengaturan && window.appData.pengaturan['Label Sumatif Semester']) || 'PSAS';
+
+            const inlineF = document.getElementById('inline-bobot-formatif');
+            const inlineM = document.getElementById('inline-bobot-sumatif');
+            const inlineS = document.getElementById('inline-bobot-psas');
+            if (inlineF) inlineF.value = bobot.f;
+            if (inlineM) inlineM.value = bobot.m;
+            if (inlineS) inlineS.value = bobot.s;
+
+            const inlineLabelPsas = document.getElementById('inline-label-psas');
+            const modalLabelPsas = document.getElementById('modal-label-psas');
+            if (inlineLabelPsas) inlineLabelPsas.textContent = labelPsas;
+            if (modalLabelPsas) modalLabelPsas.textContent = labelPsas;
+
+            const setF = document.getElementById('setting-Bobot Formatif');
+            const setM = document.getElementById('setting-Bobot Sumatif Materi');
+            const setS = document.getElementById('setting-Bobot Sumatif Semester');
+            if (setF) setF.value = bobot.f;
+            if (setM) setM.value = bobot.m;
+            if (setS) setS.value = bobot.s;
+
+            validateBobotGroup('inline-bobot-formatif', 'inline-bobot-sumatif', 'inline-bobot-psas', 'inline-bobot-total');
+        }
+        window.syncBobotInputsUI = syncBobotInputsUI;
+
+        function validateBobotGroup(idF, idM, idS, idInfo) {
+            const fEl = document.getElementById(idF);
+            const mEl = document.getElementById(idM);
+            const sEl = document.getElementById(idS);
+            const info = document.getElementById(idInfo);
+            if (!fEl || !mEl || !sEl) return false;
+
+            const f = parseFloat(fEl.value || 0);
+            const m = parseFloat(mEl.value || 0);
+            const s = parseFloat(sEl.value || 0);
+            const validNumbers = !isNaN(f) && !isNaN(m) && !isNaN(s) && f >= 0 && m >= 0 && s >= 0;
+            const total = validNumbers ? (f + m + s) : NaN;
+            const totalDisplay = isNaN(total) ? '0' : (Number.isInteger(total) ? String(total) : total.toFixed(1));
+            const isExact100 = validNumbers && Math.abs(total - 100) < 0.01;
+
+            if (info) {
+                info.textContent = validNumbers ? `Total: ${totalDisplay}%` : 'Input tidak valid';
+                info.style.color = isExact100 ? 'var(--success)' : '#ef4444';
+                info.style.fontWeight = 'bold';
+            }
+            return isExact100;
+        }
+
+        function saveBobotValues(fVal, mVal, sVal, btn, defaultText, shouldCloseModal) {
+            const f = parseFloat(fVal);
+            const m = parseFloat(mVal);
+            const s = parseFloat(sVal);
+            if (isNaN(f) || isNaN(m) || isNaN(s) || f < 0 || m < 0 || s < 0 || Math.abs((f + m + s) - 100) >= 0.01) {
+                Swal.fire('Peringatan', 'Total persentase bobot harus tepat 100% dan tidak boleh negatif.', 'warning');
+                return;
+            }
+
+            if (btn) {
+                btn.textContent = 'Menyimpan...';
+                btn.disabled = true;
+            }
+
+            const payload = {
+                'Bobot Formatif': String(f),
+                'Bobot Sumatif Materi': String(m),
+                'Bobot Sumatif Semester': String(s)
+            };
+
+            const applyLocallyAndRefresh = () => {
+                window.appData.pengaturan['Bobot Formatif'] = payload['Bobot Formatif'];
+                window.appData.pengaturan['Bobot Sumatif Materi'] = payload['Bobot Sumatif Materi'];
+                window.appData.pengaturan['Bobot Sumatif Semester'] = payload['Bobot Sumatif Semester'];
+
+                syncBobotInputsUI();
+                updateLabelBobot();
+                if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
+
+                const nis = window.appData.selectedRaporSiswa;
+                if (nis && typeof window.selectRaporStudent === 'function') {
+                    window.selectRaporStudent(nis);
+                }
+                if (typeof window.renderRaporTable === 'function') {
+                    window.renderRaporTable();
+                }
+            };
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(function (res) {
+                        if (btn) {
+                            btn.innerHTML = defaultText;
+                            btn.disabled = false;
+                        }
+                        if (res && res.success) {
+                            applyLocallyAndRefresh();
+                            Swal.fire({
+                                title: 'Berhasil!',
+                                text: 'Persentase bobot nilai berhasil disimpan.',
+                                icon: 'success',
+                                timer: 1500,
+                                showConfirmButton: false
+                            });
+                            if (shouldCloseModal) closeModalBobot();
+                        } else {
+                            Swal.fire('Gagal', (res && res.message) || 'Gagal menyimpan bobot.', 'error');
+                        }
+                    })
+                    .withFailureHandler(function () {
+                        if (btn) {
+                            btn.innerHTML = defaultText;
+                            btn.disabled = false;
+                        }
+                        Swal.fire('Error', 'Gagal menghubungi server.', 'error');
+                    })
+                    .simpanPengaturan(payload);
+            } else {
+                applyLocallyAndRefresh();
+                if (shouldCloseModal) closeModalBobot();
+                if (btn) {
+                    btn.innerHTML = defaultText;
+                    btn.disabled = false;
+                }
+            }
+        }
+
         window.openModalBobot = function () {
             document.getElementById('modalBobot').classList.add('active');
 
             const bobot = getBobotConfig();
+            const labelPsas = (window.appData.pengaturan && window.appData.pengaturan['Label Sumatif Semester']) || 'PSAS';
+            const modalLabelPsas = document.getElementById('modal-label-psas');
+            if (modalLabelPsas) modalLabelPsas.textContent = labelPsas;
+
             document.getElementById('bobotFormatif').value = bobot.f;
             document.getElementById('bobotSumatifMateri').value = bobot.m;
             document.getElementById('bobotSumatifSemester').value = bobot.s;
@@ -3687,7 +3838,15 @@
             validateBobotTotal();
         }
 
-        window.setPresetBobot = function (f, m, s) {
+        window.setPresetBobot = function (f, m, s, isInline) {
+            if (isInline) {
+                document.getElementById('inline-bobot-formatif').value = f;
+                document.getElementById('inline-bobot-sumatif').value = m;
+                document.getElementById('inline-bobot-psas').value = s;
+                validateBobotGroup('inline-bobot-formatif', 'inline-bobot-sumatif', 'inline-bobot-psas', 'inline-bobot-total');
+                window.simpanBobotInline();
+                return;
+            }
             document.getElementById('bobotFormatif').value = f;
             document.getElementById('bobotSumatifMateri').value = m;
             document.getElementById('bobotSumatifSemester').value = s;
@@ -3699,100 +3858,40 @@
         }
 
         function validateBobotTotal() {
-            const f = parseInt(document.getElementById('bobotFormatif').value) || 0;
-            const m = parseInt(document.getElementById('bobotSumatifMateri').value) || 0;
-            const s = parseInt(document.getElementById('bobotSumatifSemester').value) || 0;
-            const total = f + m + s;
-            const info = document.getElementById('bobotTotalInfo');
-
-            info.textContent = `Total bobot: ${total}%`;
-            if (total !== 100) {
-                info.style.color = 'red';
-                info.style.fontWeight = 'bold';
-            } else {
-                info.style.color = 'var(--success)';
-                info.style.fontWeight = 'bold';
-            }
-            return total === 100;
+            return validateBobotGroup('bobotFormatif', 'bobotSumatifMateri', 'bobotSumatifSemester', 'bobotTotalInfo');
         }
 
         document.getElementById('bobotFormatif')?.addEventListener('input', validateBobotTotal);
         document.getElementById('bobotSumatifMateri')?.addEventListener('input', validateBobotTotal);
         document.getElementById('bobotSumatifSemester')?.addEventListener('input', validateBobotTotal);
 
+        const validateInlineBobot = () => validateBobotGroup('inline-bobot-formatif', 'inline-bobot-sumatif', 'inline-bobot-psas', 'inline-bobot-total');
+        document.getElementById('inline-bobot-formatif')?.addEventListener('input', validateInlineBobot);
+        document.getElementById('inline-bobot-sumatif')?.addEventListener('input', validateInlineBobot);
+        document.getElementById('inline-bobot-psas')?.addEventListener('input', validateInlineBobot);
+
         window.simpanBobot = function () {
-            if (!validateBobotTotal()) {
-                Swal.fire('Peringatan', 'Total persentase bobot harus tepat 100%.', 'warning');
-                return;
-            }
-
             const btn = document.getElementById('btnSimpanBobot');
-            if (btn) {
-                btn.textContent = 'Menyimpan...';
-                btn.disabled = true;
-            }
+            saveBobotValues(
+                document.getElementById('bobotFormatif').value,
+                document.getElementById('bobotSumatifMateri').value,
+                document.getElementById('bobotSumatifSemester').value,
+                btn,
+                'Simpan Pengaturan',
+                true
+            );
+        }
 
-            const payload = {
-                'Bobot Formatif': document.getElementById('bobotFormatif').value,
-                'Bobot Sumatif Materi': document.getElementById('bobotSumatifMateri').value,
-                'Bobot Sumatif Semester': document.getElementById('bobotSumatifSemester').value
-            };
-
-            if (typeof google !== 'undefined' && google.script) {
-                google.script.run
-                    .withSuccessHandler(function (res) {
-                        if (btn) {
-                            btn.textContent = 'Simpan Pengaturan';
-                            btn.disabled = false;
-                        }
-                        if (res.success) {
-                            window.appData.pengaturan['Bobot Formatif'] = payload['Bobot Formatif'];
-                            window.appData.pengaturan['Bobot Sumatif Materi'] = payload['Bobot Sumatif Materi'];
-                            window.appData.pengaturan['Bobot Sumatif Semester'] = payload['Bobot Sumatif Semester'];
-
-                            Swal.fire({
-                                title: 'Berhasil!',
-                                text: 'Pengaturan bobot nilai berhasil disimpan.',
-                                icon: 'success',
-                                timer: 1500,
-                                showConfirmButton: false
-                            });
-                            closeModalBobot();
-
-                            if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
-
-                            const nis = window.appData.selectedRaporSiswa;
-                            if (nis && typeof window.selectRaporStudent === 'function') {
-                                window.selectRaporStudent(nis);
-                            }
-                            if (typeof window.renderRaporTable === 'function') {
-                                window.renderRaporTable();
-                            }
-                        } else {
-                            Swal.fire('Gagal', res.message, 'error');
-                        }
-                    })
-                    .withFailureHandler(function (err) {
-                        if (btn) {
-                            btn.textContent = 'Simpan Pengaturan';
-                            btn.disabled = false;
-                        }
-                        Swal.fire('Error', 'Gagal menghubungi server.', 'error');
-                    })
-                    .simpanPengaturan(payload);
-            } else {
-                window.appData.pengaturan['Bobot Formatif'] = payload['Bobot Formatif'];
-                window.appData.pengaturan['Bobot Sumatif Materi'] = payload['Bobot Sumatif Materi'];
-                window.appData.pengaturan['Bobot Sumatif Semester'] = payload['Bobot Sumatif Semester'];
-                closeModalBobot();
-                if (btn) {
-                    btn.textContent = 'Simpan Pengaturan';
-                    btn.disabled = false;
-                }
-                if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
-                const nis = window.appData.selectedRaporSiswa;
-                if (nis && typeof window.selectRaporStudent === 'function') window.selectRaporStudent(nis);
-            }
+        window.simpanBobotInline = function () {
+            const btn = document.getElementById('btn-simpan-bobot-inline');
+            saveBobotValues(
+                document.getElementById('inline-bobot-formatif').value,
+                document.getElementById('inline-bobot-sumatif').value,
+                document.getElementById('inline-bobot-psas').value,
+                btn,
+                '💾 Terapkan &amp; Simpan',
+                false
+            );
         }
 
         window.previewCetakJurnal = function () {
