@@ -2925,3 +2925,61 @@
         border-color: var(--primary-color) !important;
         font-weight: 700;
     }
+
+    /* Login Mode Switcher (Guru/Admin vs Siswa) */
+    .login-mode-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        padding: 5px;
+        border-radius: 12px;
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        margin-bottom: 18px;
+    }
+
+    .login-mode-btn {
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 9px 10px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+
+    .login-mode-btn.active {
+        background: var(--primary-color);
+        color: #0b0c10;
+        box-shadow: 0 2px 10px rgba(0, 210, 255, 0.25);
+    }
+
+    body.light-mode .login-mode-btn.active {
+        color: #ffffff;
+    }
+
+    body.student-portal-mode .sidebar,
+    body.student-portal-mode .sidebar-overlay,
+    body.student-portal-mode .topbar .search-bar,
+    body.student-portal-mode #hamburger-btn {
+        display: none !important;
+    }
+
+    body.student-portal-mode .main-content {
+        margin-left: 0 !important;
+        width: 100% !important;
+    }
+
+    .badge-role-siswa {
+        background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(37, 99, 235, 0.3));
+        color: #60a5fa !important;
+        border: 1px solid rgba(59, 130, 246, 0.45);
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        display: inline-block;
+    }

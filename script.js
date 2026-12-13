@@ -71,71 +71,130 @@
     const GITHUB_JSON_URL = "https://gist.githubusercontent.com/effendismapi-glitch/5efaa44eeb8a40b6fa673986f4c13b54/raw/389dd0b21208e5b8fd307f97141177d64c5ec8f2/data-cp.json";
 
     document.addEventListener('DOMContentLoaded', () => {
-        // 0. LOGIN LOGIC
+        // 0. LOGIN LOGIC (Guru/Admin & Portal Siswa)
         const loginForm = document.getElementById('login-form');
         const loginWrapper = document.getElementById('login-wrapper');
         const mainApp = document.getElementById('main-app');
         const btnLoginSubmit = document.getElementById('btn-login-submit');
+        window.appData.loginMode = 'staff';
+
+        window.setLoginMode = function (mode) {
+            const isStudent = mode === 'student';
+            window.appData.loginMode = isStudent ? 'student' : 'staff';
+
+            const tabStaff = document.getElementById('login-tab-staff');
+            const tabStudent = document.getElementById('login-tab-student');
+            const userLabel = document.getElementById('login-username-label');
+            const passLabel = document.getElementById('login-password-label');
+            const userInput = document.getElementById('login-username');
+            const passInput = document.getElementById('login-password');
+            const subText = document.getElementById('login-subtitle-text');
+
+            if (tabStaff) tabStaff.classList.toggle('active', !isStudent);
+            if (tabStudent) tabStudent.classList.toggle('active', isStudent);
+
+            if (isStudent) {
+                if (userLabel) userLabel.textContent = 'Nama Lengkap Siswa';
+                if (passLabel) passLabel.textContent = 'NISN / NIS';
+                if (userInput) userInput.placeholder = 'Masukkan nama lengkap sesuai data sekolah';
+                if (passInput) passInput.placeholder = 'Masukkan NISN (atau NIS)';
+                if (subText) subText.textContent = 'Masuk sebagai Siswa untuk melihat nilai Anda';
+            } else {
+                if (userLabel) userLabel.textContent = 'Username';
+                if (passLabel) passLabel.textContent = 'Password';
+                if (userInput) userInput.placeholder = 'Masukkan username (admin)';
+                if (passInput) passInput.placeholder = 'Masukkan password (admin123)';
+                if (subText) subText.textContent = 'Silakan masuk ke akun Anda';
+            }
+        };
 
         if (loginForm) {
             loginForm.addEventListener('submit', (e) => {
                 e.preventDefault();
                 const user = document.getElementById('login-username').value;
                 const pass = document.getElementById('login-password').value;
+                const isStudentMode = window.appData.loginMode === 'student';
+
+                if (isStudentMode) {
+                    const statusRaw = String((window.appData.pengaturan && window.appData.pengaturan['Login Siswa Aktif']) || 'Nonaktif').trim().toLowerCase();
+                    const isEnabled = (statusRaw === 'aktif' || statusRaw === 'true' || statusRaw === 'ya' || statusRaw === '1');
+                    if (!isEnabled) {
+                        Swal.fire('Akses Ditutup', 'Fitur Login Siswa saat ini dinonaktifkan oleh Admin.', 'warning');
+                        window.setLoginMode('staff');
+                        return;
+                    }
+                }
 
                 const originalText = btnLoginSubmit.innerHTML;
                 btnLoginSubmit.innerHTML = '<span class="icon">⏳</span> Memuat...';
                 btnLoginSubmit.disabled = true;
 
-                google.script.run
-                    .withSuccessHandler(res => {
-                        btnLoginSubmit.innerHTML = originalText;
-                        btnLoginSubmit.disabled = false;
-                        if (res.success) {
-                            Swal.fire({ icon: 'success', title: 'Selamat Datang!', text: res.message, timer: 1500, showConfirmButton: false });
-                            loginWrapper.classList.add('hidden');
+                const onSuccessLogin = (res) => {
+                    btnLoginSubmit.innerHTML = originalText;
+                    btnLoginSubmit.disabled = false;
+                    if (res && res.success) {
+                        Swal.fire({ icon: 'success', title: 'Selamat Datang!', text: res.message, timer: 1500, showConfirmButton: false });
+                        loginWrapper.classList.add('hidden');
 
-                            // Simpan status user aktif & terapkan hak akses Role (Admin / Guru)
-                            window.appData.currentUser = res.user || { nama: user, role: 'Admin' };
-                            applyUserRoleAccess(window.appData.currentUser);
+                        window.appData.currentUser = res.user || { nama: user, role: isStudentMode ? 'Siswa' : 'Admin' };
+                        applyUserRoleAccess(window.appData.currentUser);
 
-                            setTimeout(() => {
-                                loginWrapper.style.display = 'none';
-                                mainApp.style.display = 'flex';
-                                if (typeof window.fetchDataAnalitik === 'function') {
-                                    window.fetchDataAnalitik(true);
-                                }
-                            }, 500);
+                        if (isStudentMode || String(window.appData.currentUser.role || '').toLowerCase() === 'siswa') {
+                            window.appData.studentPortal = res.portalData || null;
+                            window.appData.studentCreds = { nama: user, nisn: pass };
+                            window.renderStudentPortalView();
                         } else {
-                            Swal.fire({
-                                icon: 'error',
-                                title: 'Mohon Maaf...',
-                                text: res.message || 'Username atau password yang Anda masukkan sepertinya kurang tepat. Silakan periksa kembali ya.',
-                                showClass: {
-                                    popup: 'animate__animated animate__headShake'
-                                },
-                                hideClass: {
-                                    popup: 'animate__animated animate__fadeOutUp'
-                                },
-                                confirmButtonColor: '#3b82f6',
-                                confirmButtonText: '<span style="font-size: 14px;">Coba Lagi</span>'
-                            });
+                            // Muat data sekolah hanya setelah Admin/Guru berhasil login
+                            initApp();
                         }
-                    })
-                    .withFailureHandler(err => {
-                        btnLoginSubmit.innerHTML = originalText;
-                        btnLoginSubmit.disabled = false;
-                        Swal.fire({ icon: 'error', title: 'Error', text: 'Terjadi kesalahan jaringan.' });
-                    })
-                    .verifyLogin(user, pass);
+
+                        setTimeout(() => {
+                            loginWrapper.style.display = 'none';
+                            mainApp.style.display = 'flex';
+                            if (!isStudentMode && typeof window.fetchDataAnalitik === 'function') {
+                                window.fetchDataAnalitik(true);
+                            }
+                        }, 500);
+                    } else {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Mohon Maaf...',
+                            text: (res && res.message) || 'Username atau password yang Anda masukkan sepertinya kurang tepat. Silakan periksa kembali ya.',
+                            showClass: { popup: 'animate__animated animate__headShake' },
+                            hideClass: { popup: 'animate__animated animate__fadeOutUp' },
+                            confirmButtonColor: '#3b82f6',
+                            confirmButtonText: '<span style="font-size: 14px;">Coba Lagi</span>'
+                        });
+                    }
+                };
+
+                const onFailureLogin = () => {
+                    btnLoginSubmit.innerHTML = originalText;
+                    btnLoginSubmit.disabled = false;
+                    Swal.fire({ icon: 'error', title: 'Error', text: 'Terjadi kesalahan jaringan.' });
+                };
+
+                if (isStudentMode) {
+                    google.script.run
+                        .withSuccessHandler(onSuccessLogin)
+                        .withFailureHandler(onFailureLogin)
+                        .verifyStudentLogin(user, pass);
+                } else {
+                    google.script.run
+                        .withSuccessHandler(onSuccessLogin)
+                        .withFailureHandler(onFailureLogin)
+                        .verifyLogin(user, pass);
+                }
             });
         }
 
-        // Global function untuk kontrol hak akses Admin vs Guru
+        // Global function untuk kontrol hak akses Admin vs Guru vs Siswa
         window.applyUserRoleAccess = function (user) {
             if (!user) return;
             const role = String(user.role || 'Guru').trim();
-            const isAdmin = role.toLowerCase() === 'admin';
+            const roleLower = role.toLowerCase();
+            const isAdmin = roleLower === 'admin';
+            const isStudent = roleLower === 'siswa';
 
             // 1. Update Topbar Profile
             const avatarEl = document.getElementById('topbar-avatar');
@@ -145,9 +204,18 @@
             if (avatarEl) avatarEl.textContent = (user.nama || user.username || 'U').charAt(0).toUpperCase();
             if (nameEl) nameEl.textContent = user.nama || user.username || 'Pengguna';
             if (roleEl) {
-                roleEl.textContent = isAdmin ? 'Admin' : 'Guru';
-                roleEl.className = isAdmin ? 'badge-role-admin' : 'badge-role-guru';
+                roleEl.textContent = isAdmin ? 'Admin' : (isStudent ? 'Siswa' : 'Guru');
+                roleEl.className = isAdmin ? 'badge-role-admin' : (isStudent ? 'badge-role-siswa' : 'badge-role-guru');
             }
+
+            if (isStudent) {
+                document.body.classList.add('student-portal-mode');
+                document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+                document.getElementById('portal-siswa')?.classList.add('active');
+                return;
+            }
+
+            document.body.classList.remove('student-portal-mode');
 
             // 2. Kontrol visibilitas menu Pengaturan Admin
             const navSectionPengaturan = document.getElementById('nav-section-pengaturan');
@@ -160,15 +228,14 @@
                 // Guru: Sembunyikan seluruh fitur/menu Pengaturan Admin
                 if (navSectionPengaturan) navSectionPengaturan.style.display = 'none';
                 if (navItemPengaturan) navItemPengaturan.style.display = 'none';
+            }
 
-                // Jika sedang di view pengaturan, alihkan ke dashboard
-                const activeView = document.querySelector('.view-section.active');
-                if (activeView && activeView.id === 'pengaturan') {
-                    document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
-                    document.getElementById('dashboard')?.classList.add('active');
-                    document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
-                    document.querySelector('.nav-item[data-target="dashboard"]')?.classList.add('active');
-                }
+            const activeView = document.querySelector('.view-section.active');
+            if (!activeView || activeView.id === 'portal-siswa' || (!isAdmin && activeView.id === 'pengaturan')) {
+                document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+                document.getElementById('dashboard')?.classList.add('active');
+                document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
+                document.querySelector('.nav-item[data-target="dashboard"]')?.classList.add('active');
             }
         };
 
@@ -189,6 +256,7 @@
                     const mainApp = document.getElementById('main-app');
 
                     if (loginWrapper && mainApp) {
+                        document.body.classList.remove('student-portal-mode');
                         mainApp.style.display = 'none';
                         loginWrapper.style.display = 'flex';
                         loginWrapper.classList.remove('hidden');
@@ -197,7 +265,14 @@
                         const passInput = document.getElementById('login-password');
                         if (userInput) userInput.value = '';
                         if (passInput) passInput.value = '';
+
                         window.appData.currentUser = null;
+                        window.appData.studentPortal = null;
+                        window.appData.studentCreds = null;
+                        window.appData.siswa = [];
+                        window.appData.nilaiData = [];
+                        window.appData.currentScores = {};
+                        window.appData.narasiCache = {};
                     }
                 }
             });
@@ -344,7 +419,8 @@
                             nama: row['Nama Siswa'] || row['Nama Santri'] || row['Nama'] || row['nama'] || '',
                             jk: row['Jenis Kelamin'] || row['JK'] || row['L/P'] || '',
                             menu: row['Menu'] || row['menu'] || '',
-                            prestasi: row['Prestasi'] || row['Prestasi Santri'] || row['Prestasi Siswa'] || row['prestasi'] || ''
+                            prestasi: row['Prestasi'] || row['Prestasi Santri'] || row['Prestasi Siswa'] || row['prestasi'] || '',
+                            nisn: row['NISN'] || row['nisn'] || ''
                         })).filter(s => s.kelas && s.nama);
 
                         if (dataArray.length === 0) {
@@ -608,7 +684,9 @@
                 'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
                 'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
                 'Label Nama Siswa', 'Label Sumatif Semester',
-                'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester'
+                'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
+                'Login Siswa Aktif', 'Password Login Siswa',
+                'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi'
             ];
 
             keys.forEach(key => {
@@ -617,6 +695,17 @@
                     input.value = data[key];
                 }
             });
+
+            // Kontrol visibilitas tab Login Siswa di halaman login
+            const loginModeTabs = document.getElementById('login-mode-tabs');
+            const statusStudentRaw = String(data['Login Siswa Aktif'] || 'Nonaktif').trim().toLowerCase();
+            const isStudentLoginEnabled = (statusStudentRaw === 'aktif' || statusStudentRaw === 'true' || statusStudentRaw === 'ya' || statusStudentRaw === '1');
+            if (loginModeTabs) {
+                loginModeTabs.style.display = isStudentLoginEnabled ? 'grid' : 'none';
+            }
+            if (!isStudentLoginEnabled && typeof window.setLoginMode === 'function') {
+                window.setLoginMode('staff');
+            }
 
             if (typeof window.syncBobotInputsUI === 'function') {
                 window.syncBobotInputsUI();
@@ -1105,16 +1194,17 @@
             const uniqueKelas = new Set();
 
             rows.forEach(row => {
-                // Asumsi urutan kolom: Kelas(0), NIS(1), Nama(2), L/P(3), Menu(4), Prestasi(5 opsional)
+                // Asumsi urutan kolom: Kelas(0), NIS(1), Nama(2), L/P(3), Menu(4), Prestasi(5 opsional), NISN(6 opsional)
                 const kelas = row[0] ? row[0].toString().trim() : '';
                 const nis = row[1] ? row[1].toString().trim() : '';
                 const nama = row[2] ? row[2].toString().trim() : '';
                 const jk = row[3] ? row[3].toString().trim() : '';
                 const menu = row[4] ? row[4].toString().trim() : '';
                 const prestasi = row[5] ? row[5].toString().trim() : '';
+                const nisn = row[6] ? row[6].toString().trim() : '';
 
                 if (kelas && nama) {
-                    parsedSiswa.push({ kelas, nis, nama, jk, menu, prestasi });
+                    parsedSiswa.push({ kelas, nis, nama, jk, menu, prestasi, nisn });
                     uniqueKelas.add(kelas);
                 }
             });
@@ -2745,7 +2835,9 @@
                     'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
                     'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
                     'Label Nama Siswa', 'Label Sumatif Semester',
-                    'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester'
+                    'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
+                    'Login Siswa Aktif', 'Password Login Siswa',
+                    'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi'
                 ];
 
                 let dataPengaturan = {};
@@ -2799,8 +2891,229 @@
             });
         }
 
-        // Mulai inisialisasi aplikasi
-        initApp();
+        // Saat halaman pertama kali dibuka, cukup muat Pengaturan publik (logo, sekolah, saklar login siswa).
+        // Data siswa & nilai guru baru dimuat setelah Guru/Admin berhasil login (initApp).
+        loadPengaturan();
+
+        window.renderStudentPortalView = function () {
+            const user = window.appData.currentUser || {};
+            const portal = window.appData.studentPortal || {};
+            const settings = portal.settings || window.appData.pengaturan || {};
+
+            const namaEl = document.getElementById('student-portal-nama');
+            const identEl = document.getElementById('student-portal-identitas');
+            const rightEl = document.getElementById('student-portal-meta-right');
+            const subEl = document.getElementById('student-portal-school-subtitle');
+
+            if (subEl) subEl.textContent = `${settings['Nama Sekolah'] || 'Sekolah'} • Rekapitulasi Nilai Akademik`;
+            if (namaEl) namaEl.textContent = user.nama || '-';
+            if (identEl) {
+                identEl.innerHTML = `
+                    <span><strong>NIS:</strong> ${escapeHtml(user.nis || '-')}</span>
+                    ${user.nisn ? `<span>&bull;</span><span><strong>NISN:</strong> ${escapeHtml(user.nisn)}</span>` : ''}
+                    <span>&bull;</span><span><strong>Kelas:</strong> ${escapeHtml(user.kelas || '-')}</span>
+                    ${user.menu ? `<span>&bull;</span><span><strong>Menu:</strong> ${escapeHtml(user.menu)}</span>` : ''}
+                    ${user.prestasi ? `<span>&bull;</span><span><strong>Prestasi:</strong> ${escapeHtml(user.prestasi)}</span>` : ''}
+                `;
+            }
+            const kkmVal = settings['KKM'] !== undefined && settings['KKM'] !== '' ? parseFloat(settings['KKM']) : 75;
+            if (rightEl) {
+                rightEl.innerHTML = `
+                    <div><strong>Semester:</strong> ${escapeHtml(settings['Semester'] || '1 / Ganjil')}</div>
+                    <div><strong>Tahun Pelajaran:</strong> ${escapeHtml(settings['Tahun Pelajaran'] || '2026-2027')}</div>
+                    <div><strong>KKM / KKTP:</strong> ${isNaN(kkmVal) ? '-' : kkmVal}</div>
+                `;
+            }
+
+            const rawGrades = Array.isArray(portal.nilaiData) ? portal.nilaiData : [];
+            const mapelSet = new Set();
+            rawGrades.forEach(g => { if (g.mapel) mapelSet.add(g.mapel); });
+            const mapelList = Array.from(mapelSet).sort();
+
+            const filterSel = document.getElementById('student-portal-mapel-filter');
+            const selectedMapel = filterSel ? filterSel.value : '';
+            if (filterSel) {
+                const prev = filterSel.value;
+                filterSel.innerHTML = '<option value="">Semua Mata Pelajaran</option>';
+                mapelList.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.textContent = m;
+                    filterSel.appendChild(opt);
+                });
+                if (mapelList.includes(prev)) filterSel.value = prev;
+            }
+
+            const parseW = (v, d) => (v !== undefined && v !== null && v !== '' && !isNaN(v)) ? parseFloat(v) : d;
+            const bF = parseW(settings['Bobot Formatif'], 30) / 100;
+            const bM = parseW(settings['Bobot Sumatif Materi'], 40) / 100;
+            const bS = parseW(settings['Bobot Sumatif Semester'], 30) / 100;
+            const labelPsas = settings['Label Sumatif Semester'] || 'PSAS';
+            const showRincianTP = portal.showRincianTP !== false;
+            const showDeskripsi = portal.showDeskripsi !== false;
+
+            const filteredMapels = selectedMapel ? mapelList.filter(m => m === selectedMapel) : mapelList;
+            const mapelRows = filteredMapels.map((mapelName, idx) => {
+                let sumF = 0, cntF = 0, sumM = 0, cntM = 0, sumS = 0, cntS = 0;
+                const tpScores = new Array(10).fill(null);
+                let maxTp = 0;
+
+                rawGrades.filter(g => g.mapel === mapelName).forEach(g => {
+                    let sSum = 0, sCnt = 0;
+                    const arr = Array.isArray(g.scores) ? g.scores : [];
+                    arr.forEach(v => {
+                        if (v !== '' && v !== null && !isNaN(v)) {
+                            sSum += parseFloat(v);
+                            sCnt++;
+                        }
+                    });
+                    const ases = String(g.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    if (ases.includes('bab') || ases.includes('lingkupmateri')) {
+                        for (let j = 0; j < Math.min(10, arr.length); j++) {
+                            if (arr[j] !== '' && arr[j] !== null && !isNaN(arr[j])) {
+                                tpScores[j] = parseFloat(arr[j]);
+                                if (j + 1 > maxTp) maxTp = j + 1;
+                            }
+                        }
+                    }
+                    if (sCnt > 0) {
+                        const avg = sSum / sCnt;
+                        if (ases.includes('formatif')) { sumF += avg; cntF++; }
+                        else if (ases.includes('bab') || ases.includes('lingkupmateri')) { sumM += avg; cntM++; }
+                        else if (ases.includes('semester')) { sumS += avg; cntS++; }
+                    }
+                });
+
+                const avgF = cntF > 0 ? sumF / cntF : null;
+                const avgM = cntM > 0 ? sumM / cntM : null;
+                const avgS = cntS > 0 ? sumS / cntS : null;
+
+                let finalNum = null;
+                if (avgF !== null || avgM !== null || avgS !== null) {
+                    let vw = 0;
+                    if (avgF !== null) vw += bF;
+                    if (avgM !== null) vw += bM;
+                    if (avgS !== null) vw += bS;
+                    finalNum = vw > 0 ? (((avgF || 0) * bF + (avgM || 0) * bM + (avgS || 0) * bS) / vw) : 0;
+                }
+
+                return { no: idx + 1, mapel: mapelName, avgF, tpScores, maxTp, avgM, avgS, finalNum };
+            });
+
+            let maxTpGlobal = 5;
+            mapelRows.forEach(r => { if (r.maxTp > maxTpGlobal) maxTpGlobal = r.maxTp; });
+            maxTpGlobal = Math.min(10, Math.max(5, maxTpGlobal));
+
+            const thead = document.getElementById('student-portal-thead');
+            const tbody = document.getElementById('student-portal-tbody');
+            if (thead) {
+                const tpTh = showRincianTP
+                    ? Array.from({ length: maxTpGlobal }, (_, i) => `<th class="rekap-col-tp">TP ${i + 1}</th>`).join('')
+                    : '';
+                thead.innerHTML = `
+                    <tr>
+                        <th rowspan="${showRincianTP ? 2 : 1}" style="width:45px;">No</th>
+                        <th rowspan="${showRincianTP ? 2 : 1}" style="text-align:left; min-width:170px;">Mata Pelajaran</th>
+                        <th rowspan="${showRincianTP ? 2 : 1}">Formatif (${Math.round(bF * 100)}%)</th>
+                        ${showRincianTP ? `<th colspan="${maxTpGlobal}">Rincian Nilai Sumatif</th>` : ''}
+                        <th rowspan="${showRincianTP ? 2 : 1}">Rata-rata Sumatif (${Math.round(bM * 100)}%)</th>
+                        <th rowspan="${showRincianTP ? 2 : 1}">${escapeHtml(labelPsas)} (${Math.round(bS * 100)}%)</th>
+                        <th rowspan="${showRincianTP ? 2 : 1}" style="color:var(--primary-color);">Nilai Akhir</th>
+                        <th rowspan="${showRincianTP ? 2 : 1}">Status KKM</th>
+                    </tr>
+                    ${showRincianTP ? `<tr>${tpTh}</tr>` : ''}
+                `;
+            }
+
+            const fmt = (v) => (v === null || v === undefined || isNaN(v)) ? '-' : (Number.isInteger(v) ? String(v) : Number(v).toFixed(1));
+
+            if (tbody) {
+                if (mapelRows.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="${showRincianTP ? 7 + maxTpGlobal : 7}" style="text-align:center; padding:28px; color:var(--text-muted);">Belum ada nilai yang dimasukkan oleh guru Anda.</td></tr>`;
+                } else {
+                    const detailMap = portal.detailAsesmen || {};
+                    tbody.innerHTML = mapelRows.map(r => {
+                        const tpCells = showRincianTP
+                            ? Array.from({ length: maxTpGlobal }, (_, j) => {
+                                const val = r.tpScores[j];
+                                const detList = detailMap[`${r.mapel}||Sumatif Akhir Bab||${j}`] || [];
+                                const detTip = detList.length > 0
+                                    ? detList.map(d => `${d.tipe}: ${d.nilai ?? '-'}`).join(' | ')
+                                    : '';
+                                const cls = (!isNaN(kkmVal) && val !== null && val < kkmVal) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
+                                return `<td class="${cls}" title="${escapeHtml(detTip)}">${fmt(val)}${detList.length > 1 ? `<div style="font-size:10px; color:var(--text-muted);">${detList.length} tipe</div>` : ''}</td>`;
+                            }).join('')
+                            : '';
+
+                        const isBelow = (!isNaN(kkmVal) && r.finalNum !== null && r.finalNum < kkmVal);
+                        const statusHtml = r.finalNum === null
+                            ? '<span style="color:var(--text-muted);">-</span>'
+                            : (isBelow
+                                ? '<span style="color:#ef4444; font-weight:700;">Perlu Bimbingan</span>'
+                                : '<span style="color:#10b981; font-weight:700;">Tuntas</span>');
+
+                        return `
+                            <tr>
+                                <td style="text-align:center;">${r.no}</td>
+                                <td style="font-weight:600;">${escapeHtml(r.mapel)}</td>
+                                <td class="rekap-col-score">${fmt(r.avgF)}</td>
+                                ${tpCells}
+                                <td class="rekap-col-score">${fmt(r.avgM)}</td>
+                                <td class="rekap-col-score">${fmt(r.avgS)}</td>
+                                <td class="rekap-col-score ${isBelow ? 'rekap-below-kkm' : ''}" style="${isBelow ? '' : 'color:var(--primary-color);'}">${fmt(r.finalNum)}</td>
+                                <td style="text-align:center;">${statusHtml}</td>
+                            </tr>
+                        `;
+                    }).join('');
+                }
+            }
+
+            // KPIs
+            const validFinals = mapelRows.map(r => r.finalNum).filter(v => v !== null && !isNaN(v));
+            const overallAvg = validFinals.length > 0 ? validFinals.reduce((a, b) => a + b, 0) / validFinals.length : null;
+            const passedCount = validFinals.filter(v => isNaN(kkmVal) || v >= kkmVal).length;
+            if (document.getElementById('student-kpi-mapel')) document.getElementById('student-kpi-mapel').textContent = mapelList.length;
+            if (document.getElementById('student-kpi-rata')) document.getElementById('student-kpi-rata').textContent = overallAvg !== null ? overallAvg.toFixed(1) : '-';
+            if (document.getElementById('student-kpi-kkm')) {
+                document.getElementById('student-kpi-kkm').textContent = validFinals.length > 0 ? `${passedCount} / ${validFinals.length} Tuntas` : '-';
+            }
+
+            // Narasi Card
+            const narasiCard = document.getElementById('student-portal-narasi-card');
+            if (narasiCard) {
+                const n = portal.narasi || {};
+                if (showDeskripsi && (n.tertinggi || n.terendah)) {
+                    narasiCard.style.display = 'block';
+                    document.getElementById('student-portal-narasi-tinggi').textContent = n.tertinggi || '-';
+                    document.getElementById('student-portal-narasi-rendah').textContent = n.terendah || '-';
+                } else {
+                    narasiCard.style.display = 'none';
+                }
+            }
+        };
+
+        window.refreshStudentPortalGrades = function () {
+            const creds = window.appData.studentCreds;
+            if (!creds || !creds.nama || !creds.nisn) return;
+            Swal.fire({ title: 'Memuat Nilai...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (res && res.success) {
+                        window.appData.currentUser = res.user;
+                        window.appData.studentPortal = res.portalData;
+                        window.renderStudentPortalView();
+                        Swal.fire({ icon: 'success', title: 'Diperbarui', timer: 1200, showConfirmButton: false });
+                    } else {
+                        Swal.fire('Info', (res && res.message) || 'Gagal memuat ulang nilai.', 'warning');
+                    }
+                })
+                .withFailureHandler(() => {
+                    Swal.close();
+                    Swal.fire('Error', 'Gagal terhubung ke server.', 'error');
+                })
+                .verifyStudentLogin(creds.nama, creds.nisn);
+        };
 
         // ==========================================
         // LOGIKA CRUD DATA SISWA
@@ -2815,6 +3128,7 @@
             const wsData = window.appData.siswa.map(s => ({
                 'Kelas': s.kelas,
                 'NIS': s.nis,
+                'NISN': s.nisn || '',
                 'Nama Siswa': s.nama,
                 'Jenis Kelamin': s.jk,
                 'Menu': s.menu || '',
@@ -2850,6 +3164,8 @@
 
             document.getElementById('siswaKelas').value = siswa.kelas;
             document.getElementById('siswaNis').value = siswa.nis;
+            const nisnEl = document.getElementById('siswaNisn');
+            if (nisnEl) nisnEl.value = siswa.nisn || '';
             document.getElementById('siswaNama').value = siswa.nama;
             // set jk
             const jkOpt = siswa.jk.toUpperCase() === 'L' || siswa.jk.toUpperCase() === 'LAKI-LAKI' ? 'L' : 'P';
@@ -2872,6 +3188,7 @@
             const jk = document.getElementById('siswaJk').value;
             const menu = document.getElementById('siswaMenu').value.trim();
             const prestasi = document.getElementById('siswaPrestasi')?.value.trim() || '';
+            const nisn = document.getElementById('siswaNisn')?.value.trim() || '';
 
             if (!kelas || !nis || !nama || !jk || !menu) {
                 Swal.fire({ title: 'Perhatian', text: 'Mohon lengkapi semua data!', icon: 'warning' });
@@ -2886,7 +3203,7 @@
             btnSimpan.textContent = 'Menyimpan...';
             btnSimpan.disabled = true;
 
-            const data = { kelas, nis, nama, jk, menu, prestasi };
+            const data = { kelas, nis, nama, jk, menu, prestasi, nisn };
 
             if (mode === 'add') {
                 if (typeof google !== 'undefined' && google.script) {

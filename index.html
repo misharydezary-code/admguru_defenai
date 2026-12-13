@@ -83,14 +83,24 @@
                 </div>
 
                 <h2>Welcome Back!</h2>
-                <p class="login-subtitle">Silakan masuk ke akun Anda</p>
+                <p class="login-subtitle" id="login-subtitle-text">Silakan masuk ke akun Anda</p>
+
+                <div id="login-mode-tabs" class="login-mode-tabs" style="display: none;">
+                    <button type="button" class="login-mode-btn active" id="login-tab-staff" onclick="setLoginMode('staff')">
+                        👨‍🏫 Guru / Admin
+                    </button>
+                    <button type="button" class="login-mode-btn" id="login-tab-student" onclick="setLoginMode('student')">
+                        🎓 Siswa / Santri
+                    </button>
+                </div>
+
                 <form id="login-form">
                     <div class="form-group">
-                        <label>Username</label>
+                        <label id="login-username-label">Username</label>
                         <input type="text" id="login-username" required placeholder="Masukkan username (admin)">
                     </div>
                     <div class="form-group">
-                        <label>Password</label>
+                        <label id="login-password-label">Password</label>
                         <input type="password" id="login-password" required placeholder="Masukkan password (admin123)">
                     </div>
                     <button type="submit" class="btn-primary w-100 login-btn" id="btn-login-submit">
@@ -204,6 +214,85 @@
 
             <!-- Dynamic Views Container -->
             <div class="content-area" id="content-area">
+
+                <!-- Portal Nilai Siswa (Khusus Akun Siswa) -->
+                <div class="view-section" id="portal-siswa">
+                    <div class="page-header" style="margin-bottom: 20px;">
+                        <div>
+                            <h1>Portal Nilai Siswa</h1>
+                            <p class="subtitle" id="student-portal-school-subtitle">Rekapitulasi capaian nilai Anda</p>
+                        </div>
+                        <div class="action-group" style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button type="button" class="btn-secondary" onclick="refreshStudentPortalGrades()">
+                                🔄 Muat Ulang Nilai
+                            </button>
+                            <button type="button" class="btn-primary" onclick="window.print()">
+                                🖨️ Cetak Rapor Nilai
+                            </button>
+                            <button type="button" class="btn-secondary" style="color: #ef4444; border-color: rgba(239,68,68,0.4);" onclick="logout()">
+                                🚪 Keluar
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card" style="margin-bottom: 18px; padding: 18px 22px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+                            <div>
+                                <div style="font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Profil Peserta Didik</div>
+                                <h2 id="student-portal-nama" style="margin: 4px 0 6px 0; font-size: 20px;">-</h2>
+                                <div id="student-portal-identitas" style="font-size: 13px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 10px;"></div>
+                            </div>
+                            <div id="student-portal-meta-right" style="font-size: 13px; text-align: right; color: var(--text-muted);"></div>
+                        </div>
+                    </div>
+
+                    <div class="stats-grid" style="margin-bottom: 18px;">
+                        <div class="stat-card">
+                            <h3>Total Mata Pelajaran</h3>
+                            <div class="value" id="student-kpi-mapel">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <h3>Rata-rata Nilai Akhir</h3>
+                            <div class="value" id="student-kpi-rata">-</div>
+                        </div>
+                        <div class="stat-card">
+                            <h3>Status Ketuntasan (KKM)</h3>
+                            <div class="value" id="student-kpi-kkm" style="font-size: 18px;">-</div>
+                        </div>
+                    </div>
+
+                    <div class="filter-card" style="margin-bottom: 18px;">
+                        <div class="form-group" style="margin: 0; flex: 1;">
+                            <label>Filter Mata Pelajaran</label>
+                            <select id="student-portal-mapel-filter" onchange="renderStudentPortalView()">
+                                <option value="">Semua Mata Pelajaran</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card">
+                        <div class="table-responsive">
+                            <table class="data-table rekap-standar-table" id="student-portal-table">
+                                <thead id="student-portal-thead"></thead>
+                                <tbody id="student-portal-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card mt-24" id="student-portal-narasi-card" style="display: none;">
+                        <h3 style="margin-bottom: 12px; font-size: 15px;">📝 Deskripsi Capaian Kompetensi</h3>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+                            <div style="padding: 12px; border-radius: 10px; background: var(--muted-bg); border: 1px solid var(--border-color);">
+                                <div style="font-size: 12px; font-weight: 700; color: #10b981; margin-bottom: 6px;">Capaian Tertinggi</div>
+                                <div id="student-portal-narasi-tinggi" style="font-size: 13px; line-height: 1.5;">-</div>
+                            </div>
+                            <div style="padding: 12px; border-radius: 10px; background: var(--muted-bg); border: 1px solid var(--border-color);">
+                                <div style="font-size: 12px; font-weight: 700; color: #f59e0b; margin-bottom: 6px;">Capaian yang Perlu Penguatan</div>
+                                <div id="student-portal-narasi-rendah" style="font-size: 13px; line-height: 1.5;">-</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
                 <!-- Dashboard View -->
                 <div class="view-section active" id="dashboard">
@@ -1519,6 +1608,40 @@
                                     <label>Bobot PSAS / Sumatif Semester (%)</label>
                                     <input type="number" id="setting-Bobot Sumatif Semester" min="0" max="100" step="any" placeholder="30">
                                     <small style="display:block; margin-top:4px; color:var(--text-light); font-size:12px;">Total ketiga bobot harus tepat 100%.</small>
+                                </div>
+
+                                <hr class="full-width"
+                                    style="border:0; border-top:1px solid var(--border-color); margin:12px 0;">
+
+                                <div class="form-group">
+                                    <label>Portal Login Siswa (Untuk Melihat Nilai)</label>
+                                    <select id="setting-Login Siswa Aktif">
+                                        <option value="Nonaktif">Nonaktif (Hanya Guru &amp; Admin)</option>
+                                        <option value="Aktif">Aktif (Siswa Bisa Login)</option>
+                                    </select>
+                                    <small style="display:block; margin-top:4px; color:var(--text-light); font-size:12px;">Siswa login menggunakan Nama Lengkap sebagai username dan NISN sebagai password.</small>
+                                </div>
+                                <div class="form-group">
+                                    <label>Sumber Password Login Siswa</label>
+                                    <select id="setting-Password Login Siswa">
+                                        <option value="NISN atau NIS">NISN (Fallback ke NIS jika NISN kosong)</option>
+                                        <option value="NISN Wajib">Wajib Kolom NISN</option>
+                                        <option value="Gunakan NIS">Gunakan Kolom NIS</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Tampilkan Rincian Nilai TP ke Siswa</label>
+                                    <select id="setting-Siswa Tampil Rincian TP">
+                                        <option value="Ya">Ya, Tampilkan Nilai per TP</option>
+                                        <option value="Tidak">Tidak, Hanya Ringkasan Komponen</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Tampilkan Deskripsi Capaian ke Siswa</label>
+                                    <select id="setting-Siswa Tampil Deskripsi">
+                                        <option value="Ya">Ya, Tampilkan Deskripsi</option>
+                                        <option value="Tidak">Tidak</option>
+                                    </select>
                                 </div>
 
                                 <hr class="full-width"
@@ -3087,6 +3210,10 @@
                     <div class="form-group full-width">
                         <label>NIS</label>
                         <input type="text" id="siswaNis" placeholder="Nomor Induk Siswa" required>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>NISN (Opsional — Password Login Siswa)</label>
+                        <input type="text" id="siswaNisn" placeholder="Nomor Induk Siswa Nasional (opsional)">
                     </div>
                     <div class="form-group full-width">
                         <label>Nama Lengkap</label>
