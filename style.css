@@ -2983,3 +2983,51 @@
         text-transform: uppercase;
         display: inline-block;
     }
+
+    .login-student-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-bottom: 14px;
+    }
+
+    .login-student-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+    @media (max-width: 480px) {
+        .login-student-row {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .login-pass-wrapper {
+        position: relative;
+        display: flex;
+        align-items: center;
+    }
+
+    .login-pass-wrapper input {
+        width: 100%;
+        padding-right: 42px;
+    }
+
+    .login-pass-toggle {
+        position: absolute;
+        right: 10px;
+        background: transparent;
+        border: none;
+        cursor: pointer;
+        font-size: 16px;
+        line-height: 1;
+        padding: 4px;
+        color: var(--text-muted);
+        opacity: 0.8;
+        transition: opacity 0.2s ease;
+    }
+
+    .login-pass-toggle:hover {
+        opacity: 1;
+    }

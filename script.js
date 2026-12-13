@@ -77,6 +77,186 @@
         const mainApp = document.getElementById('main-app');
         const btnLoginSubmit = document.getElementById('btn-login-submit');
         window.appData.loginMode = 'staff';
+        window.appData.studentDirectory = null;
+
+        window.toggleLoginPassword = function () {
+            const passInput = document.getElementById('login-password');
+            const btn = document.getElementById('btn-toggle-login-pass');
+            if (!passInput) return;
+            const show = passInput.type === 'password';
+            passInput.type = show ? 'text' : 'password';
+            if (btn) {
+                btn.textContent = show ? '🙈' : '👁️';
+                btn.title = show ? 'Sembunyikan Password' : 'Tampilkan Password';
+            }
+        };
+
+        function populateStudentKelasOptions() {
+            const kelasSelect = document.getElementById('login-student-kelas');
+            const menuSelect = document.getElementById('login-student-menu');
+            const menuGroup = document.getElementById('login-student-menu-group');
+            const namaSelect = document.getElementById('login-student-nama');
+            const dir = Array.isArray(window.appData.studentDirectory) ? window.appData.studentDirectory : [];
+            if (!kelasSelect) return;
+
+            const uniqueKelas = Array.from(new Set(dir.map(s => s.kelas).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id'));
+            kelasSelect.innerHTML = '';
+            if (uniqueKelas.length === 0) {
+                kelasSelect.innerHTML = '<option value="">Belum ada data siswa</option>';
+                kelasSelect.disabled = true;
+            } else {
+                kelasSelect.innerHTML = '<option value="">-- Pilih Kelas --</option>';
+                uniqueKelas.forEach(k => {
+                    const opt = document.createElement('option');
+                    opt.value = k;
+                    opt.textContent = k;
+                    kelasSelect.appendChild(opt);
+                });
+                kelasSelect.disabled = false;
+            }
+
+            const hasAnyMenu = dir.some(s => s.menu && s.menu.trim() !== '');
+            const hideMenu = document.body.classList.contains('hide-menu-filter') || !hasAnyMenu;
+            if (menuGroup) menuGroup.style.display = hideMenu ? 'none' : '';
+            const rowWrap = menuGroup ? menuGroup.parentElement : null;
+            if (rowWrap) rowWrap.style.gridTemplateColumns = hideMenu ? '1fr' : '';
+
+            if (menuSelect) {
+                menuSelect.innerHTML = '<option value="">Semua Menu</option>';
+                menuSelect.disabled = true;
+            }
+            if (namaSelect) {
+                namaSelect.innerHTML = '<option value="">Pilih kelas terlebih dahulu...</option>';
+                namaSelect.disabled = true;
+            }
+        }
+
+        function populateStudentMenuOptions() {
+            const kelasSelect = document.getElementById('login-student-kelas');
+            const menuSelect = document.getElementById('login-student-menu');
+            const menuGroup = document.getElementById('login-student-menu-group');
+            const dir = Array.isArray(window.appData.studentDirectory) ? window.appData.studentDirectory : [];
+            if (!kelasSelect || !menuSelect) return;
+
+            const selectedKelas = kelasSelect.value;
+            if (!selectedKelas) {
+                menuSelect.innerHTML = '<option value="">Semua Menu</option>';
+                menuSelect.disabled = true;
+                return;
+            }
+
+            const menusForClass = Array.from(new Set(
+                dir.filter(s => s.kelas === selectedKelas && s.menu).map(s => s.menu)
+            )).sort((a, b) => a.localeCompare(b, 'id'));
+
+            const hideGlobalMenu = document.body.classList.contains('hide-menu-filter');
+            const hasAnyMenuInDir = dir.some(s => s.menu && s.menu.trim() !== '');
+            if (menuGroup) {
+                const showMenuGroup = !hideGlobalMenu && hasAnyMenuInDir;
+                menuGroup.style.display = showMenuGroup ? '' : 'none';
+                if (menuGroup.parentElement) {
+                    menuGroup.parentElement.style.gridTemplateColumns = showMenuGroup ? '' : '1fr';
+                }
+            }
+
+            menuSelect.innerHTML = '<option value="">Semua Menu</option>';
+            menusForClass.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m;
+                opt.textContent = m;
+                menuSelect.appendChild(opt);
+            });
+            menuSelect.disabled = menusForClass.length === 0;
+        }
+
+        function populateStudentNamaOptions() {
+            const kelasSelect = document.getElementById('login-student-kelas');
+            const menuSelect = document.getElementById('login-student-menu');
+            const namaSelect = document.getElementById('login-student-nama');
+            const dir = Array.isArray(window.appData.studentDirectory) ? window.appData.studentDirectory : [];
+            if (!kelasSelect || !namaSelect) return;
+
+            const selectedKelas = kelasSelect.value;
+            const selectedMenu = (menuSelect && !menuSelect.disabled) ? menuSelect.value : '';
+
+            if (!selectedKelas) {
+                namaSelect.innerHTML = '<option value="">Pilih kelas terlebih dahulu...</option>';
+                namaSelect.disabled = true;
+                return;
+            }
+
+            const filtered = dir.filter(s => {
+                if (s.kelas !== selectedKelas) return false;
+                if (selectedMenu && s.menu !== selectedMenu) return false;
+                return true;
+            }).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
+            namaSelect.innerHTML = '';
+            if (filtered.length === 0) {
+                namaSelect.innerHTML = '<option value="">Tidak ada siswa pada filter ini</option>';
+                namaSelect.disabled = true;
+                return;
+            }
+
+            namaSelect.innerHTML = '<option value="">-- Pilih Nama Anda --</option>';
+            filtered.forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s.nama;
+                opt.textContent = (s.menu && !selectedMenu) ? `${s.nama} (${s.menu})` : s.nama;
+                namaSelect.appendChild(opt);
+            });
+            namaSelect.disabled = false;
+        }
+
+        function loadStudentLoginDirectory(forceReload = false) {
+            if (!forceReload && Array.isArray(window.appData.studentDirectory)) {
+                populateStudentKelasOptions();
+                return;
+            }
+            const kelasSelect = document.getElementById('login-student-kelas');
+            const menuSelect = document.getElementById('login-student-menu');
+            const namaSelect = document.getElementById('login-student-nama');
+            if (kelasSelect) {
+                kelasSelect.innerHTML = '<option value="">Memuat daftar kelas...</option>';
+                kelasSelect.disabled = true;
+            }
+            if (menuSelect) {
+                menuSelect.innerHTML = '<option value="">Semua Menu</option>';
+                menuSelect.disabled = true;
+            }
+            if (namaSelect) {
+                namaSelect.innerHTML = '<option value="">Menunggu daftar kelas...</option>';
+                namaSelect.disabled = true;
+            }
+
+            if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (res && res.success) {
+                        window.appData.studentDirectory = Array.isArray(res.students) ? res.students : [];
+                        populateStudentKelasOptions();
+                    } else {
+                        window.appData.studentDirectory = null;
+                        if (kelasSelect) kelasSelect.innerHTML = '<option value="">Tidak dapat memuat daftar</option>';
+                        if (res && res.message) {
+                            Swal.fire('Info', res.message, 'warning');
+                        }
+                    }
+                })
+                .withFailureHandler(() => {
+                    window.appData.studentDirectory = null;
+                    if (kelasSelect) kelasSelect.innerHTML = '<option value="">Gagal memuat daftar</option>';
+                })
+                .getStudentLoginDirectory();
+        }
+
+        document.getElementById('login-student-kelas')?.addEventListener('change', () => {
+            populateStudentMenuOptions();
+            populateStudentNamaOptions();
+        });
+        document.getElementById('login-student-menu')?.addEventListener('change', () => {
+            populateStudentNamaOptions();
+        });
 
         window.setLoginMode = function (mode) {
             const isStudent = mode === 'student';
@@ -84,23 +264,34 @@
 
             const tabStaff = document.getElementById('login-tab-staff');
             const tabStudent = document.getElementById('login-tab-student');
-            const userLabel = document.getElementById('login-username-label');
+            const staffFields = document.getElementById('login-staff-fields');
+            const studentFields = document.getElementById('login-student-fields');
             const passLabel = document.getElementById('login-password-label');
             const userInput = document.getElementById('login-username');
             const passInput = document.getElementById('login-password');
+            const kelasSelect = document.getElementById('login-student-kelas');
+            const namaSelect = document.getElementById('login-student-nama');
             const subText = document.getElementById('login-subtitle-text');
 
             if (tabStaff) tabStaff.classList.toggle('active', !isStudent);
             if (tabStudent) tabStudent.classList.toggle('active', isStudent);
+            if (staffFields) staffFields.style.display = isStudent ? 'none' : '';
+            if (studentFields) studentFields.style.display = isStudent ? 'flex' : 'none';
+
+            if (userInput) userInput.required = !isStudent;
+            if (kelasSelect) kelasSelect.required = isStudent;
+            if (namaSelect) namaSelect.required = isStudent;
+            if (passInput) passInput.value = '';
 
             if (isStudent) {
-                if (userLabel) userLabel.textContent = 'Nama Lengkap Siswa';
-                if (passLabel) passLabel.textContent = 'NISN / NIS';
-                if (userInput) userInput.placeholder = 'Masukkan nama lengkap sesuai data sekolah';
-                if (passInput) passInput.placeholder = 'Masukkan NISN (atau NIS)';
-                if (subText) subText.textContent = 'Masuk sebagai Siswa untuk melihat nilai Anda';
+                const passMode = String((window.appData.pengaturan && window.appData.pengaturan['Password Login Siswa']) || 'NISN atau NIS').trim();
+                const passLabelText = passMode === 'NISN Wajib' ? 'Password (NISN)' : (passMode === 'Gunakan NIS' ? 'Password (NIS)' : 'Password (NISN / NIS)');
+                const passPlaceholder = passMode === 'NISN Wajib' ? 'Masukkan NISN Anda' : (passMode === 'Gunakan NIS' ? 'Masukkan NIS Anda' : 'Masukkan NISN atau NIS Anda');
+                if (passLabel) passLabel.textContent = passLabelText;
+                if (passInput) passInput.placeholder = passPlaceholder;
+                if (subText) subText.textContent = 'Pilih kelas, menu, dan nama Anda lalu masukkan NISN/NIS';
+                loadStudentLoginDirectory();
             } else {
-                if (userLabel) userLabel.textContent = 'Username';
                 if (passLabel) passLabel.textContent = 'Password';
                 if (userInput) userInput.placeholder = 'Masukkan username (admin)';
                 if (passInput) passInput.placeholder = 'Masukkan password (admin123)';
@@ -111,9 +302,14 @@
         if (loginForm) {
             loginForm.addEventListener('submit', (e) => {
                 e.preventDefault();
-                const user = document.getElementById('login-username').value;
-                const pass = document.getElementById('login-password').value;
                 const isStudentMode = window.appData.loginMode === 'student';
+                const kelasVal = isStudentMode ? (document.getElementById('login-student-kelas')?.value || '').trim() : '';
+                const menuEl = document.getElementById('login-student-menu');
+                const menuVal = (isStudentMode && menuEl && !menuEl.disabled) ? (menuEl.value || '').trim() : '';
+                const user = isStudentMode
+                    ? (document.getElementById('login-student-nama')?.value || '').trim()
+                    : (document.getElementById('login-username')?.value || '');
+                const pass = document.getElementById('login-password').value;
 
                 if (isStudentMode) {
                     const statusRaw = String((window.appData.pengaturan && window.appData.pengaturan['Login Siswa Aktif']) || 'Nonaktif').trim().toLowerCase();
@@ -121,6 +317,10 @@
                     if (!isEnabled) {
                         Swal.fire('Akses Ditutup', 'Fitur Login Siswa saat ini dinonaktifkan oleh Admin.', 'warning');
                         window.setLoginMode('staff');
+                        return;
+                    }
+                    if (!kelasVal || !user || !String(pass || '').trim()) {
+                        Swal.fire('Lengkapi Data', 'Silakan pilih Kelas, Nama Siswa, dan isi NISN/NIS terlebih dahulu.', 'warning');
                         return;
                     }
                 }
@@ -141,7 +341,7 @@
 
                         if (isStudentMode || String(window.appData.currentUser.role || '').toLowerCase() === 'siswa') {
                             window.appData.studentPortal = res.portalData || null;
-                            window.appData.studentCreds = { nama: user, nisn: pass };
+                            window.appData.studentCreds = { nama: user, nisn: pass, kelas: kelasVal, menu: menuVal };
                             window.renderStudentPortalView();
                         } else {
                             // Muat data sekolah hanya setelah Admin/Guru berhasil login
@@ -178,7 +378,7 @@
                     google.script.run
                         .withSuccessHandler(onSuccessLogin)
                         .withFailureHandler(onFailureLogin)
-                        .verifyStudentLogin(user, pass);
+                        .verifyStudentLogin(user, pass, kelasVal, menuVal);
                 } else {
                     google.script.run
                         .withSuccessHandler(onSuccessLogin)
@@ -263,16 +463,35 @@
 
                         const userInput = document.getElementById('login-username');
                         const passInput = document.getElementById('login-password');
+                        const toggleBtn = document.getElementById('btn-toggle-login-pass');
+                        const kelasSelect = document.getElementById('login-student-kelas');
+                        const menuSelect = document.getElementById('login-student-menu');
+                        const namaSelect = document.getElementById('login-student-nama');
                         if (userInput) userInput.value = '';
-                        if (passInput) passInput.value = '';
+                        if (passInput) {
+                            passInput.value = '';
+                            passInput.type = 'password';
+                        }
+                        if (toggleBtn) {
+                            toggleBtn.textContent = '👁️';
+                            toggleBtn.title = 'Tampilkan Password';
+                        }
+                        if (kelasSelect) kelasSelect.value = '';
+                        if (menuSelect) menuSelect.value = '';
+                        if (namaSelect) namaSelect.value = '';
 
                         window.appData.currentUser = null;
                         window.appData.studentPortal = null;
                         window.appData.studentCreds = null;
+                        window.appData.studentDirectory = null;
                         window.appData.siswa = [];
                         window.appData.nilaiData = [];
                         window.appData.currentScores = {};
                         window.appData.narasiCache = {};
+
+                        if (window.appData.loginMode === 'student') {
+                            window.setLoginMode('student');
+                        }
                     }
                 }
             });
@@ -3112,7 +3331,7 @@
                     Swal.close();
                     Swal.fire('Error', 'Gagal terhubung ke server.', 'error');
                 })
-                .verifyStudentLogin(creds.nama, creds.nisn);
+                .verifyStudentLogin(creds.nama, creds.nisn, creds.kelas || '', creds.menu || '');
         };
 
         // ==========================================

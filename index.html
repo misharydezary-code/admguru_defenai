@@ -95,13 +95,44 @@
                 </div>
 
                 <form id="login-form">
-                    <div class="form-group">
-                        <label id="login-username-label">Username</label>
-                        <input type="text" id="login-username" required placeholder="Masukkan username (admin)">
+                    <div id="login-staff-fields">
+                        <div class="form-group">
+                            <label id="login-username-label">Username</label>
+                            <input type="text" id="login-username" required placeholder="Masukkan username (admin)">
+                        </div>
                     </div>
+
+                    <div id="login-student-fields" class="login-student-fields" style="display: none;">
+                        <div class="login-student-row">
+                            <div class="form-group">
+                                <label for="login-student-kelas">Kelas</label>
+                                <select id="login-student-kelas">
+                                    <option value="">Memuat kelas...</option>
+                                </select>
+                            </div>
+                            <div class="form-group" id="login-student-menu-group">
+                                <label for="login-student-menu" class="menu-filter-label">Menu</label>
+                                <select id="login-student-menu" disabled>
+                                    <option value="">Semua Menu</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="login-student-nama">Nama Lengkap Siswa</label>
+                            <select id="login-student-nama" disabled>
+                                <option value="">Pilih kelas terlebih dahulu...</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <div class="form-group">
-                        <label id="login-password-label">Password</label>
-                        <input type="password" id="login-password" required placeholder="Masukkan password (admin123)">
+                        <label id="login-password-label" for="login-password">Password</label>
+                        <div class="login-pass-wrapper">
+                            <input type="password" id="login-password" required placeholder="Masukkan password (admin123)">
+                            <button type="button" id="btn-toggle-login-pass" class="login-pass-toggle" onclick="toggleLoginPassword()" title="Tampilkan / Sembunyikan Password" aria-label="Tampilkan Password">
+                                👁️
+                            </button>
+                        </div>
                     </div>
                     <button type="submit" class="btn-primary w-100 login-btn" id="btn-login-submit">
                         <span class="icon">🔓</span> Login Sekarang
