@@ -277,8 +277,10 @@
 
         if (btnPrev) {
             btnPrev.addEventListener('click', () => {
-                window.appData.siswaPage--;
-                renderDataSiswa(document.getElementById('datasiswa-kelas').value);
+                if (window.appData.siswaPage > 1) {
+                    window.appData.siswaPage--;
+                    renderDataSiswa(document.getElementById('datasiswa-kelas').value);
+                }
             });
         }
 
@@ -294,8 +296,10 @@
 
         if (g7BtnPrev) {
             g7BtnPrev.addEventListener('click', () => {
-                window.appData.g7Page--;
-                renderG7Students(document.getElementById('g7-kelas').value);
+                if (window.appData.g7Page > 1) {
+                    window.appData.g7Page--;
+                    renderG7Students(document.getElementById('g7-kelas').value);
+                }
             });
         }
 
@@ -1737,20 +1741,21 @@
                 const pages = document.getElementById('datasiswa-pages');
                 const btnPrev = document.getElementById('datasiswa-prev');
                 const btnNext = document.getElementById('datasiswa-next');
-                if (info) info.textContent = 'Menampilkan 0 data';
-                if (pages) pages.innerHTML = '';
+                if (info) info.textContent = 'Menampilkan 0-0 dari 0 data';
+                if (pages) pages.textContent = 'Halaman 1 dari 1';
                 if (btnPrev) btnPrev.disabled = true;
                 if (btnNext) btnNext.disabled = true;
                 return;
             }
 
-            // Pagination Logic
-            const totalPages = Math.ceil(siswa.length / window.appData.siswaPerPage);
+            // Pagination Logic (maksimal 10 data per halaman)
+            const perPage = window.appData.siswaPerPage || 10;
+            const totalPages = Math.ceil(siswa.length / perPage) || 1;
             if (window.appData.siswaPage > totalPages) window.appData.siswaPage = totalPages;
             if (window.appData.siswaPage < 1) window.appData.siswaPage = 1;
 
-            const startIndex = (window.appData.siswaPage - 1) * window.appData.siswaPerPage;
-            const endIndex = startIndex + window.appData.siswaPerPage;
+            const startIndex = (window.appData.siswaPage - 1) * perPage;
+            const endIndex = startIndex + perPage;
             const paginatedSiswa = siswa.slice(startIndex, endIndex);
 
             let html = '';
@@ -1865,20 +1870,21 @@
                 const pages = document.getElementById('g7-pages');
                 const btnPrev = document.getElementById('g7-prev');
                 const btnNext = document.getElementById('g7-next');
-                if (info) info.textContent = 'Menampilkan 0 data';
-                if (pages) pages.innerHTML = '';
+                if (info) info.textContent = 'Menampilkan 0-0 dari 0 data';
+                if (pages) pages.textContent = 'Halaman 1 dari 1';
                 if (btnPrev) btnPrev.disabled = true;
                 if (btnNext) btnNext.disabled = true;
                 return;
             }
 
-            // Pagination Logic
-            const totalPages = Math.ceil(siswa.length / window.appData.g7PerPage);
+            // Pagination Logic (maksimal 10 data per halaman)
+            const g7PerPage = window.appData.g7PerPage || 10;
+            const totalPages = Math.ceil(siswa.length / g7PerPage) || 1;
             if (window.appData.g7Page > totalPages) window.appData.g7Page = totalPages;
             if (window.appData.g7Page < 1) window.appData.g7Page = 1;
 
-            const startIndex = (window.appData.g7Page - 1) * window.appData.g7PerPage;
-            const endIndex = startIndex + window.appData.g7PerPage;
+            const startIndex = (window.appData.g7Page - 1) * g7PerPage;
+            const endIndex = startIndex + g7PerPage;
             const paginatedSiswa = siswa.slice(startIndex, endIndex);
 
             let html = '';
@@ -3113,6 +3119,12 @@
                 tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:32px; color:var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
                 window.appData.currentRekapNilai = [];
                 window.appData.currentRekapExport = null;
+                if (document.getElementById('rekap-nilai-info')) {
+                    document.getElementById('rekap-nilai-info').innerText = 'Menampilkan 0-0 dari 0 data';
+                    document.getElementById('rekap-nilai-pages').innerText = 'Halaman 1 dari 1';
+                    document.getElementById('rekap-nilai-prev').disabled = true;
+                    document.getElementById('rekap-nilai-next').disabled = true;
+                }
                 return;
             }
 
@@ -4739,7 +4751,13 @@
         const search = document.getElementById('rapor-search')?.value.toLowerCase().trim();
 
         if (!kelas || !mapel) {
-            tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 24px; color: var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 24px; color: var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
+            if (document.getElementById('rapor-info')) {
+                document.getElementById('rapor-info').textContent = 'Menampilkan 0-0 dari 0 data';
+                document.getElementById('rapor-pages').textContent = 'Halaman 1 dari 1';
+                document.getElementById('rapor-prev').disabled = true;
+                document.getElementById('rapor-next').disabled = true;
+            }
             return;
         }
 
