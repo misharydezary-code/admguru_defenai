@@ -3202,6 +3202,78 @@
         </div>
     </div>
 
+    <!-- Modal Pilih Tipe Asesmen per TP -->
+    <div class="modal-overlay" id="modalPilihAsesmenTP">
+        <div class="modal-container" style="max-width: 680px;">
+            <div class="modal-header">
+                <h3 id="modalPilihAsesmenTitle">Pilih Tipe Asesmen TP</h3>
+                <button type="button" class="modal-close" onclick="closeModalPilihAsesmenTP()">&times;</button>
+            </div>
+            <div class="modal-body" style="max-height: 72vh; overflow-y: auto;">
+                <p id="modalPilihAsesmenDesc" style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;"></p>
+                <div id="modalPilihAsesmenGroups" class="asesmen-groups-wrapper"></div>
+
+                <div style="margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--border-color);">
+                    <label style="font-size: 13px; font-weight: 600; display: block; margin-bottom: 8px;">Tambah Tipe Asesmen Lainnya (Kustom)</label>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <select id="customAsesmenParadigm" style="flex: 1; min-width: 190px; padding: 8px 10px;">
+                            <option value="Assessment as Learning">Assessment as Learning (Formatif)</option>
+                            <option value="Assessment for Learning">Assessment for Learning (Formatif)</option>
+                            <option value="Assessment of Learning">Assessment of Learning (Sumatif)</option>
+                        </select>
+                        <input type="text" id="customAsesmenName" placeholder="Nama teknik, misal: Kuis Singkat / Produk"
+                            style="flex: 1.5; min-width: 200px; padding: 8px 10px;">
+                        <button type="button" class="btn-secondary" onclick="addCustomAsesmenType()">+ Tambah</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" onclick="closeModalPilihAsesmenTP()">Batal</button>
+                <button type="button" class="btn-primary" onclick="applyPilihAsesmenTP()">Terapkan Pilihan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Input Rincian Nilai per Tipe Asesmen TP -->
+    <div class="modal-overlay" id="modalRincianAsesmenTP">
+        <div class="modal-container" style="max-width: 960px; width: 95vw;">
+            <div class="modal-header">
+                <div>
+                    <h3 id="modalRincianTitle">Rincian Nilai Asesmen TP</h3>
+                    <div id="modalRincianSubtitle" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;"></div>
+                </div>
+                <button type="button" class="modal-close" onclick="closeModalRincianAsesmenTP()">&times;</button>
+            </div>
+            <div class="modal-body" style="max-height: 75vh; overflow-y: auto;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+                    <div id="modalRincianBadges" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+                    <input type="text" id="rincian-tp-search" placeholder="Cari nama siswa / NIS..."
+                        style="padding: 8px 12px; min-width: 220px;" oninput="renderRincianTPTable(true)">
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table grade-table" id="rincian-tp-table">
+                        <thead id="rincian-tp-thead"></thead>
+                        <tbody id="rincian-tp-tbody"></tbody>
+                    </table>
+                </div>
+
+                <div class="pagination" style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; flex-wrap: wrap; gap: 8px;">
+                    <span class="pagination-info" id="rincian-tp-info">Menampilkan 0-0 dari 0 data</span>
+                    <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                        <button type="button" class="btn-secondary" id="rincian-tp-prev" style="padding: 6px 12px;" disabled>Sebelumnya</button>
+                        <span class="pagination-pages" id="rincian-tp-pages" style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                        <button type="button" class="btn-secondary" id="rincian-tp-next" style="padding: 6px 12px;" disabled>Selanjutnya</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" onclick="closeModalRincianAsesmenTP()">Tutup</button>
+                <button type="button" class="btn-primary" onclick="closeModalRincianAsesmenTP(true)">✅ Terapkan Rata-rata ke Buku Nilai</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal removed -->
 
     <!-- Konfigurasi URL Backend Google Apps Script & Bridge Fetch API -->

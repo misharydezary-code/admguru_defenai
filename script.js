@@ -60,6 +60,9 @@
         userPage: 1,
         userPerPage: 10,
         currentTPs: [''],
+        currentTPAssessments: [[]],
+        currentDetailScores: {}, // { nis: { tpIdx: { 'Paradigma::Tipe': val } } }
+        rincianTPPage: 1,
         nilaiData: [], // Stores Buku Nilai from backend
         currentScores: {}, // Temporary map for synced scores { nis: [scores] }
         activeAsesmenTab: 'Formatif'
@@ -1374,19 +1377,472 @@
         }
 
         // ==========================================
-        // MANAJEMEN TP (BUKU NILAI)
+        // MANAJEMEN TP & MULTI-ASESMEN (BUKU NILAI)
         // ==========================================
+
+        const ASSESSMENT_CATALOG = {
+            'Formatif': [
+                {
+                    paradigm: 'Assessment as Learning',
+                    desc: 'Asesmen untuk refleksi diri murid dan refleksi proses pembelajaran',
+                    items: ['Jurnal Reflektif', 'Self-Assessment', 'Peer Assessment', 'Checklist Kemajuan Belajar']
+                },
+                {
+                    paradigm: 'Assessment for Learning',
+                    desc: 'Asesmen untuk perbaikan proses pembelajaran',
+                    items: ['Peta Konsep', 'Umpan Balik Formatif', 'Classroom Assessment Technique (CATs)', 'Observasi']
+                }
+            ],
+            'Sumatif': [
+                {
+                    paradigm: 'Assessment of Learning',
+                    desc: 'Asesmen mengukur capaian pembelajaran murid pada akhir pembelajaran',
+                    items: ['Tes Tertulis', 'Tes Lisan', 'Laporan', 'Penilaian Proyek', 'Portofolio']
+                }
+            ]
+        };
+
+        function makeAsesmenKey(paradigm, name) {
+            return paradigm ? `${paradigm}::${name}` : String(name || '');
+        }
+
+        function getAsesmenChipClass(paradigm) {
+            const p = String(paradigm || '').toLowerCase();
+            if (p.includes('as learning')) return 'asesmen-chip-as';
+            if (p.includes('for learning')) return 'asesmen-chip-for';
+            return 'asesmen-chip-of';
+        }
+
+        function ensureTPAssessmentsAligned() {
+            const len = (window.appData.currentTPs || []).length;
+            if (!Array.isArray(window.appData.currentTPAssessments)) {
+                window.appData.currentTPAssessments = [];
+            }
+            while (window.appData.currentTPAssessments.length < len) {
+                window.appData.currentTPAssessments.push([]);
+            }
+            if (window.appData.currentTPAssessments.length > len) {
+                window.appData.currentTPAssessments.length = len;
+            }
+        }
+
+        function recalculateTPFromDetails(tpIndex) {
+            ensureTPAssessmentsAligned();
+            const selectedTypes = window.appData.currentTPAssessments[tpIndex] || [];
+            if (selectedTypes.length === 0) return;
+
+            const details = window.appData.currentDetailScores || {};
+            const scoresMap = window.appData.currentScores || {};
+
+            const allNis = new Set([...Object.keys(details), ...Object.keys(scoresMap)]);
+            allNis.forEach(nis => {
+                const tpDetails = details[nis] && details[nis][tpIndex] ? details[nis][tpIndex] : null;
+                let sum = 0;
+                let count = 0;
+                if (tpDetails) {
+                    selectedTypes.forEach(t => {
+                        const key = makeAsesmenKey(t.paradigm, t.name);
+                        const val = tpDetails[key];
+                        if (val !== '' && val !== null && val !== undefined && !isNaN(val)) {
+                            sum += parseFloat(val);
+                            count++;
+                        }
+                    });
+                }
+
+                if (!scoresMap[nis]) scoresMap[nis] = [];
+                if (count > 0) {
+                    const avg = sum / count;
+                    scoresMap[nis][tpIndex] = Number.isInteger(avg) ? avg : Number(avg.toFixed(1));
+                } else if (selectedTypes.length >= 2 && tpDetails && Object.keys(tpDetails).length > 0) {
+                    scoresMap[nis][tpIndex] = '';
+                }
+            });
+        }
+
+        let activePickerTPIndex = 0;
+        let tempPickerSelected = [];
+
+        window.openModalPilihAsesmenTP = function (tpIndex) {
+            ensureTPAssessmentsAligned();
+            activePickerTPIndex = tpIndex;
+            tempPickerSelected = (window.appData.currentTPAssessments[tpIndex] || []).map(x => ({ ...x }));
+
+            const tpDesc = window.appData.currentTPs[tpIndex] || '-';
+            const titleEl = document.getElementById('modalPilihAsesmenTitle');
+            const descEl = document.getElementById('modalPilihAsesmenDesc');
+            if (titleEl) titleEl.textContent = `Pilih Tipe Asesmen — TP ${tpIndex + 1}`;
+            if (descEl) descEl.textContent = `TP ${tpIndex + 1}: ${tpDesc} (${window.appData.activeAsesmenTab})`;
+
+            const paradigmSel = document.getElementById('customAsesmenParadigm');
+            if (paradigmSel) {
+                paradigmSel.value = window.appData.activeAsesmenTab === 'Formatif'
+                    ? 'Assessment for Learning'
+                    : 'Assessment of Learning';
+            }
+            const customInput = document.getElementById('customAsesmenName');
+            if (customInput) customInput.value = '';
+
+            renderPilihAsesmenGroups();
+            document.getElementById('modalPilihAsesmenTP')?.classList.add('active');
+        };
+
+        function renderPilihAsesmenGroups() {
+            const container = document.getElementById('modalPilihAsesmenGroups');
+            if (!container) return;
+
+            const isFormatif = window.appData.activeAsesmenTab === 'Formatif';
+            const groups = isFormatif ? ASSESSMENT_CATALOG['Formatif'] : ASSESSMENT_CATALOG['Sumatif'];
+
+            // Kumpulkan tipe kustom yang tidak ada di katalog standar
+            const catalogKeys = new Set();
+            groups.forEach(g => g.items.forEach(item => catalogKeys.add(makeAsesmenKey(g.paradigm, item))));
+
+            const customItemsByParadigm = {};
+            tempPickerSelected.forEach(sel => {
+                const k = makeAsesmenKey(sel.paradigm, sel.name);
+                if (!catalogKeys.has(k)) {
+                    if (!customItemsByParadigm[sel.paradigm]) customItemsByParadigm[sel.paradigm] = [];
+                    customItemsByParadigm[sel.paradigm].push(sel.name);
+                }
+            });
+
+            let html = '';
+            groups.forEach(g => {
+                const items = [...g.items, ...(customItemsByParadigm[g.paradigm] || [])];
+                const itemsHtml = items.map(name => {
+                    const key = makeAsesmenKey(g.paradigm, name);
+                    const checked = tempPickerSelected.some(x => makeAsesmenKey(x.paradigm, x.name) === key) ? 'checked' : '';
+                    return `
+                        <label class="asesmen-option-item">
+                            <input type="checkbox" ${checked} onchange="toggleTempAsesmenOption('${escapeHtml(g.paradigm)}', '${escapeHtml(name)}', this.checked)">
+                            <span>${escapeHtml(name)}</span>
+                        </label>
+                    `;
+                }).join('');
+
+                html += `
+                    <div class="asesmen-group-card">
+                        <div class="asesmen-group-title">${escapeHtml(g.paradigm)}</div>
+                        <div class="asesmen-group-desc">${escapeHtml(g.desc)}</div>
+                        <div class="asesmen-option-grid">${itemsHtml}</div>
+                    </div>
+                `;
+            });
+
+            // Jika ada custom item dari paradigma lain yang dipilih sebelumnya
+            Object.keys(customItemsByParadigm).forEach(p => {
+                if (!groups.some(g => g.paradigm === p)) {
+                    const itemsHtml = customItemsByParadigm[p].map(name => `
+                        <label class="asesmen-option-item">
+                            <input type="checkbox" checked onchange="toggleTempAsesmenOption('${escapeHtml(p)}', '${escapeHtml(name)}', this.checked)">
+                            <span>${escapeHtml(name)}</span>
+                        </label>
+                    `).join('');
+                    html += `
+                        <div class="asesmen-group-card">
+                            <div class="asesmen-group-title">${escapeHtml(p)} (Tambahan)</div>
+                            <div class="asesmen-option-grid">${itemsHtml}</div>
+                        </div>
+                    `;
+                }
+            });
+
+            container.innerHTML = html;
+        }
+
+        window.toggleTempAsesmenOption = function (paradigm, name, isChecked) {
+            const key = makeAsesmenKey(paradigm, name);
+            if (isChecked) {
+                if (!tempPickerSelected.some(x => makeAsesmenKey(x.paradigm, x.name) === key)) {
+                    tempPickerSelected.push({ paradigm, name });
+                }
+            } else {
+                tempPickerSelected = tempPickerSelected.filter(x => makeAsesmenKey(x.paradigm, x.name) !== key);
+            }
+        };
+
+        window.addCustomAsesmenType = function () {
+            const paradigm = document.getElementById('customAsesmenParadigm')?.value || 'Assessment for Learning';
+            const nameInput = document.getElementById('customAsesmenName');
+            const name = nameInput ? nameInput.value.trim() : '';
+            if (!name) {
+                Swal.fire('Perhatian', 'Masukkan nama tipe asesmen terlebih dahulu.', 'warning');
+                return;
+            }
+            window.toggleTempAsesmenOption(paradigm, name, true);
+            if (nameInput) nameInput.value = '';
+            renderPilihAsesmenGroups();
+        };
+
+        window.closeModalPilihAsesmenTP = function () {
+            document.getElementById('modalPilihAsesmenTP')?.classList.remove('active');
+        };
+
+        window.applyPilihAsesmenTP = function () {
+            ensureTPAssessmentsAligned();
+            const prevSelected = window.appData.currentTPAssessments[activePickerTPIndex] || [];
+            window.appData.currentTPAssessments[activePickerTPIndex] = tempPickerSelected.map(x => ({ ...x }));
+
+            // Jika baru memilih 1 tipe dan sebelumnya sudah ada nilai langsung di TP ini, salin ke rincian agar tidak hilang
+            if (tempPickerSelected.length === 1 && prevSelected.length === 0) {
+                const onlyKey = makeAsesmenKey(tempPickerSelected[0].paradigm, tempPickerSelected[0].name);
+                const scoresMap = window.appData.currentScores || {};
+                for (const nis in scoresMap) {
+                    const legacyVal = scoresMap[nis] ? scoresMap[nis][activePickerTPIndex] : '';
+                    if (legacyVal !== '' && legacyVal !== null && legacyVal !== undefined && !isNaN(legacyVal)) {
+                        if (!window.appData.currentDetailScores[nis]) window.appData.currentDetailScores[nis] = {};
+                        if (!window.appData.currentDetailScores[nis][activePickerTPIndex]) window.appData.currentDetailScores[nis][activePickerTPIndex] = {};
+                        if (window.appData.currentDetailScores[nis][activePickerTPIndex][onlyKey] === undefined) {
+                            window.appData.currentDetailScores[nis][activePickerTPIndex][onlyKey] = parseFloat(legacyVal);
+                        }
+                    }
+                }
+            }
+
+            recalculateTPFromDetails(activePickerTPIndex);
+            window.closeModalPilihAsesmenTP();
+            renderTPManager();
+        };
+
+        window.removeTPAsesmenChip = function (tpIndex, paradigm, name) {
+            ensureTPAssessmentsAligned();
+            const key = makeAsesmenKey(paradigm, name);
+            window.appData.currentTPAssessments[tpIndex] = (window.appData.currentTPAssessments[tpIndex] || [])
+                .filter(x => makeAsesmenKey(x.paradigm, x.name) !== key);
+            recalculateTPFromDetails(tpIndex);
+            renderTPManager();
+        };
+
+        let activeRincianTPIndex = 0;
+
+        window.openModalRincianAsesmenTP = function (tpIndex) {
+            ensureTPAssessmentsAligned();
+            const selectedTypes = window.appData.currentTPAssessments[tpIndex] || [];
+            if (selectedTypes.length === 0) {
+                window.openModalPilihAsesmenTP(tpIndex);
+                return;
+            }
+
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            if (!kelas) {
+                Swal.fire('Peringatan', 'Pilih Kelas terlebih dahulu.', 'warning');
+                return;
+            }
+
+            activeRincianTPIndex = tpIndex;
+            window.appData.rincianTPPage = 1;
+            const searchEl = document.getElementById('rincian-tp-search');
+            if (searchEl) searchEl.value = '';
+
+            const titleEl = document.getElementById('modalRincianTitle');
+            const subEl = document.getElementById('modalRincianSubtitle');
+            const badgesEl = document.getElementById('modalRincianBadges');
+            if (titleEl) titleEl.textContent = `Input Rincian Nilai — TP ${tpIndex + 1}`;
+            if (subEl) subEl.textContent = `${window.appData.activeAsesmenTab} • ${window.appData.currentTPs[tpIndex] || 'Tanpa deskripsi'} (Otomatis dirata-rata ke nilai TP ${tpIndex + 1})`;
+            if (badgesEl) {
+                badgesEl.innerHTML = selectedTypes.map(t =>
+                    `<span class="asesmen-chip ${getAsesmenChipClass(t.paradigm)}">${escapeHtml(t.name)} <small style="opacity:0.75;">(${escapeHtml(t.paradigm.replace('Assessment ', ''))})</small></span>`
+                ).join('');
+            }
+
+            renderRincianTPTable(true);
+            document.getElementById('modalRincianAsesmenTP')?.classList.add('active');
+        };
+
+        window.closeModalRincianAsesmenTP = function (applyToMain) {
+            recalculateTPFromDetails(activeRincianTPIndex);
+            document.getElementById('modalRincianAsesmenTP')?.classList.remove('active');
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            if (kelas) renderNilaiStudents(kelas);
+            if (applyToMain) {
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Diterapkan',
+                    text: `Rata-rata TP ${activeRincianTPIndex + 1} diperbarui. Klik "Simpan Nilai" untuk menyimpan ke Google Sheets.`,
+                    timer: 1800,
+                    showConfirmButton: false
+                });
+            }
+        };
+
+        window.renderRincianTPTable = function (resetPage) {
+            if (resetPage) window.appData.rincianTPPage = 1;
+            const thead = document.getElementById('rincian-tp-thead');
+            const tbody = document.getElementById('rincian-tp-tbody');
+            if (!thead || !tbody) return;
+
+            const kelas = document.getElementById('nilai-kelas')?.value;
+            const selectedMenu = document.getElementById('nilai-menu')?.value || '';
+            const searchQuery = (document.getElementById('rincian-tp-search')?.value || '').trim().toLowerCase();
+            const selectedTypes = window.appData.currentTPAssessments[activeRincianTPIndex] || [];
+
+            let siswa = getSiswaByKelas(kelas);
+            if (selectedMenu) siswa = siswa.filter(s => s.menu === selectedMenu);
+            if (searchQuery) {
+                siswa = siswa.filter(s =>
+                    String(s.nama || '').toLowerCase().includes(searchQuery) ||
+                    String(s.nis || '').toLowerCase().includes(searchQuery)
+                );
+            }
+
+            const typeColsHtml = selectedTypes.map(t => `
+                <th style="min-width: 115px;">
+                    <div>${escapeHtml(t.name)}</div>
+                    <div style="font-size: 10px; font-weight: 500; color: var(--text-muted);">${escapeHtml(t.paradigm)}</div>
+                </th>
+            `).join('');
+
+            thead.innerHTML = `
+                <tr>
+                    <th style="width: 45px;">No</th>
+                    <th style="min-width: 190px; text-align: left;">Nama Siswa</th>
+                    ${typeColsHtml}
+                    <th style="background: var(--primary-light); min-width: 105px;">Rata-rata TP ${activeRincianTPIndex + 1}</th>
+                </tr>
+            `;
+
+            const perPage = 10;
+            const totalItems = siswa.length;
+            const totalPages = Math.ceil(totalItems / perPage) || 1;
+            if (window.appData.rincianTPPage > totalPages) window.appData.rincianTPPage = totalPages;
+            if (window.appData.rincianTPPage < 1) window.appData.rincianTPPage = 1;
+
+            const infoEl = document.getElementById('rincian-tp-info');
+            const pagesEl = document.getElementById('rincian-tp-pages');
+            const prevBtn = document.getElementById('rincian-tp-prev');
+            const nextBtn = document.getElementById('rincian-tp-next');
+
+            if (totalItems === 0) {
+                tbody.innerHTML = `<tr><td colspan="${selectedTypes.length + 3}" style="text-align:center; padding: 24px;">Tidak ada data siswa.</td></tr>`;
+                if (infoEl) infoEl.textContent = 'Menampilkan 0-0 dari 0 data';
+                if (pagesEl) pagesEl.textContent = 'Halaman 1 dari 1';
+                if (prevBtn) prevBtn.disabled = true;
+                if (nextBtn) nextBtn.disabled = true;
+                return;
+            }
+
+            const startIndex = (window.appData.rincianTPPage - 1) * perPage;
+            const endIndex = startIndex + perPage;
+            const pageSiswa = siswa.slice(startIndex, endIndex);
+
+            tbody.innerHTML = pageSiswa.map((s, idx) => {
+                const sNis = String(s.nis || '').trim();
+                const tpDetails = (window.appData.currentDetailScores[sNis] && window.appData.currentDetailScores[sNis][activeRincianTPIndex]) || {};
+
+                let sum = 0, cnt = 0;
+                const cells = selectedTypes.map((t, typeIdx) => {
+                    const typeKey = makeAsesmenKey(t.paradigm, t.name);
+                    const val = tpDetails[typeKey] !== undefined && tpDetails[typeKey] !== null ? tpDetails[typeKey] : '';
+                    if (val !== '' && !isNaN(val)) {
+                        sum += parseFloat(val);
+                        cnt++;
+                    }
+                    return `
+                        <td style="text-align:center;">
+                            <input type="number" class="grade-input rincian-score-input"
+                                data-nis="${escapeHtml(sNis)}"
+                                data-type-idx="${typeIdx}"
+                                min="0" max="100" step="any" placeholder="0"
+                                value="${val}">
+                        </td>
+                    `;
+                }).join('');
+
+                const avgTxt = cnt > 0 ? (Number.isInteger(sum / cnt) ? String(sum / cnt) : (sum / cnt).toFixed(1)) : '-';
+                return `
+                    <tr>
+                        <td style="text-align:center;">${startIndex + idx + 1}</td>
+                        <td>
+                            <div style="font-weight:600; font-size:13px;">${escapeHtml(s.nama)}</div>
+                            <div style="font-size:11px; color:var(--text-light);">NIS: ${escapeHtml(sNis)}</div>
+                        </td>
+                        ${cells}
+                        <td style="text-align:center;">
+                            <span class="rincian-avg-badge" style="font-weight:700; color:var(--primary-color);">${avgTxt}</span>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            tbody.querySelectorAll('.rincian-score-input').forEach(inp => {
+                inp.addEventListener('input', function () {
+                    const nis = this.getAttribute('data-nis');
+                    const typeIdx = parseInt(this.getAttribute('data-type-idx'), 10);
+                    const t = selectedTypes[typeIdx];
+                    if (!nis || !t) return;
+
+                    const key = makeAsesmenKey(t.paradigm, t.name);
+                    if (!window.appData.currentDetailScores[nis]) window.appData.currentDetailScores[nis] = {};
+                    if (!window.appData.currentDetailScores[nis][activeRincianTPIndex]) window.appData.currentDetailScores[nis][activeRincianTPIndex] = {};
+
+                    const raw = this.value.trim();
+                    window.appData.currentDetailScores[nis][activeRincianTPIndex][key] = raw === '' ? '' : parseFloat(raw);
+                    recalculateTPFromDetails(activeRincianTPIndex);
+
+                    const tr = this.closest('tr');
+                    const badge = tr?.querySelector('.rincian-avg-badge');
+                    const newVal = window.appData.currentScores[nis]?.[activeRincianTPIndex];
+                    if (badge) {
+                        badge.textContent = (newVal !== '' && newVal !== null && newVal !== undefined) ? String(newVal) : '-';
+                    }
+                });
+            });
+
+            if (infoEl) infoEl.textContent = `Menampilkan ${startIndex + 1}-${Math.min(endIndex, totalItems)} dari ${totalItems} data`;
+            if (pagesEl) pagesEl.textContent = `Halaman ${window.appData.rincianTPPage} dari ${totalPages}`;
+            if (prevBtn) {
+                prevBtn.disabled = window.appData.rincianTPPage <= 1;
+                prevBtn.onclick = () => {
+                    if (window.appData.rincianTPPage > 1) {
+                        window.appData.rincianTPPage--;
+                        renderRincianTPTable(false);
+                    }
+                };
+            }
+            if (nextBtn) {
+                nextBtn.disabled = window.appData.rincianTPPage >= totalPages;
+                nextBtn.onclick = () => {
+                    if (window.appData.rincianTPPage < totalPages) {
+                        window.appData.rincianTPPage++;
+                        renderRincianTPTable(false);
+                    }
+                };
+            }
+        };
 
         function renderTPManager() {
             const container = document.getElementById('tp-manager-container');
             if (!container) return;
+            ensureTPAssessmentsAligned();
 
             let html = '';
             window.appData.currentTPs.forEach((tp, index) => {
+                const selectedTypes = window.appData.currentTPAssessments[index] || [];
+                const chipsHtml = selectedTypes.map(t => `
+                    <span class="asesmen-chip ${getAsesmenChipClass(t.paradigm)}" title="${escapeHtml(t.paradigm)}">
+                        ${escapeHtml(t.name)}
+                        <button type="button" onclick="removeTPAsesmenChip(${index}, '${escapeHtml(t.paradigm)}', '${escapeHtml(t.name)}')" title="Hapus">&times;</button>
+                    </span>
+                `).join('');
+
+                const btnRincianHtml = selectedTypes.length > 0
+                    ? `<button type="button" class="btn-tp-detail-mini" onclick="openModalRincianAsesmenTP(${index})">📊 Input Rincian (${selectedTypes.length} tipe)</button>`
+                    : '';
+
                 html += `
-                <div style="display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px;">
+                <div style="display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px;">
                     <div style="font-weight: 600; min-width: 45px; margin-top: 8px;">TP ${index + 1}</div>
-                    <textarea class="catatan-input" rows="2" data-index="${index}" placeholder="Contoh: Memahami teks negosiasi..." style="flex: 1; resize: vertical;" oninput="window.appData.currentTPs[${index}] = this.value;" id="tp-input-${index}">${tp}</textarea>
+                    <div style="flex: 1;">
+                        <textarea class="catatan-input" rows="2" data-index="${index}" placeholder="Contoh: Memahami teks negosiasi..." style="width: 100%; resize: vertical;" oninput="window.appData.currentTPs[${index}] = this.value;" id="tp-input-${index}">${escapeHtml(tp)}</textarea>
+                        <div class="tp-asesmen-bar">
+                            ${chipsHtml}
+                            <button type="button" class="btn-secondary" style="padding: 3px 9px; font-size: 11px;" onclick="openModalPilihAsesmenTP(${index})">
+                                + Pilih Tipe Asesmen
+                            </button>
+                            ${btnRincianHtml}
+                        </div>
+                    </div>
                     <div style="display: flex; gap: 4px; margin-top: 8px;">
                         <button type="button" class="btn-icon btn-edit" title="Edit TP" onclick="document.getElementById('tp-input-${index}').focus()">
                             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
@@ -1416,6 +1872,7 @@
                 return;
             }
             window.appData.currentTPs.push('');
+            ensureTPAssessmentsAligned();
             renderTPManager();
         };
 
@@ -1424,6 +1881,26 @@
 
             if (window.appData.currentTPs.length > 1) {
                 window.appData.currentTPs.splice(index, 1);
+                if (Array.isArray(window.appData.currentTPAssessments)) {
+                    window.appData.currentTPAssessments.splice(index, 1);
+                }
+                // Geser indeks pada currentDetailScores & currentScores agar sinkron
+                const details = window.appData.currentDetailScores || {};
+                for (const nis in details) {
+                    const updated = {};
+                    Object.keys(details[nis]).forEach(kStr => {
+                        const kNum = parseInt(kStr, 10);
+                        if (kNum < index) updated[kNum] = details[nis][kNum];
+                        else if (kNum > index) updated[kNum - 1] = details[nis][kNum];
+                    });
+                    details[nis] = updated;
+                }
+                const scores = window.appData.currentScores || {};
+                for (const nis in scores) {
+                    if (Array.isArray(scores[nis])) {
+                        scores[nis].splice(index, 1);
+                    }
+                }
                 renderTPManager();
             } else {
                 Swal.fire('Peringatan', 'Minimal harus ada 1 TP.', 'warning');
@@ -1438,6 +1915,7 @@
         function renderNilaiTableHead() {
             const tr = document.getElementById('nilai-table-head');
             if (!tr) return;
+            ensureTPAssessmentsAligned();
 
             let html = `
                 <th style="width: 50px;">No</th>
@@ -1445,7 +1923,11 @@
             `;
 
             window.appData.currentTPs.forEach((_, i) => {
-                html += `<th>TP ${i + 1}</th>`;
+                const selectedTypes = window.appData.currentTPAssessments[i] || [];
+                const subBadge = selectedTypes.length > 0
+                    ? `<div><button type="button" class="btn-tp-detail-mini" onclick="openModalRincianAsesmenTP(${i})" title="Isi rincian: ${escapeHtml(selectedTypes.map(t => t.name).join(', '))}">📊 ${selectedTypes.length} Tipe</button></div>`
+                    : '';
+                html += `<th><div>TP ${i + 1}</div>${subBadge}</th>`;
             });
 
             html += `<th style="background:#eef2ff;">Rata-rata</th>`;
@@ -1526,6 +2008,14 @@
                                 window.appData.currentTPs = [''];
                             }
 
+                            const detail = response.detailAsesmen || {};
+                            window.appData.currentTPAssessments = Array.isArray(detail.tpAssessments) ? detail.tpAssessments : [];
+                            window.appData.currentDetailScores = detail.detailScores && typeof detail.detailScores === 'object' ? detail.detailScores : {};
+                            ensureTPAssessmentsAligned();
+                            for (let t = 0; t < window.appData.currentTPs.length; t++) {
+                                recalculateTPFromDetails(t);
+                            }
+
                             // Re-render UI
                             renderTPManager();
                             renderNilaiStudents(k);
@@ -1554,33 +2044,46 @@
                 return;
             }
 
-            const tbody = document.getElementById('nilai-student-tbody');
-            const rows = tbody.querySelectorAll('tr[data-nis]');
-            const arraySiswa = [];
+            ensureTPAssessmentsAligned();
+            for (let t = 0; t < window.appData.currentTPs.length; t++) {
+                recalculateTPFromDetails(t);
+            }
 
-            let hasValidData = false;
+            // Selalu proses seluruh siswa pada kelas terpilih agar filter Menu tidak menghapus nilai siswa Menu lain
+            const siswaList = getSiswaByKelas(kelas);
 
             // Build Deskripsi TP String
             const deskripsiTps = window.appData.currentTPs.map((tp, i) => `TP ${i + 1}: ${tp.trim() || '-'}`).join(' | ');
+            const tpCount = window.appData.currentTPs.length;
+            const arraySiswa = [];
+            const studentNames = {};
+            let hasValidData = false;
+            const hasAnyDetailConfig = (window.appData.currentTPAssessments || []).some(arr => Array.isArray(arr) && arr.length > 0);
 
-            rows.forEach(tr => {
-                const nis = tr.getAttribute('data-nis');
+            siswaList.forEach(s => {
+                const nis = String(s.nis || '').trim();
                 if (!nis) return;
+                const nama = s.nama || '';
+                studentNames[nis] = nama;
 
-                const namaDiv = tr.querySelector('td:nth-child(2) div:first-child');
-                const nama = namaDiv ? namaDiv.textContent.trim() : '';
-
-                const rataBadge = tr.querySelector('.rata-rata-badge');
-                const rata = rataBadge ? rataBadge.textContent.trim() : '0.0';
+                const storedRow = window.appData.currentScores && window.appData.currentScores[nis]
+                    ? window.appData.currentScores[nis]
+                    : [];
 
                 const scores = [];
-                const inputs = tr.querySelectorAll('.grade-input-dynamic');
-                inputs.forEach(input => {
-                    const val = input.value.trim();
-                    scores.push(val);
-                    if (val !== '') hasValidData = true;
-                });
-
+                let sum = 0;
+                let filled = 0;
+                for (let i = 0; i < tpCount; i++) {
+                    const raw = storedRow[i];
+                    const valStr = (raw !== undefined && raw !== null && raw !== '') ? String(raw).trim() : '';
+                    scores.push(valStr);
+                    if (valStr !== '' && !isNaN(valStr)) {
+                        sum += parseFloat(valStr);
+                        filled++;
+                        hasValidData = true;
+                    }
+                }
+                const rata = filled > 0 ? (sum / filled).toFixed(1) : '0.0';
                 arraySiswa.push({ nis, nama, scores, rata });
             });
 
@@ -1589,12 +2092,17 @@
                 return;
             }
 
-            if (!hasValidData) {
+            if (!hasValidData && !hasAnyDetailConfig) {
                 Swal.fire('Peringatan', 'Anda belum mengisi satupun nilai siswa.', 'warning');
                 return;
             }
 
             const metaData = { kelas, mapel, asesmen, deskripsiTP: deskripsiTps };
+            const detailPayload = {
+                tpAssessments: window.appData.currentTPAssessments || [],
+                scores: window.appData.currentDetailScores || {},
+                studentNames: studentNames
+            };
 
             Swal.fire({
                 title: 'Menyimpan...',
@@ -1615,10 +2123,10 @@
                     .withFailureHandler(err => {
                         Swal.fire('Error', err.message, 'error');
                     })
-                    .simpanBukuNilai(metaData, arraySiswa);
+                    .simpanBukuNilai(metaData, arraySiswa, detailPayload);
             } else {
                 setTimeout(() => {
-                    Swal.fire('Mode Lokal', 'Data Nilai disimulasikan tersimpan.', 'success');
+                    Swal.fire('Mode Lokal', 'Data Nilai & rincian tipe asesmen disimulasikan tersimpan.', 'success');
                 }, 500);
             }
         }
@@ -1633,33 +2141,67 @@
                 return;
             }
 
-            const tbody = document.getElementById('nilai-student-tbody');
-            const rows = tbody.querySelectorAll('tr.nilai-row');
-            if (rows.length === 0) {
+            const selectedMenu = document.getElementById('nilai-menu') ? document.getElementById('nilai-menu').value : '';
+            let siswaList = getSiswaByKelas(kelas);
+            if (selectedMenu) siswaList = siswaList.filter(s => s.menu === selectedMenu);
+
+            if (siswaList.length === 0) {
                 Swal.fire('Peringatan', 'Tidak ada data siswa untuk diexport.', 'warning');
                 return;
             }
 
+            ensureTPAssessmentsAligned();
             const dataToExport = [];
-            rows.forEach(tr => {
+            const detailRowsToExport = [];
+            const hasDetailTypes = (window.appData.currentTPAssessments || []).some(a => a && a.length > 0);
+
+            siswaList.forEach(s => {
+                const nis = String(s.nis || '').trim();
+                const storedRow = (window.appData.currentScores && window.appData.currentScores[nis]) || [];
                 const rowObj = {
-                    "NIS": tr.querySelector('.student-nis').textContent.trim(),
-                    "Nama Siswa": tr.querySelector('.student-name').textContent.trim()
+                    "NIS": nis,
+                    "Nama Siswa": s.nama || ''
                 };
 
-                const inputs = tr.querySelectorAll('.grade-input-dynamic');
-                inputs.forEach((input, i) => {
-                    const tpDesc = window.appData.currentTPs[i] ? window.appData.currentTPs[i].trim() : '';
+                let sum = 0, cnt = 0;
+                window.appData.currentTPs.forEach((tp, i) => {
+                    const tpDesc = tp ? tp.trim() : '';
                     const colName = `TP ${i + 1}${tpDesc ? ': ' + tpDesc : ''}`;
-                    rowObj[colName] = input.value || "";
+                    const v = storedRow[i];
+                    rowObj[colName] = (v !== undefined && v !== null && v !== '') ? v : '';
+                    if (v !== undefined && v !== null && v !== '' && !isNaN(v)) {
+                        sum += parseFloat(v);
+                        cnt++;
+                    }
                 });
-
+                rowObj["Rata-rata"] = cnt > 0 ? Number((sum / cnt).toFixed(1)) : '';
                 dataToExport.push(rowObj);
+
+                if (hasDetailTypes) {
+                    const detailObj = {
+                        "NIS": nis,
+                        "Nama Siswa": s.nama || ''
+                    };
+                    window.appData.currentTPs.forEach((_, i) => {
+                        const types = window.appData.currentTPAssessments[i] || [];
+                        const tpDet = (window.appData.currentDetailScores[nis] && window.appData.currentDetailScores[nis][i]) || {};
+                        types.forEach(t => {
+                            const key = makeAsesmenKey(t.paradigm, t.name);
+                            const v = tpDet[key];
+                            detailObj[`TP ${i + 1} - ${t.name} (${t.paradigm})`] = (v !== undefined && v !== null && v !== '') ? v : '';
+                        });
+                    });
+                    detailRowsToExport.push(detailObj);
+                }
             });
 
             const worksheet = XLSX.utils.json_to_sheet(dataToExport);
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, "Nilai");
+            if (hasDetailTypes && detailRowsToExport.length > 0) {
+                const wsDetail = XLSX.utils.json_to_sheet(detailRowsToExport);
+                XLSX.utils.book_append_sheet(workbook, wsDetail, "Rincian Tipe Asesmen");
+            }
             XLSX.writeFile(workbook, `Template_Nilai_${kelas}_${asesmen}.xlsx`);
         }
 
@@ -1669,6 +2211,13 @@
                 const file = e.target.files[0];
                 if (!file) return;
 
+                const kelas = document.getElementById('nilai-kelas')?.value;
+                if (!kelas) {
+                    Swal.fire('Peringatan', 'Pilih Kelas terlebih dahulu sebelum import nilai.', 'warning');
+                    importNilaiFileInput.value = '';
+                    return;
+                }
+
                 const reader = new FileReader();
                 reader.onload = function (e) {
                     const data = new Uint8Array(e.target.result);
@@ -1676,34 +2225,34 @@
                     const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
                     const jsonData = XLSX.utils.sheet_to_json(firstSheet);
 
-                    const tbody = document.getElementById('nilai-student-tbody');
-                    const rows = tbody.querySelectorAll('tr.nilai-row');
+                    const kelasStudents = getSiswaByKelas(kelas);
+                    let importedCount = 0;
 
                     jsonData.forEach(row => {
-                        const nisExcel = row['NIS'] ? row['NIS'].toString().trim() : '';
-                        if (nisExcel) {
-                            rows.forEach(tr => {
-                                const nisElem = tr.querySelector('.student-nis');
-                                if (nisElem && nisElem.textContent.trim() === nisExcel) {
-                                    const inputs = tr.querySelectorAll('.grade-input-dynamic');
+                        const nisExcel = row['NIS'] ? row['NIS'].toString().replace(/^NIS:\s*/i, '').trim() : '';
+                        if (!nisExcel) return;
+                        const matchedStudent = kelasStudents.find(s => String(s.nis || '').trim() === nisExcel);
+                        const targetNis = matchedStudent ? String(matchedStudent.nis).trim() : nisExcel;
 
-                                    // Map based on JSON keys that start with "TP 1", "TP 2", etc.
-                                    Object.keys(row).forEach(key => {
-                                        const match = key.match(/^TP\s*(\d+)/i);
-                                        if (match) {
-                                            const index = parseInt(match[1]) - 1;
-                                            if (inputs[index] && row[key] !== undefined) {
-                                                inputs[index].value = row[key];
-                                                inputs[index].dispatchEvent(new Event('input'));
-                                            }
-                                        }
-                                    });
-                                }
-                            });
+                        if (!window.appData.currentScores[targetNis]) {
+                            window.appData.currentScores[targetNis] = [];
                         }
+                        let rowTouched = false;
+                        Object.keys(row).forEach(key => {
+                            const match = key.match(/^TP\s*(\d+)/i);
+                            if (match) {
+                                const index = parseInt(match[1], 10) - 1;
+                                if (index >= 0 && index < window.appData.currentTPs.length && row[key] !== undefined && row[key] !== '') {
+                                    window.appData.currentScores[targetNis][index] = row[key];
+                                    rowTouched = true;
+                                }
+                            }
+                        });
+                        if (rowTouched) importedCount++;
                     });
 
-                    Swal.fire('Berhasil', 'Data nilai berhasil diimport dari Excel.', 'success');
+                    renderNilaiStudents(kelas);
+                    Swal.fire('Berhasil', `Data nilai (${importedCount} siswa) berhasil diimport dari Excel.`, 'success');
                     importNilaiFileInput.value = '';
                 };
                 reader.readAsArrayBuffer(file);
@@ -1979,20 +2528,26 @@
             const endIndex = startIndex + window.appData.nilaiPerPage;
             const siswaToDisplay = siswa.slice(startIndex, endIndex);
 
+            ensureTPAssessmentsAligned();
             tbody.innerHTML = siswaToDisplay.map((s, index) => {
                 const sNis = s.nis ? s.nis.toString().trim() : '';
                 const rowScores = window.appData.currentScores && window.appData.currentScores[sNis] ? window.appData.currentScores[sNis] : [];
                 let scoreInputs = '';
                 window.appData.currentTPs.forEach((_, i) => {
                     const val = rowScores[i] !== undefined && rowScores[i] !== null ? rowScores[i] : '';
-                    scoreInputs += `<td><input type="number" class="grade-input grade-input-dynamic" data-index="${i}" placeholder="0" min="0" max="100" value="${val}"></td>`;
+                    const selectedTypes = window.appData.currentTPAssessments[i] || [];
+                    if (selectedTypes.length >= 2) {
+                        scoreInputs += `<td><input type="number" class="grade-input grade-input-dynamic grade-input-auto" data-index="${i}" placeholder="-" min="0" max="100" step="any" value="${val}" readonly onclick="openModalRincianAsesmenTP(${i})" title="Rata-rata dari ${selectedTypes.length} tipe asesmen. Klik untuk mengisi rincian."></td>`;
+                    } else {
+                        scoreInputs += `<td><input type="number" class="grade-input grade-input-dynamic" data-index="${i}" placeholder="0" min="0" max="100" step="any" value="${val}"></td>`;
+                    }
                 });
 
                 // Hitung rata-rata awal jika ada
                 let sum = 0;
                 let count = 0;
-                rowScores.forEach(v => {
-                    if (v !== '' && v !== null) {
+                rowScores.forEach((v, i) => {
+                    if (i < window.appData.currentTPs.length && v !== '' && v !== null && !isNaN(v)) {
                         sum += parseFloat(v);
                         count++;
                     }
@@ -2000,11 +2555,11 @@
                 const initialRata = count > 0 ? (sum / count).toFixed(1) : '0.0';
 
                 return `
-                <tr class="nilai-row" data-nis="${s.nis}">
+                <tr class="nilai-row" data-nis="${escapeHtml(s.nis)}">
                     <td style="text-align: center;">${startIndex + index + 1}</td>
                     <td>
-                        <div class="student-name" style="font-weight: 600; color: var(--text-main); font-size: 13px;">${s.nama}</div>
-                        <div class="student-nis" style="font-size: 11px; color: var(--text-light); margin-top: 2px;">NIS: ${s.nis}</div>
+                        <div class="student-name" style="font-weight: 600; color: var(--text-main); font-size: 13px;">${escapeHtml(s.nama)}</div>
+                        <div class="student-nis" style="font-size: 11px; color: var(--text-light); margin-top: 2px;">NIS: ${escapeHtml(s.nis)}</div>
                     </td>
                     ${scoreInputs}
                     <td style="text-align: center; vertical-align: middle;">
@@ -2014,11 +2569,28 @@
                 `;
             }).join('');
 
-            // Logika auto-hitung rata-rata dinamis
+            // Logika auto-hitung rata-rata dinamis & sinkron ke state lintas halaman
             const inputs = tbody.querySelectorAll('.grade-input-dynamic');
             inputs.forEach(input => {
                 input.addEventListener('input', function () {
                     const tr = this.closest('tr');
+                    const nis = String(tr?.getAttribute('data-nis') || '').trim();
+                    const tpIdx = parseInt(this.getAttribute('data-index'), 10);
+                    const rawVal = this.value.trim();
+
+                    if (nis && !isNaN(tpIdx)) {
+                        if (!window.appData.currentScores[nis]) window.appData.currentScores[nis] = [];
+                        window.appData.currentScores[nis][tpIdx] = rawVal === '' ? '' : rawVal;
+
+                        const selectedTypes = window.appData.currentTPAssessments[tpIdx] || [];
+                        if (selectedTypes.length === 1) {
+                            const onlyKey = makeAsesmenKey(selectedTypes[0].paradigm, selectedTypes[0].name);
+                            if (!window.appData.currentDetailScores[nis]) window.appData.currentDetailScores[nis] = {};
+                            if (!window.appData.currentDetailScores[nis][tpIdx]) window.appData.currentDetailScores[nis][tpIdx] = {};
+                            window.appData.currentDetailScores[nis][tpIdx][onlyKey] = rawVal === '' ? '' : parseFloat(rawVal);
+                        }
+                    }
+
                     const rowInputs = tr.querySelectorAll('.grade-input-dynamic');
                     let totalFilled = 0;
                     let sum = 0;
@@ -2071,6 +2643,8 @@
 
             window.appData.nilaiPage = 1;
             window.appData.currentScores = {}; // reset scores
+            window.appData.currentTPAssessments = [];
+            window.appData.currentDetailScores = {};
 
             if (window.appData.nilaiData && window.appData.nilaiData.length > 0) {
                 // Find all rows matching the criteria
@@ -2095,7 +2669,7 @@
 
                     // Ekstrak nilai siswa (data yang lebih baru di bawah akan menimpa yang lama)
                     matches.forEach(m => {
-                        if (m.nis) window.appData.currentScores[m.nis.toString().trim()] = m.scores;
+                        if (m.nis) window.appData.currentScores[m.nis.toString().trim()] = Array.isArray(m.scores) ? m.scores.slice() : [];
                     });
 
                     console.log("Synced UI with data from backend!");
@@ -2107,8 +2681,29 @@
                 window.appData.currentTPs = [''];
             }
 
+            ensureTPAssessmentsAligned();
             renderTPManager();
             if (kelas) renderNilaiStudents(kelas);
+
+            // Muat rincian tipe asesmen secara senyap dari backend jika tersedia
+            if (typeof google !== 'undefined' && google.script) {
+                const reqKey = `${kelas}||${mapel}||${asesmen}`;
+                google.script.run
+                    .withSuccessHandler(function (res) {
+                        const curKey = `${document.getElementById('nilai-kelas')?.value}||${document.getElementById('nilai-mapel')?.value}||${window.appData.activeAsesmenTab}`;
+                        if (curKey !== reqKey || !res || !res.success) return;
+                        window.appData.currentTPAssessments = Array.isArray(res.tpAssessments) ? res.tpAssessments : [];
+                        window.appData.currentDetailScores = res.detailScores && typeof res.detailScores === 'object' ? res.detailScores : {};
+                        ensureTPAssessmentsAligned();
+                        for (let t = 0; t < window.appData.currentTPs.length; t++) {
+                            recalculateTPFromDetails(t);
+                        }
+                        renderTPManager();
+                        if (kelas) renderNilaiStudents(kelas);
+                    })
+                    .withFailureHandler(() => {})
+                    .getDetailAsesmenTP(kelas, mapel, asesmen);
+            }
         };
 
         const eventHandlerNilai = function () {

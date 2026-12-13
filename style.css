@@ -2784,3 +2784,144 @@
         justify-content: center;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
     }
+
+    /* Multi-Asesmen TP Badges & Picker */
+    .tp-asesmen-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-top: 6px;
+    }
+
+    .asesmen-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        border: 1px solid transparent;
+    }
+
+    .asesmen-chip-as {
+        background: rgba(236, 72, 153, 0.14);
+        color: #f472b6;
+        border-color: rgba(236, 72, 153, 0.35);
+    }
+
+    .asesmen-chip-for {
+        background: rgba(16, 185, 129, 0.14);
+        color: #34d399;
+        border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .asesmen-chip-of {
+        background: rgba(99, 102, 241, 0.16);
+        color: #818cf8;
+        border-color: rgba(99, 102, 241, 0.38);
+    }
+
+    body.light-mode .asesmen-chip-as {
+        background: #fce7f3;
+        color: #be185d;
+        border-color: #f9a8d4;
+    }
+
+    body.light-mode .asesmen-chip-for {
+        background: #d1fae5;
+        color: #047857;
+        border-color: #6ee7b7;
+    }
+
+    body.light-mode .asesmen-chip-of {
+        background: #e0e7ff;
+        color: #4338ca;
+        border-color: #a5b4fc;
+    }
+
+    .asesmen-chip button {
+        background: none;
+        border: none;
+        color: inherit;
+        cursor: pointer;
+        font-size: 13px;
+        line-height: 1;
+        padding: 0 2px;
+        opacity: 0.8;
+    }
+
+    .asesmen-chip button:hover {
+        opacity: 1;
+    }
+
+    .asesmen-group-card {
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 12px;
+        background: var(--muted-bg);
+    }
+
+    .asesmen-group-title {
+        font-size: 13px;
+        font-weight: 700;
+        margin-bottom: 4px;
+        color: var(--text-color);
+    }
+
+    .asesmen-group-desc {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-bottom: 10px;
+    }
+
+    .asesmen-option-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        gap: 8px;
+    }
+
+    .asesmen-option-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--solid-card-bg);
+        cursor: pointer;
+        font-size: 13px;
+        transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .asesmen-option-item:hover {
+        border-color: var(--primary-color);
+    }
+
+    .btn-tp-detail-mini {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 4px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 6px;
+        border: 1px solid rgba(0, 210, 255, 0.4);
+        background: var(--primary-light);
+        color: var(--primary-color);
+        cursor: pointer;
+    }
+
+    .btn-tp-detail-mini:hover {
+        filter: brightness(1.1);
+    }
+
+    .grade-input-auto {
+        cursor: pointer !important;
+        border-style: dashed !important;
+        border-color: var(--primary-color) !important;
+        font-weight: 700;
+    }
