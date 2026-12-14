@@ -1209,11 +1209,566 @@
             });
         }
 
+        // Helper Kode ATP Otomatis Unik
+        window.appData.parsedWordATPs = [];
+
+        function getActiveAtpPrefix(overridePrefix) {
+            if (overridePrefix) return String(overridePrefix).trim();
+            const faseSel = document.getElementById('cp-fase');
+            const faseVal = faseSel ? String(faseSel.value || '').toUpperCase() : '';
+            if (faseVal.includes('E')) return '10';
+            if (faseVal.includes('F')) return '11';
+
+            const existing = (window.appData.atp || []);
+            for (let i = existing.length - 1; i >= 0; i--) {
+                const m = String(existing[i].kode || '').trim().match(/^(\d+)\.\d+$/);
+                if (m) return m[1];
+            }
+            return '10';
+        }
+
+        function generateNextUniqueATPKode(preferredPrefix, reservedSet) {
+            const prefix = getActiveAtpPrefix(preferredPrefix);
+            const used = reservedSet || new Set();
+            if (!reservedSet) {
+                (window.appData.atp || []).forEach(a => {
+                    const k = String(a.kode || '').trim().toLowerCase();
+                    if (k) used.add(k);
+                });
+            }
+
+            let maxNum = 0;
+            used.forEach(k => {
+                const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const m = k.match(new RegExp('^' + escaped + '\\.(\\d+)$', 'i'));
+                if (m) {
+                    const num = parseInt(m[1], 10) || 0;
+                    if (num > maxNum) maxNum = num;
+                }
+            });
+
+            let nextNum = maxNum + 1;
+            while (used.has((prefix + '.' + nextNum).toLowerCase())) {
+                nextNum++;
+            }
+            const candidate = prefix + '.' + nextNum;
+            used.add(candidate.toLowerCase());
+            return candidate;
+        }
+
+        window.applyNextUniqueATPKode = function (forceToast) {
+            const inp = document.getElementById('atpKode');
+            if (!inp) return '';
+            const prefix = window.appData.parsedWordPrefix || '';
+            const nextKode = generateNextUniqueATPKode(prefix);
+            inp.value = nextKode;
+            if (forceToast && typeof Swal !== 'undefined') {
+                Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: `Kode unik diset: ${nextKode}`, timer: 1400, showConfirmButton: false });
+            }
+            return nextKode;
+        };
+
+        function resetATPParseUI() {
+            window.appData.parsedWordATPs = [];
+            window.appData.parsedWordPrefix = '';
+            const box = document.getElementById('atpAutoParseBox');
+            const statusEl = document.getElementById('atpParseStatus');
+            const wrap = document.getElementById('atpDetectedTpWrap');
+            const chips = document.getElementById('atpTpChips');
+            const batchBtn = document.getElementById('btnSimpanATPBatch');
+            if (box) box.style.display = 'none';
+            if (statusEl) statusEl.textContent = '';
+            if (wrap) wrap.style.display = 'none';
+            if (chips) chips.innerHTML = '';
+            if (batchBtn) batchBtn.style.display = 'none';
+        }
+
+        function cleanWordText(str) {
+            return String(str || '').replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ').replace(/\s+/g, ' ').trim();
+        }
+
+        function inferClassPrefixFromText(text) {
+            const t = cleanWordText(text);
+            if (!t) return '';
+            if (/\b(?:kelas\s*xii|fase\s*f\s*\/\s*xii|\/\s*xii)\b/i.test(t) || /\b12\b/.test(t) && /kelas/i.test(t)) return '12';
+            if (/\b(?:kelas\s*xi|fase\s*f\s*\/\s*xi|\/\s*xi)\b/i.test(t)) return '11';
+            if (/\b(?:kelas\s*x|fase\s*e\s*\/\s*x|\/\s*x)\b/i.test(t)) return '10';
+            if (/\bfase\s*f\b/i.test(t)) return '11';
+            if (/\bfase\s*e\b/i.test(t)) return '10';
+            if (/\bfase\s*d\b/i.test(t)) return '7';
+            return '';
+        }
+
+        function parseDocxXmlToDom(xmlText) {
+            const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
+            const outDoc = document.implementation.createHTMLDocument('docx');
+            const body = xmlDoc.getElementsByTagNameNS('*', 'body')[0] || xmlDoc.documentElement;
+            if (!body) return outDoc;
+
+            const getTextFromNode = (node) => {
+                const parts = [];
+                const walk = (el) => {
+                    if (!el) return;
+                    const ln = el.localName;
+                    if (ln === 't') parts.push(el.textContent || '');
+                    else if (ln === 'tab' || ln === 'br') parts.push(' ');
+                    if (el.childNodes) {
+                        for (let i = 0; i < el.childNodes.length; i++) walk(el.childNodes[i]);
+                    }
+                };
+                walk(node);
+                return cleanWordText(parts.join(''));
+            };
+
+            Array.from(body.children || []).forEach(child => {
+                if (child.localName === 'p') {
+                    const txt = getTextFromNode(child);
+                    if (txt) {
+                        const p = outDoc.createElement('p');
+                        p.textContent = txt;
+                        outDoc.body.appendChild(p);
+                    }
+                } else if (child.localName === 'tbl') {
+                    const table = outDoc.createElement('table');
+                    Array.from(child.children || []).forEach(trNode => {
+                        if (trNode.localName !== 'tr') return;
+                        const tr = outDoc.createElement('tr');
+                        Array.from(trNode.children || []).forEach(tcNode => {
+                            if (tcNode.localName !== 'tc') return;
+                            const td = outDoc.createElement('td');
+                            const cellParts = [];
+                            Array.from(tcNode.children || []).forEach(pNode => {
+                                if (pNode.localName === 'p') {
+                                    const pt = getTextFromNode(pNode);
+                                    if (pt) cellParts.push(pt);
+                                }
+                            });
+                            td.textContent = cleanWordText(cellParts.join(' '));
+                            tr.appendChild(td);
+                        });
+                        table.appendChild(tr);
+                    });
+                    outDoc.body.appendChild(table);
+                }
+            });
+            return outDoc;
+        }
+
+        function extractAtpDataFromDocument(doc, fileName) {
+            const clean = cleanWordText;
+            const stripPrefixLabel = (txt) => clean(txt).replace(/^(?:TP\s*\d+(?:\.\d+)*\s*[:.\-–]?\s*|\d+\.\s+)/i, '').trim();
+
+            const meta = {
+                mapel: '',
+                faseKelas: '',
+                materiUtama: '',
+                alokasiUtama: '',
+                prefix: ''
+            };
+
+            // 1. Cari metadata dari tabel 2-kolom (Komponen | Deskripsi atau Kategori | Deskripsi)
+            const tables = Array.from(doc.querySelectorAll('table'));
+            tables.forEach(tbl => {
+                const rows = Array.from(tbl.querySelectorAll('tr'));
+                rows.forEach(tr => {
+                    const cells = Array.from(tr.children).filter(c => c.tagName === 'TD' || c.tagName === 'TH');
+                    if (cells.length === 2) {
+                        const key = clean(cells[0].textContent).toLowerCase();
+                        const val = clean(cells[1].textContent);
+                        if (!val) return;
+                        if (!meta.mapel && /^mata pelajaran$/.test(key)) meta.mapel = val;
+                        if (!meta.faseKelas && /(fase\s*\/?\s*kelas|kelas\s*\/?\s*fase|^kelas$|^fase$)/i.test(key)) meta.faseKelas = val;
+                        if (!meta.materiUtama && /(topik utama|materi pokok|materi esensial|lingkup materi)/i.test(key)) meta.materiUtama = val;
+                        if (!meta.alokasiUtama && /^alokasi waktu/i.test(key)) meta.alokasiUtama = val;
+                    }
+                });
+            });
+
+            // 2. Cari metadata dari paragraf berlabel (misal A. IDENTITAS MODUL: "Materi Pokok: ...", "Alokasi Waktu: ...")
+            const blocks = Array.from(doc.querySelectorAll('h1, h2, h3, h4, p, li'));
+            blocks.forEach(el => {
+                const txt = clean(el.textContent);
+                if (!txt) return;
+                if (/^H[1-3]$/.test(el.tagName) && !meta.materiUtama) {
+                    const mMod = txt.match(/(?:MODUL AJAR|ALUR TUJUAN PEMBELAJARAN\s*\(ATP\))[^:]*:\s*(.+)$/i);
+                    if (mMod && mMod[1]) {
+                        meta.materiUtama = clean(mMod[1].replace(/\(\s*FASE\s*[A-F]\s*\)\s*$/i, ''));
+                    }
+                }
+                const mLabel = txt.match(/^(Materi Pokok|Topik Utama|Mata Pelajaran|Fase\s*\/?\s*Kelas|Alokasi Waktu)\s*:\s*(.+)$/i);
+                if (mLabel) {
+                    const k = mLabel[1].toLowerCase();
+                    const v = clean(mLabel[2]);
+                    if (!v) return;
+                    if (k.includes('materi') || k.includes('topik')) meta.materiUtama = meta.materiUtama || v;
+                    else if (k.includes('mata pelajaran')) meta.mapel = meta.mapel || v;
+                    else if (k.includes('fase') || k.includes('kelas')) meta.faseKelas = meta.faseKelas || v;
+                    else if (k.includes('alokasi')) meta.alokasiUtama = meta.alokasiUtama || v;
+                }
+            });
+
+            meta.prefix = inferClassPrefixFromText(meta.faseKelas + ' ' + blocks.slice(0, 60).map(b => clean(b.textContent)).join(' '));
+
+            // 3. Kumpulkan sub-topik dari C. Uraian Materi Mendetail (jika ada) untuk melengkapi materi tiap TP
+            const subTopics = [];
+            let inUraian = false;
+            for (const el of blocks) {
+                const txt = clean(el.textContent);
+                if (/Uraian Materi Mendetail/i.test(txt)) {
+                    inUraian = true;
+                    continue;
+                }
+                if (inUraian) {
+                    if (/^[D-J]\.\s+/i.test(txt) || /^H[12]$/.test(el.tagName)) break;
+                    if (/^H[34]$/.test(el.tagName)) {
+                        const mSub = txt.match(/^\d+\.\s*(.+)$/);
+                        if (mSub) subTopics.push(clean(mSub[1]));
+                    }
+                }
+            }
+
+            // Ringkas materi utama jika terlalu panjang dengan kurung rincian
+            const baseMateri = meta.materiUtama
+                ? clean(meta.materiUtama.split(/\s*\([^)]{25,}\)\s*/)[0])
+                : clean(String(fileName || '').replace(/\.(docx?|pdf)$/i, '').replace(/[_-]+/g, ' '));
+
+            // 4. Cari Tabel ATP terbaik (prioritaskan tabel ATP asli di Section ATP dibanding tabel PROTA)
+            let bestTableItems = [];
+            let bestScore = -1;
+
+            tables.forEach(tbl => {
+                const rows = Array.from(tbl.querySelectorAll('tr'));
+                if (rows.length < 2) return;
+                const headerCells = Array.from(rows[0].children).map(c => clean(c.textContent).toLowerCase());
+                const isProtaTable = headerCells.some(h => /atp\)\s*terkait|semester/.test(h));
+
+                // Utamakan kolom 'Tujuan Pembelajaran (TP)' / 'Rumusan Tujuan Pembelajaran', bukan 'Alur Tujuan Pembelajaran (Sekuens)'
+                let tpCol = headerCells.findIndex(h => /(rumusan tujuan pembelajaran|^tujuan pembelajaran)/i.test(h));
+                if (tpCol === -1) {
+                    tpCol = headerCells.findIndex(h => /(tujuan pembelajaran|\btp\b)/i.test(h));
+                }
+                if (tpCol === -1) return;
+
+                const waktuCol = headerCells.findIndex(h => /(alokasi waktu|waktu|\bjp\b|alokasi)/i.test(h));
+                const waktuHeaderHasJP = waktuCol !== -1 && /\bjp\b/i.test(headerCells[waktuCol]);
+                const materiCol = headerCells.findIndex(h => /(materi pokok|materi esensial|lingkup materi|^materi|topik)/i.test(h));
+                const kodeCol = headerCells.findIndex(h => /(^kode$|^kode\s*atp)/i.test(h));
+                const hasDedicatedAtpCol = headerCells.some(h => /^alur tujuan pembelajaran/i.test(h) && !/terkait/i.test(h));
+                const hasElemenOrCp = headerCells.some(h => /^(elemen|capaian pembelajaran)/i.test(h));
+
+                let score = (hasDedicatedAtpCol ? 120 : 10)
+                    + (hasElemenOrCp ? 40 : 0)
+                    + (isProtaTable ? -100 : 0)
+                    + (waktuCol !== -1 ? 20 : 0)
+                    + (materiCol !== -1 ? 15 : 0)
+                    + Math.min(rows.length, 20);
+                const rowItems = [];
+                for (let r = 1; r < rows.length; r++) {
+                    const cells = Array.from(rows[r].children).filter(c => c.tagName === 'TD' || c.tagName === 'TH');
+                    if (cells.length <= tpCol) continue;
+                    const rawTp = clean(cells[tpCol].textContent);
+                    if (!rawTp || rawTp.length < 8) continue;
+
+                    const tpKodeMatch = rawTp.match(/^TP\s*(\d+(?:\.\d+)*)\s*[:.\-–]/i);
+                    const cellKode = (kodeCol !== -1 && cells[kodeCol]) ? clean(cells[kodeCol].textContent) : '';
+                    let cellWaktu = (waktuCol !== -1 && cells[waktuCol]) ? clean(cells[waktuCol].textContent) : '';
+                    if (cellWaktu && /^\d+$/.test(cellWaktu) && waktuHeaderHasJP) {
+                        cellWaktu = `${cellWaktu} JP`;
+                    }
+                    let cellMateri = (materiCol !== -1 && cells[materiCol]) ? clean(cells[materiCol].textContent) : '';
+
+                    rowItems.push({
+                        rawTp: rawTp,
+                        tp: stripPrefixLabel(rawTp),
+                        tpLabel: tpKodeMatch ? ('TP ' + tpKodeMatch[1]) : ('TP ' + (rowItems.length + 1)),
+                        kodeHint: cellKode,
+                        waktu: cellWaktu || meta.alokasiUtama || '4 JP',
+                        materi: cellMateri
+                    });
+                }
+
+                if (rowItems.length > 0 && score > bestScore) {
+                    bestScore = score;
+                    bestTableItems = rowItems;
+                }
+            });
+
+            if (bestTableItems.length > 0) {
+                // Lengkapi kolom materi jika tabel ATP tidak memiliki kolom Materi Pokok tersendiri
+                const shortMain = baseMateri.split(':')[0].trim();
+                bestTableItems.forEach((it, idx) => {
+                    if (!it.materi) {
+                        if (subTopics.length === bestTableItems.length && subTopics[idx]) {
+                            it.materi = (shortMain && !subTopics[idx].toLowerCase().includes(shortMain.toLowerCase()))
+                                ? `${shortMain}: ${subTopics[idx]}`
+                                : subTopics[idx];
+                        } else {
+                            it.materi = baseMateri || 'Materi Modul Ajar';
+                        }
+                    }
+                });
+                return { meta, items: bestTableItems, sourceLabel: 'Tabel ATP Dokumen' };
+            }
+
+            // 5. Fallback: Ekstrak dari bagian "Tujuan Pembelajaran" (list atau paragraf)
+            const collectedTPs = [];
+            let captureTP = false;
+            for (const el of blocks) {
+                const txt = clean(el.textContent);
+                if (!txt) continue;
+                if (/^(?:[A-Z]\.\s*)?Tujuan Pembelajaran(?:\s*\(TP\))?$/i.test(txt)) {
+                    captureTP = true;
+                    continue;
+                }
+                if (captureTP) {
+                    if (/^(?:[A-Z]\.\s*|Pemahaman Bermakna|Pertanyaan Pemantik|Materi|Alokasi|Kegiatan|Asesmen)/i.test(txt) || /^H[1-3]$/.test(el.tagName)) {
+                        break;
+                    }
+                    if (txt.length >= 10) collectedTPs.push(stripPrefixLabel(txt));
+                } else {
+                    const inlineTP = txt.match(/^(?:Tujuan Pembelajaran|TP)\s*[:\-]\s*(.{10,})/i);
+                    if (inlineTP) collectedTPs.push(stripPrefixLabel(inlineTP[1]));
+                }
+            }
+
+            const items = collectedTPs.map((tpText, idx) => ({
+                rawTp: tpText,
+                tp: tpText,
+                tpLabel: 'TP ' + (idx + 1),
+                kodeHint: '',
+                waktu: meta.alokasiUtama || '4 JP',
+                materi: (subTopics.length === collectedTPs.length && subTopics[idx])
+                    ? subTopics[idx]
+                    : (baseMateri || 'Materi Modul Ajar')
+            }));
+
+            return { meta, items, sourceLabel: 'Bagian Tujuan Pembelajaran' };
+        }
+
+        function applyParsedATPItemToForm(index) {
+            const list = window.appData.parsedWordATPs || [];
+            if (!list.length) return;
+
+            const chips = document.querySelectorAll('#atpTpChips .atp-tp-chip');
+            chips.forEach(c => c.classList.remove('active'));
+
+            if (index === 'all') {
+                const activeChip = document.querySelector('#atpTpChips .atp-tp-chip[data-idx="all"]');
+                if (activeChip) activeChip.classList.add('active');
+                document.getElementById('atpKode').value = list[0].kode;
+                document.getElementById('atpTp').value = list.map((it, i) => `${i + 1}. ${it.tp}`).join('\n');
+                document.getElementById('atpMateri').value = list[0].materi;
+                document.getElementById('atpWaktu').value = window.appData.parsedWordMainWaktu || list[0].waktu;
+                return;
+            }
+
+            const item = list[index];
+            if (!item) return;
+            const activeChip = document.querySelector(`#atpTpChips .atp-tp-chip[data-idx="${index}"]`);
+            if (activeChip) activeChip.classList.add('active');
+
+            if (document.getElementById('atpMode').value === 'add') {
+                document.getElementById('atpKode').value = item.kode;
+            }
+            document.getElementById('atpTp').value = item.tp;
+            document.getElementById('atpMateri').value = item.materi;
+            document.getElementById('atpWaktu').value = item.waktu;
+        }
+        window.applyParsedATPItemToForm = applyParsedATPItemToForm;
+
+        async function handleATPFileAutoParse(file) {
+            resetATPParseUI();
+            if (!file) return;
+
+            const box = document.getElementById('atpAutoParseBox');
+            const statusEl = document.getElementById('atpParseStatus');
+            const wrap = document.getElementById('atpDetectedTpWrap');
+            const chips = document.getElementById('atpTpChips');
+            const batchBtn = document.getElementById('btnSimpanATPBatch');
+            const isAddMode = document.getElementById('atpMode')?.value === 'add';
+
+            const fileNameLower = String(file.name || '').toLowerCase();
+            if (fileNameLower.endsWith('.pdf')) {
+                if (box) box.style.display = 'block';
+                if (statusEl) statusEl.textContent = '📄 File PDF dipilih. Untuk pengisian otomatis TP/Materi/Waktu, gunakan file Word (.doc/.docx).';
+                if (isAddMode && !document.getElementById('atpKode').value) window.applyNextUniqueATPKode(false);
+                return;
+            }
+
+            if (box) box.style.display = 'block';
+            if (statusEl) statusEl.textContent = '⏳ Membaca isi dokumen Word modul ajar...';
+
+            try {
+                const headBuf = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+                const isZipDocx = headBuf[0] === 0x50 && headBuf[1] === 0x4B;
+                const isOleBinaryDoc = headBuf[0] === 0xD0 && headBuf[1] === 0xCF && headBuf[2] === 0x11 && headBuf[3] === 0xE0;
+
+                let parsedDom = null;
+                if (isZipDocx) {
+                    if (typeof JSZip === 'undefined') {
+                        throw new Error('Library pembaca .docx (JSZip) belum dimuat.');
+                    }
+                    const zip = await JSZip.loadAsync(file);
+                    const docXmlFile = zip.file('word/document.xml');
+                    if (!docXmlFile) throw new Error('Struktur word/document.xml tidak ditemukan di dalam .docx.');
+                    const xmlText = await docXmlFile.async('string');
+                    parsedDom = parseDocxXmlToDom(xmlText);
+                } else if (!isOleBinaryDoc) {
+                    const text = await file.text();
+                    if (/<\s*html|<\s*body|<\s*table/i.test(text)) {
+                        parsedDom = new DOMParser().parseFromString(text, 'text/html');
+                    }
+                }
+
+                if (!parsedDom) {
+                    if (statusEl) statusEl.textContent = 'ℹ️ Format .doc biner lama terdeteksi. File tetap bisa diupload, atau "Save As .docx" di Word agar form terisi otomatis.';
+                    if (isAddMode && !document.getElementById('atpKode').value) window.applyNextUniqueATPKode(false);
+                    return;
+                }
+
+                const extracted = extractAtpDataFromDocument(parsedDom, file.name);
+                window.appData.parsedWordPrefix = extracted.meta.prefix || '';
+                window.appData.parsedWordMainWaktu = extracted.meta.alokasiUtama || '';
+
+                if (!extracted.items || extracted.items.length === 0) {
+                    if (statusEl) statusEl.textContent = '⚠️ Tidak menemukan label Tujuan Pembelajaran/Materi di dokumen. Silakan lengkapi manual (kode unik disiapkan).';
+                    if (isAddMode) window.applyNextUniqueATPKode(false);
+                    return;
+                }
+
+                // Berikan kode unik berbeda satu sama lain untuk setiap item
+                const reserved = new Set();
+                (window.appData.atp || []).forEach(a => {
+                    const k = String(a.kode || '').trim().toLowerCase();
+                    if (k) reserved.add(k);
+                });
+
+                const itemsWithKode = extracted.items.map(it => ({
+                    ...it,
+                    kode: generateNextUniqueATPKode(extracted.meta.prefix, reserved)
+                }));
+                window.appData.parsedWordATPs = itemsWithKode;
+
+                if (statusEl) {
+                    const infoKelas = extracted.meta.faseKelas ? ` (${escapeHtml(extracted.meta.faseKelas)})` : '';
+                    statusEl.innerHTML = `✅ Berhasil membaca <b>${itemsWithKode.length} TP</b> dari ${escapeHtml(extracted.sourceLabel)}${infoKelas}. Setiap kode otomatis unik!`;
+                }
+
+                if (itemsWithKode.length > 1 && wrap && chips) {
+                    wrap.style.display = 'block';
+                    chips.innerHTML = itemsWithKode.map((it, idx) =>
+                        `<button type="button" class="atp-tp-chip" data-idx="${idx}" onclick="applyParsedATPItemToForm(${idx})" title="${escapeHtml(it.tp)}">${escapeHtml(it.tpLabel)} (${escapeHtml(it.kode)})</button>`
+                    ).join('') +
+                        `<button type="button" class="atp-tp-chip" data-idx="all" onclick="applyParsedATPItemToForm('all')">Gabung Semua</button>`;
+
+                    if (batchBtn && isAddMode) {
+                        batchBtn.style.display = 'inline-flex';
+                        batchBtn.textContent = `✨ Simpan Semua (${itemsWithKode.length} TP) Sekaligus`;
+                    }
+                }
+
+                applyParsedATPItemToForm(0);
+            } catch (err) {
+                console.error('ATP Word Parse Error:', err);
+                if (statusEl) statusEl.textContent = '⚠️ Gagal membaca otomatis isi file Word (' + (err.message || err) + '). Silakan isi manual.';
+                if (isAddMode && !document.getElementById('atpKode').value) window.applyNextUniqueATPKode(false);
+            }
+        }
+
+        document.getElementById('atpFile')?.addEventListener('change', (e) => {
+            const f = e.target.files && e.target.files[0];
+            handleATPFileAutoParse(f);
+        });
+
+        window.simpanATPBatchFromWord = function () {
+            const list = window.appData.parsedWordATPs || [];
+            if (list.length === 0) return;
+
+            const fileInput = document.getElementById('atpFile');
+            const file = fileInput && fileInput.files && fileInput.files[0];
+            if (file && file.size > 5 * 1024 * 1024) {
+                Swal.fire({ title: 'Perhatian', text: 'Ukuran file tidak boleh lebih dari 5MB.', icon: 'warning' });
+                return;
+            }
+
+            const btnBatch = document.getElementById('btnSimpanATPBatch');
+            const btnSingle = document.getElementById('btnSimpanATP');
+            const origBatchText = btnBatch ? btnBatch.textContent : '';
+            if (btnBatch) {
+                btnBatch.textContent = 'Mengupload & Menyimpan Semua...';
+                btnBatch.disabled = true;
+            }
+            if (btnSingle) btnSingle.disabled = true;
+
+            const restoreBtns = () => {
+                if (btnBatch) {
+                    btnBatch.textContent = origBatchText;
+                    btnBatch.disabled = false;
+                }
+                if (btnSingle) btnSingle.disabled = false;
+            };
+
+            const payloadItems = list.map(it => ({
+                kode: it.kode,
+                tp: it.tp,
+                materi: it.materi,
+                waktu: it.waktu
+            }));
+
+            const executeBatch = (filePayload) => {
+                if (typeof google !== 'undefined' && google.script) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            restoreBtns();
+                            if (res && res.success) {
+                                closeModalATP();
+                                loadDataATP();
+                                Swal.fire({
+                                    title: 'Berhasil!',
+                                    text: `${res.count || payloadItems.length} ATP berhasil disimpan dengan kode unik: ${(res.kodes || payloadItems.map(p => p.kode)).join(', ')}`,
+                                    icon: 'success'
+                                });
+                            } else {
+                                Swal.fire({ title: 'Gagal', text: (res && res.message) || 'Gagal menyimpan batch ATP.', icon: 'error' });
+                            }
+                        })
+                        .withFailureHandler(err => {
+                            restoreBtns();
+                            Swal.fire({
+                                title: 'Error',
+                                text: (err && err.message) ? err.message : 'Gagal menghubungi server. Pastikan Code.gs versi terbaru sudah di-deploy.',
+                                icon: 'error'
+                            });
+                        })
+                        .tambahATPBatch(payloadItems, filePayload);
+                } else {
+                    restoreBtns();
+                }
+            };
+
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function (ev) {
+                    const base64Data = ev.target.result.split(',')[1];
+                    executeBatch({
+                        fileData: base64Data,
+                        fileName: file.name,
+                        mimeType: file.type || 'application/msword'
+                    });
+                };
+                reader.readAsDataURL(file);
+            } else {
+                executeBatch(null);
+            }
+        };
+
         // Modal Handlers ATP
         window.showModalATP = function () {
             document.getElementById('atpMode').value = 'add';
             document.getElementById('modalATPTitle').textContent = 'Tambah ATP Baru';
             document.getElementById('formATP').reset();
+            resetATPParseUI();
+            window.applyNextUniqueATPKode(false);
             document.getElementById('modalATP').classList.add('active');
         };
 
@@ -1224,6 +1779,7 @@
         window.editATP = function (kode) {
             const atpData = window.appData.atp.find(a => a.kode == kode);
             if (atpData) {
+                resetATPParseUI();
                 document.getElementById('atpMode').value = 'edit';
                 document.getElementById('atpKodeLama').value = atpData.kode;
                 document.getElementById('modalATPTitle').textContent = 'Edit ATP';
@@ -1276,7 +1832,9 @@
 
                     dataBaru.fileData = base64Data;
                     dataBaru.fileName = file.name;
-                    dataBaru.mimeType = file.type;
+                    dataBaru.mimeType = file.type || (String(file.name).toLowerCase().endsWith('.docx')
+                        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                        : 'application/msword');
 
                     sendSimpanATPRequest(mode, dataBaru, btn, originalText);
                 };
@@ -3693,7 +4251,9 @@
 
                     dataBaru.fileData = base64Data;
                     dataBaru.fileName = file.name;
-                    dataBaru.mimeType = file.type;
+                    dataBaru.mimeType = file.type || (String(file.name).toLowerCase().endsWith('.docx')
+                        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                        : 'application/msword');
 
                     sendSimpanModulRequest(mode, dataBaru, btn, originalText);
                 };

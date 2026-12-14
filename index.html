@@ -18,6 +18,8 @@
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
     <!-- ExcelJS untuk Export Rekap Nilai dengan Styling, Merge, Kop, & Rumus -->
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+    <!-- JSZip untuk membaca file Word (.docx) secara aman di browser -->
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
     <!-- html2pdf untuk Export PDF -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -3288,8 +3290,30 @@
                     <input type="hidden" id="atpKodeLama" value="">
 
                     <div class="form-group full-width">
-                        <label>Kode</label>
-                        <input type="text" id="atpKode" placeholder="Misal: 10.1" required>
+                        <label>Upload File Modul Ajar / ATP (Auto-Isi dari Word)</label>
+                        <input type="file" id="atpFile" accept=".pdf, .doc, .docx"
+                            style="padding: 10px; border: 1px dashed var(--border-color); border-radius: 8px; width: 100%;">
+                        <small
+                            style="color: var(--text-light); font-size: 12px; display: block; margin-top: 4px;">Maksimal
+                            ukuran file: 5MB. Upload file Word (.doc / .docx) akan mengisi otomatis Kode unik, Tujuan Pembelajaran, Materi Pokok, dan Alokasi Waktu.</small>
+                    </div>
+
+                    <div id="atpAutoParseBox" class="atp-auto-box" style="display: none;">
+                        <div id="atpParseStatus" class="atp-parse-status"></div>
+                        <div id="atpDetectedTpWrap" style="display: none;">
+                            <div class="atp-detected-label">Pilih TP dari dokumen untuk diisi ke form (atau simpan semua sekaligus):</div>
+                            <div id="atpTpChips" class="atp-tp-chips"></div>
+                        </div>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Kode (Otomatis Unik)</label>
+                        <div class="atp-kode-row">
+                            <input type="text" id="atpKode" placeholder="Misal: 10.1" required>
+                            <button type="button" id="btnAutoKodeATP" class="btn-auto-kode" onclick="applyNextUniqueATPKode(true)" title="Buat Kode Otomatis Unik">
+                                🔄 Auto Kode
+                            </button>
+                        </div>
                     </div>
                     <div class="form-group full-width">
                         <label>Tujuan Pembelajaran (TP)</label>
@@ -3304,18 +3328,13 @@
                         <label>Alokasi Waktu</label>
                         <input type="text" id="atpWaktu" placeholder="Misal: 4 JP" required>
                     </div>
-                    <div class="form-group full-width">
-                        <label>File Pendukung (Modul/Bahan Ajar)</label>
-                        <input type="file" id="atpFile" accept=".pdf, .doc, .docx"
-                            style="padding: 10px; border: 1px dashed var(--border-color); border-radius: 8px; width: 100%;">
-                        <small
-                            style="color: var(--text-light); font-size: 12px; display: block; margin-top: 4px;">Maksimal
-                            ukuran file: 5MB. Format didukung: PDF, Word.</small>
-                    </div>
                 </form>
             </div>
-            <div class="modal-footer">
+            <div class="modal-footer" style="flex-wrap: wrap; gap: 8px;">
                 <button class="btn-secondary" onclick="closeModalATP()">Batal</button>
+                <button class="btn-atp-batch" onclick="simpanATPBatchFromWord()" id="btnSimpanATPBatch" style="display: none;">
+                    ✨ Simpan Semua TP Sekaligus
+                </button>
                 <button class="btn-primary" onclick="simpanATP()" id="btnSimpanATP">Simpan Data</button>
             </div>
         </div>
