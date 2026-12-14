@@ -357,13 +357,18 @@
                             <p class="subtitle">Kelola Capaian Pembelajaran dan susun Alur Tujuan Pembelajaran (ATP)
                                 Anda.</p>
                         </div>
-                        <button class="btn-primary" onclick="showModalATP()">
-                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M12 4v16m8-8H4"></path>
-                            </svg>
-                            Tambah ATP
-                        </button>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                            <button type="button" class="btn-secondary" onclick="openDriveStorageFolder()" title="Buka folder Google Drive tempat file modul tersimpan">
+                                📁 Buka Folder Drive
+                            </button>
+                            <button class="btn-primary" onclick="showModalATP()">
+                                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M12 4v16m8-8H4"></path>
+                                </svg>
+                                Tambah ATP
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Filter Area -->
@@ -869,13 +874,18 @@
                             <h1>Modul Ajar</h1>
                             <p class="subtitle">Rancang dan kelola perangkat ajar Anda secara terstruktur.</p>
                         </div>
-                        <button class="btn-primary" id="btn-tambah-modul" onclick="showFormModul('add')">
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                            <button type="button" class="btn-secondary" onclick="openDriveStorageFolder()" title="Buka folder Google Drive penyimpanan file">
+                                📁 Buka Folder Drive
+                            </button>
+                            <button class="btn-primary" id="btn-tambah-modul" onclick="showFormModul('add')">
                             <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M12 4v16m8-8H4"></path>
                             </svg>
                             Buat Modul Baru
                         </button>
+                        </div>
                     </div>
 
                     <!-- List Modul Ajar -->

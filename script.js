@@ -1167,6 +1167,23 @@
             return parsed;
         }
 
+        window.openDriveStorageFolder = function () {
+            const rawFolder = String((window.appData.pengaturan && window.appData.pengaturan['ID Folder Drive']) || '').trim();
+            if (!rawFolder) {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'Folder Drive Belum Diatur',
+                    text: 'Isi ID Folder Drive terlebih dahulu di menu Pengaturan Admin agar tombol ini bisa langsung membuka folder penyimpanan Anda.'
+                });
+                return;
+            }
+            let folderUrl = rawFolder;
+            if (!/^https?:\/\//i.test(rawFolder)) {
+                folderUrl = `https://drive.google.com/drive/folders/${encodeURIComponent(rawFolder)}`;
+            }
+            window.open(folderUrl, '_blank', 'noopener');
+        };
+
         function parseDriveFileMeta(linkFile) {
             const raw = String(linkFile || '').trim();
             if (!raw) return { fileId: '', fileName: '', ext: '', downloadUrl: '', previewUrl: '', viewUrl: '' };
@@ -1214,19 +1231,23 @@
 
             const dispName = meta.fileName || fallbackLabel || 'Dokumen Modul Ajar (Word)';
             const isDocx = meta.ext === 'docx';
-            const btnText = isDocx ? '📥 Download .docx (Buka di MS Word)' : '📥 Download File Word (Buka di MS Word)';
+            const btnText = isDocx ? '📥 Download .docx (MS Word)' : '📥 Download File Word (MS Word)';
+            const hasFolderId = Boolean(window.appData.pengaturan && String(window.appData.pengaturan['ID Folder Drive'] || '').trim());
+            const folderBtnHtml = hasFolderId
+                ? `<button type="button" class="btn-word-drive" onclick="openDriveStorageFolder()" title="Buka folder penyimpanan di Google Drive">📁 Folder Drive</button>`
+                : `<a href="${escapeHtml(meta.viewUrl)}" target="_blank" rel="noopener" class="btn-word-drive" title="Lihat link file di Google Drive">📁 Drive</a>`;
             return `
                 <div class="atp-word-file-box">
                     <div class="atp-word-file-info">
                         <span class="atp-word-icon">📘</span>
                         <div style="min-width:0; flex:1;">
                             <div class="atp-word-filename" title="${escapeHtml(dispName)}">${escapeHtml(dispName)}</div>
-                            <div class="atp-word-sub">Format siap Microsoft Word (langsung unduh tanpa Google Docs)</div>
+                            <div class="atp-word-sub">Buka di MS Word setelah terunduh, atau buka langsung Folder Drive</div>
                         </div>
                     </div>
                     <div class="atp-word-file-actions">
                         <a href="${escapeHtml(meta.downloadUrl)}" target="_blank" rel="noopener" class="btn-word-download">${btnText}</a>
-                        <a href="${escapeHtml(meta.viewUrl)}" target="_blank" rel="noopener" class="btn-word-drive" title="Lihat di Google Drive">Drive</a>
+                        ${folderBtnHtml}
                     </div>
                 </div>
             `;
@@ -1727,10 +1748,16 @@
                         throw new Error('Library pembaca .docx (JSZip) belum dimuat.');
                     }
                     const zip = await JSZip.loadAsync(file);
-                    const docXmlFile = zip.file('word/document.xml');
-                    if (!docXmlFile) throw new Error('Struktur word/document.xml tidak ditemukan di dalam .docx.');
-                    const xmlText = await docXmlFile.async('string');
-                    parsedDom = parseDocxXmlToDom(xmlText);
+                    const afChunkFile = zip.file('word/afchunk.html');
+                    if (afChunkFile) {
+                        const afHtml = await afChunkFile.async('string');
+                        parsedDom = new DOMParser().parseFromString(afHtml, 'text/html');
+                    } else {
+                        const docXmlFile = zip.file('word/document.xml');
+                        if (!docXmlFile) throw new Error('Struktur word/document.xml tidak ditemukan di dalam .docx.');
+                        const xmlText = await docXmlFile.async('string');
+                        parsedDom = parseDocxXmlToDom(xmlText);
+                    }
                 } else if (!isOleBinaryDoc) {
                     const text = await file.text();
                     if (/<\s*html|<\s*body|<\s*table/i.test(text)) {
