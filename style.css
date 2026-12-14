@@ -3376,3 +3376,177 @@
         color: var(--text-color);
         line-height: 1.45;
     }
+
+    /* Dashboard Statistik Kaya & Interaktif */
+    .dash-quick-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+
+    .dash-quick-actions button {
+        padding: 8px 12px;
+        font-size: 12.5px;
+    }
+
+    .dash-system-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 16px;
+    }
+
+    .dash-sys-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: var(--card-bg);
+        border: 1px solid var(--border-color);
+        color: var(--text-main);
+        backdrop-filter: var(--glass-backdrop);
+        -webkit-backdrop-filter: var(--glass-backdrop);
+    }
+
+    .dash-kpi-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    @media (max-width: 1100px) {
+        .dash-kpi-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 640px) {
+        .dash-kpi-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .dash-clickable {
+        cursor: pointer;
+    }
+
+    .dash-stat-sub {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--text-muted);
+        font-weight: 500;
+    }
+
+    .dash-main-grid {
+        display: grid;
+        grid-template-columns: 1.35fr 1fr;
+        gap: 20px;
+        align-items: stretch;
+    }
+
+    @media (max-width: 1024px) {
+        .dash-main-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .dash-panel {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .dash-panel-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+    }
+
+    .dash-panel-head h3 {
+        margin: 0;
+        font-size: 15.5px;
+        font-weight: 700;
+        color: var(--text-color);
+    }
+
+    .dash-panel-sub {
+        margin: 3px 0 0 0;
+        font-size: 12px;
+        color: var(--text-muted);
+    }
+
+    .dash-mapel-select {
+        padding: 6px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--muted-bg);
+        color: var(--text-main);
+        font-size: 12.5px;
+        max-width: 220px;
+    }
+
+    .dash-chart-wrap {
+        position: relative;
+        flex: 1;
+        min-height: 260px;
+        width: 100%;
+    }
+
+    .dash-kkm-box {
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        margin-bottom: 14px;
+    }
+
+    .dash-progress-track {
+        width: 100%;
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.25);
+        overflow: hidden;
+    }
+
+    .dash-progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #0ea5e9, #10b981);
+        transition: width 0.4s ease;
+    }
+
+    .dash-modul-section-title {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        margin-bottom: 8px;
+    }
+
+    .dash-modul-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 220px;
+        overflow-y: auto;
+        padding-right: 4px;
+    }
+
+    .dash-modul-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 11px;
+        border-radius: 9px;
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        font-size: 12.5px;
+    }

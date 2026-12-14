@@ -927,6 +927,9 @@
             if (typeof window.syncBobotInputsUI === 'function') {
                 window.syncBobotInputsUI();
             }
+            if (typeof updateDashboardStats === 'function') {
+                updateDashboardStats();
+            }
 
             if (typeof renderRekapNilaiTable === 'function' &&
                 document.getElementById('rekap-nilai-kelas')?.value &&
@@ -2171,6 +2174,9 @@
                     .withSuccessHandler(function (response) {
                         window.appData.nilaiData = parseNilaiResponse(response);
                         console.log("Data Nilai Ter-load:", window.appData.nilaiData.length, "baris");
+                        if (typeof updateDashboardStats === 'function') {
+                            updateDashboardStats();
+                        }
                         if (typeof renderRekapNilaiTable === 'function') {
                             renderRekapNilaiTable();
                         }
@@ -2226,15 +2232,319 @@
             updateDashboardStats();
         }
 
-        function updateDashboardStats() {
-            const totalKelasEl = document.getElementById('dash-total-kelas');
-            const totalSiswaEl = document.getElementById('dash-total-siswa');
-            const totalAtpEl = document.getElementById('dash-total-atp');
+        window.navigateDashboardTo = function (targetId, openAtpModal, filterKelas, filterMapel) {
+            const nav = document.querySelector(`.nav-item[data-target="${targetId}"]`);
+            if (nav) nav.click();
+            if (openAtpModal && typeof window.showModalATP === 'function') {
+                setTimeout(() => window.showModalATP(), 120);
+            }
+            if (targetId === 'penilaian-rekap-nilai' && filterKelas) {
+                setTimeout(() => {
+                    const kSel = document.getElementById('rekap-nilai-kelas');
+                    const mSel = document.getElementById('rekap-nilai-mapel');
+                    if (kSel) kSel.value = filterKelas;
+                    if (mSel && filterMapel) {
+                        mSel.value = filterMapel;
+                    } else if (mSel && !mSel.value && mSel.options.length > 1) {
+                        mSel.selectedIndex = 1;
+                    }
+                    if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
+                }, 120);
+            }
+        };
 
-            if (totalKelasEl) totalKelasEl.textContent = (window.appData.kelasList && window.appData.kelasList.length) || 0;
-            if (totalSiswaEl) totalSiswaEl.textContent = (window.appData.siswa && window.appData.siswa.length) || 0;
-            if (totalAtpEl) totalAtpEl.textContent = (window.appData.atp && window.appData.atp.length) || 0;
+        function updateDashboardStats() {
+            const p = window.appData.pengaturan || {};
+            const kelasList = window.appData.kelasList || [];
+            const siswaList = window.appData.siswa || [];
+            const atpList = window.appData.atp || [];
+            const nilaiList = window.appData.nilaiData || [];
+            const kkmVal = p['KKM'] !== undefined && p['KKM'] !== '' && !isNaN(parseFloat(p['KKM'])) ? parseFloat(p['KKM']) : 75;
+            const bobot = typeof getBobotConfig === 'function' ? getBobotConfig() : { f: 30, m: 40, s: 30 };
+
+            // 1. System Badges
+            const badgesEl = document.getElementById('dash-system-badges');
+            if (badgesEl) {
+                const loginSiswaStatus = String(p['Login Siswa Aktif'] || 'Nonaktif').trim();
+                const isStudentOn = ['aktif', 'true', 'ya', '1'].includes(loginSiswaStatus.toLowerCase());
+                badgesEl.innerHTML = `
+                    <span class="dash-sys-pill">📅 ${escapeHtml(p['Semester'] || '1 / Ganjil')}</span>
+                    <span class="dash-sys-pill">🗓️ ${escapeHtml(p['Tahun Pelajaran'] || '2026-2027')}</span>
+                    <span class="dash-sys-pill">🎯 KKM: ${kkmVal}</span>
+                    <span class="dash-sys-pill">⚖️ Bobot: ${bobot.f}% / ${bobot.m}% / ${bobot.s}%</span>
+                    <span class="dash-sys-pill">🎓 Login Siswa: <strong style="color:${isStudentOn ? '#10b981' : '#94a3b8'};">${isStudentOn ? 'Aktif' : 'Nonaktif'}</strong></span>
+                `;
+            }
+
+            // 2. KPI Kelas & Siswa
+            const totalKelasEl = document.getElementById('dash-total-kelas');
+            const subKelasEl = document.getElementById('dash-sub-kelas');
+            const totalSiswaEl = document.getElementById('dash-total-siswa');
+            const subSiswaEl = document.getElementById('dash-sub-siswa');
+
+            if (totalKelasEl) totalKelasEl.textContent = kelasList.length;
+            if (subKelasEl) {
+                subKelasEl.textContent = kelasList.length > 0
+                    ? kelasList.slice(0, 4).join(', ') + (kelasList.length > 4 ? ` (+${kelasList.length - 4})` : '')
+                    : 'Belum ada rombel';
+            }
+
+            let countL = 0, countP = 0, countPrestasi = 0;
+            siswaList.forEach(s => {
+                const jk = String(s.jk || '').trim().toUpperCase();
+                if (jk.startsWith('L')) countL++;
+                else if (jk.startsWith('P')) countP++;
+                if (s.prestasi && String(s.prestasi).trim() !== '') countPrestasi++;
+            });
+            if (totalSiswaEl) totalSiswaEl.textContent = siswaList.length;
+            if (subSiswaEl) {
+                subSiswaEl.textContent = siswaList.length > 0
+                    ? `${countL} L • ${countP} P` + (countPrestasi > 0 ? ` • ${countPrestasi} Prestasi` : '')
+                    : 'Belum ada data siswa';
+            }
+
+            // 3. KPI Modul Ajar & ATP + Daftar Modul
+            const totalAtpEl = document.getElementById('dash-total-atp');
+            const subAtpEl = document.getElementById('dash-sub-atp');
+            const modulListEl = document.getElementById('dash-modul-list');
+
+            const modulGroups = [];
+            const modulGroupMap = {};
+            let totalJP = 0;
+            atpList.forEach(a => {
+                const mJP = String(a.waktu || '').match(/(\d+(?:[.,]\d+)?)\s*JP/i);
+                if (mJP) totalJP += parseFloat(mJP[1].replace(',', '.')) || 0;
+
+                const rawLink = String(a.linkFile || '').trim();
+                const meta = typeof parseDriveFileMeta === 'function' ? parseDriveFileMeta(rawLink) : { fileId: '' };
+                const key = rawLink ? (meta.fileId ? 'drive:' + meta.fileId : 'url:' + rawLink) : ('tp:' + a.kode);
+                if (modulGroupMap[key]) {
+                    modulGroupMap[key].items.push(a);
+                } else {
+                    const entry = { linkFile: rawLink, meta, items: [a] };
+                    modulGroupMap[key] = entry;
+                    modulGroups.push(entry);
+                }
+            });
+            const uploadedFileCount = modulGroups.filter(g => Boolean(g.linkFile)).length;
+
+            if (totalAtpEl) totalAtpEl.textContent = `${atpList.length} TP`;
+            if (subAtpEl) subAtpEl.textContent = `${uploadedFileCount} File Modul • ${totalJP} Total JP`;
+
+            if (modulListEl) {
+                if (modulGroups.length === 0) {
+                    modulListEl.innerHTML = '<div style="color:var(--text-muted); font-size:12.5px;">Belum ada Modul Ajar / ATP. Klik <b>➕ Tambah ATP</b> untuk upload Word modul ajar.</div>';
+                } else {
+                    modulListEl.innerHTML = modulGroups.map(g => {
+                        const first = g.items[0];
+                        const last = g.items[g.items.length - 1];
+                        const kodeLabel = g.items.length > 1 ? `${first.kode} – ${last.kode}` : first.kode;
+                        const titleLabel = (g.meta && g.meta.fileName) ? g.meta.fileName : (first.materi || 'Modul ATP');
+                        const actionHtml = g.linkFile
+                            ? `<a href="${escapeHtml((g.meta && g.meta.downloadUrl) || g.linkFile)}" target="_blank" rel="noopener" class="tp-atp-badge" style="text-decoration:none; white-space:nowrap;">📥 Word</a>`
+                            : `<span class="tp-atp-materi-tag">Tanpa file</span>`;
+                        return `
+                            <div class="dash-modul-row">
+                                <div style="min-width:0; flex:1;">
+                                    <div style="font-weight:700; color:var(--text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(titleLabel)}">
+                                        <span class="tp-atp-badge" style="margin-right:4px;">${escapeHtml(kodeLabel)}</span>${escapeHtml(titleLabel)}
+                                    </div>
+                                    <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${g.items.length} TP • ${escapeHtml(first.materi || '-')}</div>
+                                </div>
+                                ${actionHtml}
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            // 4. Dropdown Mapel Dashboard & Hitung Rekap Nilai per Kelas
+            const mapelSelect = document.getElementById('dash-mapel-select');
+            const uniqueMapels = Array.from(new Set(nilaiList.map(d => String(d.mapel || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id'));
+            if (mapelSelect) {
+                const prevVal = mapelSelect.value;
+                mapelSelect.innerHTML = '<option value="">Semua Mata Pelajaran</option>';
+                uniqueMapels.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.textContent = m;
+                    mapelSelect.appendChild(opt);
+                });
+                if (prevVal && uniqueMapels.includes(prevVal)) {
+                    mapelSelect.value = prevVal;
+                }
+            }
+            const selectedMapel = mapelSelect ? mapelSelect.value : '';
+            const targetMapels = selectedMapel ? [selectedMapel] : uniqueMapels;
+
+            const classSummaryRows = [];
+            let globalFinalSum = 0, globalFinalCount = 0, globalTuntas = 0;
+
+            kelasList.forEach(kelas => {
+                const classStudents = siswaList.filter(s => String(s.kelas || '').trim() === kelas);
+                let cL = 0, cP = 0;
+                classStudents.forEach(s => {
+                    const jk = String(s.jk || '').trim().toUpperCase();
+                    if (jk.startsWith('L')) cL++;
+                    else if (jk.startsWith('P')) cP++;
+                });
+
+                let sumF = 0, cntF = 0;
+                let sumM = 0, cntM = 0;
+                let sumS = 0, cntS = 0;
+                let sumFinal = 0, cntFinal = 0, tuntasCount = 0;
+
+                if (typeof computeStudentRekap === 'function' && targetMapels.length > 0) {
+                    classStudents.forEach(stu => {
+                        let stuFinalSum = 0, stuFinalCnt = 0;
+                        targetMapels.forEach(mp => {
+                            const r = computeStudentRekap(stu, mp);
+                            if (r.avgF !== null) { sumF += r.avgF; cntF++; }
+                            if (r.avgM !== null) { sumM += r.avgM; cntM++; }
+                            if (r.avgS !== null) { sumS += r.avgS; cntS++; }
+                            if (r.finalGradeNum !== null) {
+                                stuFinalSum += r.finalGradeNum;
+                                stuFinalCnt++;
+                            }
+                        });
+                        if (stuFinalCnt > 0) {
+                            const stuFinal = stuFinalSum / stuFinalCnt;
+                            sumFinal += stuFinal;
+                            cntFinal++;
+                            if (stuFinal >= kkmVal) tuntasCount++;
+                        }
+                    });
+                }
+
+                globalFinalSum += sumFinal;
+                globalFinalCount += cntFinal;
+                globalTuntas += tuntasCount;
+
+                classSummaryRows.push({
+                    kelas,
+                    total: classStudents.length,
+                    L: cL,
+                    P: cP,
+                    avgF: cntF > 0 ? sumF / cntF : null,
+                    avgM: cntM > 0 ? sumM / cntM : null,
+                    avgS: cntS > 0 ? sumS / cntS : null,
+                    avgFinal: cntFinal > 0 ? sumFinal / cntFinal : null,
+                    assessed: cntFinal,
+                    tuntas: tuntasCount
+                });
+            });
+
+            // 5. KPI Nilai & KKM Progress
+            const avgNilaiEl = document.getElementById('dash-avg-nilai');
+            const subAvgEl = document.getElementById('dash-sub-avg');
+            const nilaiCountEl = document.getElementById('dash-nilai-count');
+            const subNilaiEl = document.getElementById('dash-sub-nilai');
+            const kkmTextEl = document.getElementById('dash-kkm-text');
+            const kkmBarEl = document.getElementById('dash-kkm-bar');
+
+            const tuntasPct = globalFinalCount > 0 ? Math.round((globalTuntas / globalFinalCount) * 100) : 0;
+            if (avgNilaiEl) avgNilaiEl.textContent = globalFinalCount > 0 ? (globalFinalSum / globalFinalCount).toFixed(1) : '-';
+            if (subAvgEl) subAvgEl.textContent = globalFinalCount > 0 ? `Tuntas KKM (≥${kkmVal}): ${tuntasPct}% (${globalTuntas}/${globalFinalCount})` : 'Belum ada rekap nilai';
+
+            if (nilaiCountEl) nilaiCountEl.textContent = nilaiList.length;
+            if (subNilaiEl) {
+                subNilaiEl.textContent = uniqueMapels.length > 0
+                    ? `${uniqueMapels.length} Mapel (${uniqueMapels.slice(0, 2).join(', ')}${uniqueMapels.length > 2 ? '...' : ''})`
+                    : 'Belum ada nilai tersimpan';
+            }
+
+            if (kkmTextEl) kkmTextEl.textContent = `${globalTuntas} / ${globalFinalCount} siswa (${tuntasPct}%)`;
+            if (kkmBarEl) kkmBarEl.style.width = `${tuntasPct}%`;
+
+            // 6. KPI Presensi & G7KAIH (dari analitikDataCache jika sudah termuat)
+            const presEl = document.getElementById('dash-presensi-persen');
+            const subPresEl = document.getElementById('dash-sub-presensi');
+            const analitik = window.analitikDataCache;
+            if (analitik) {
+                let h = 0, totalAbs = 0;
+                (analitik.absensi || []).forEach(ab => {
+                    const st = String(ab.status || '').toLowerCase();
+                    if (st.includes('hadir') || st === 'h') h++;
+                    totalAbs++;
+                });
+                const g7Count = Array.isArray(analitik.g7kaih) ? analitik.g7kaih.length : 0;
+                if (presEl) presEl.textContent = totalAbs > 0 ? `${Math.round((h / totalAbs) * 100)}%` : '-';
+                if (subPresEl) subPresEl.textContent = `${totalAbs} Catatan Presensi • ${g7Count} G7KAIH`;
+            }
+
+            // 7. Tabel Ringkasan Rekap Nilai per Kelas
+            const tbody = document.getElementById('dash-rekap-tbody');
+            if (tbody) {
+                if (classSummaryRows.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:20px; color:var(--text-muted);">Belum ada data kelas/siswa.</td></tr>';
+                } else {
+                    const fmt = (v) => v !== null && !isNaN(v) ? (Number.isInteger(v) ? String(v) : v.toFixed(1)) : '-';
+                    const activeMapelForNav = selectedMapel || uniqueMapels[0] || '';
+                    tbody.innerHTML = classSummaryRows.map(r => {
+                        const pct = r.assessed > 0 ? Math.round((r.tuntas / r.assessed) * 100) : null;
+                        const kkmBadge = pct !== null
+                            ? `<span class="tp-atp-badge" style="${pct < 75 ? 'color:#f59e0b; border-color:rgba(245,158,11,0.45); background:rgba(245,158,11,0.12);' : ''}">${r.tuntas}/${r.assessed} (${pct}%)</span>`
+                            : '<span style="color:var(--text-muted);">-</span>';
+                        const finalColor = (r.avgFinal !== null && r.avgFinal < kkmVal) ? 'color:#ef4444;' : 'color:var(--primary-color);';
+                        return `
+                            <tr>
+                                <td><strong>${escapeHtml(r.kelas)}</strong></td>
+                                <td style="text-align:center;">${r.total} <span style="font-size:11px; color:var(--text-muted);">(${r.L}/${r.P})</span></td>
+                                <td style="text-align:center;">${fmt(r.avgF)}</td>
+                                <td style="text-align:center;">${fmt(r.avgM)}</td>
+                                <td style="text-align:center;">${fmt(r.avgS)}</td>
+                                <td style="text-align:center; font-weight:700; ${finalColor}">${fmt(r.avgFinal)}</td>
+                                <td style="text-align:center;">${kkmBadge}</td>
+                                <td style="text-align:center;">
+                                    <button type="button" class="btn-secondary" style="padding:4px 10px; font-size:11.5px;" onclick="navigateDashboardTo('penilaian-rekap-nilai', false, '${escapeHtml(r.kelas)}', '${escapeHtml(activeMapelForNav)}')">
+                                        Buka Rekap →
+                                    </button>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('');
+                }
+            }
+
+            // 8. Grafik Rekap Nilai per Kelas (Chart.js)
+            const canvas = document.getElementById('dashNilaiChart');
+            if (canvas && typeof Chart !== 'undefined') {
+                if (window.appData.dashChartInstance) {
+                    window.appData.dashChartInstance.destroy();
+                    window.appData.dashChartInstance = null;
+                }
+                const isLight = document.body.classList.contains('light-mode');
+                const tickColor = isLight ? '#475569' : '#cbd5e1';
+                const gridColor = isLight ? 'rgba(148,163,184,0.2)' : 'rgba(148,163,184,0.12)';
+                const labels = classSummaryRows.map(r => r.kelas);
+                const roundOrNull = (v) => v !== null && !isNaN(v) ? Number(v.toFixed(1)) : 0;
+
+                window.appData.dashChartInstance = new Chart(canvas.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            { label: 'Formatif', data: classSummaryRows.map(r => roundOrNull(r.avgF)), backgroundColor: 'rgba(56, 189, 248, 0.78)', borderRadius: 5 },
+                            { label: 'Sumatif Bab', data: classSummaryRows.map(r => roundOrNull(r.avgM)), backgroundColor: 'rgba(129, 140, 248, 0.78)', borderRadius: 5 },
+                            { label: p['Label Sumatif Semester'] || 'PSAS', data: classSummaryRows.map(r => roundOrNull(r.avgS)), backgroundColor: 'rgba(251, 191, 36, 0.78)', borderRadius: 5 },
+                            { label: 'Nilai Akhir', data: classSummaryRows.map(r => roundOrNull(r.avgFinal)), backgroundColor: 'rgba(16, 185, 129, 0.85)', borderRadius: 5 }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { position: 'bottom', labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } }
+                        },
+                        scales: {
+                            x: { ticks: { color: tickColor }, grid: { display: false } },
+                            y: { beginAtZero: true, max: 100, ticks: { color: tickColor }, grid: { color: gridColor } }
+                        }
+                    }
+                });
+            }
         }
+        window.updateDashboardStats = updateDashboardStats;
 
         function populateMenuDropdown() {
             const dropdowns = document.querySelectorAll('.dynamic-menu-select');
@@ -6355,6 +6665,7 @@
                 .withSuccessHandler(function (response) {
                     if (response && response.success) {
                         window.analitikDataCache = response.data;
+                        if (typeof updateDashboardStats === 'function') updateDashboardStats();
                         if (!silent) {
                             renderAnalitikCharts();
                             Swal.close();

@@ -326,21 +326,126 @@
 
                 <!-- Dashboard View -->
                 <div class="view-section active" id="dashboard">
-                    <h1>Dashboard Utama</h1>
-                    <p class="subtitle">Ringkasan aktivitas dan administrasi Anda hari ini.</p>
+                    <div class="page-header" style="margin-bottom: 18px;">
+                        <div>
+                            <h1>Dashboard Utama</h1>
+                            <p class="subtitle">Ringkasan statistik Modul Ajar/ATP, Data Siswa, Presensi, dan Rekap Nilai secara real-time.</p>
+                        </div>
+                        <div class="dash-quick-actions">
+                            <button type="button" class="btn-secondary" onclick="navigateDashboardTo('perencanaan-cp', true)">➕ Tambah ATP</button>
+                            <button type="button" class="btn-secondary" onclick="navigateDashboardTo('pelaksanaan-jurnal')">📝 Jurnal</button>
+                            <button type="button" class="btn-secondary" onclick="navigateDashboardTo('penilaian-buku-nilai')">📈 Buku Nilai</button>
+                            <button type="button" class="btn-primary" onclick="navigateDashboardTo('penilaian-rekap-nilai')">📋 Rekap Nilai</button>
+                        </div>
+                    </div>
 
-                    <div class="stats-grid">
-                        <div class="stat-card">
+                    <div id="dash-system-badges" class="dash-system-badges"></div>
+
+                    <div class="stats-grid dash-kpi-grid">
+                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-datasiswa')">
                             <h3>Total Kelas</h3>
                             <div class="value" id="dash-total-kelas">0</div>
+                            <div class="dash-stat-sub" id="dash-sub-kelas">Rombel terdaftar</div>
                         </div>
-                        <div class="stat-card">
+                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-datasiswa')">
                             <h3>Total Siswa</h3>
                             <div class="value" id="dash-total-siswa">0</div>
+                            <div class="dash-stat-sub" id="dash-sub-siswa">Memuat rincian...</div>
                         </div>
-                        <div class="stat-card">
-                            <h3>Total ATP</h3>
+                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('perencanaan-cp')">
+                            <h3>Modul Ajar &amp; ATP</h3>
                             <div class="value" id="dash-total-atp">0</div>
+                            <div class="dash-stat-sub" id="dash-sub-atp">0 File Modul • 0 JP</div>
+                        </div>
+                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('penilaian-rekap-nilai')">
+                            <h3>Rata-rata Nilai</h3>
+                            <div class="value" id="dash-avg-nilai">-</div>
+                            <div class="dash-stat-sub" id="dash-sub-avg">Ketuntasan KKM: -</div>
+                        </div>
+                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('penilaian-buku-nilai')">
+                            <h3>Data Nilai Masuk</h3>
+                            <div class="value" id="dash-nilai-count">0</div>
+                            <div class="dash-stat-sub" id="dash-sub-nilai">Formatif • Sumatif • PSAS</div>
+                        </div>
+                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-rekap-presensi')">
+                            <h3>Presensi &amp; G7KAIH</h3>
+                            <div class="value" id="dash-presensi-persen">-</div>
+                            <div class="dash-stat-sub" id="dash-sub-presensi">Observasi G7KAIH: 0</div>
+                        </div>
+                    </div>
+
+                    <div class="dash-main-grid mt-24">
+                        <div class="jurnal-card dash-panel">
+                            <div class="dash-panel-head">
+                                <div>
+                                    <h3>📊 Grafik Rekap Nilai per Kelas</h3>
+                                    <p class="dash-panel-sub">Perbandingan rata-rata Formatif, Sumatif Bab, PSAS &amp; Nilai Akhir</p>
+                                </div>
+                                <select id="dash-mapel-select" onchange="updateDashboardStats()" class="dash-mapel-select">
+                                    <option value="">Semua Mata Pelajaran</option>
+                                </select>
+                            </div>
+                            <div class="dash-chart-wrap">
+                                <canvas id="dashNilaiChart"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card dash-panel">
+                            <div class="dash-panel-head">
+                                <div>
+                                    <h3>📘 Statistik Modul Ajar &amp; Ketuntasan</h3>
+                                    <p class="dash-panel-sub">Perangkat ajar terunggah &amp; proporsi capaian KKM siswa</p>
+                                </div>
+                                <button type="button" class="btn-secondary" style="padding: 5px 10px; font-size: 11.5px;" onclick="openDriveStorageFolder()">📁 Drive</button>
+                            </div>
+
+                            <div class="dash-kkm-box">
+                                <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:600; margin-bottom:6px;">
+                                    <span>Ketuntasan Belajar (≥ KKM)</span>
+                                    <span id="dash-kkm-text">0 / 0 siswa (0%)</span>
+                                </div>
+                                <div class="dash-progress-track">
+                                    <div id="dash-kkm-bar" class="dash-progress-fill" style="width: 0%;"></div>
+                                </div>
+                            </div>
+
+                            <div class="dash-modul-section-title">Perangkat Modul Ajar / ATP Tersimpan</div>
+                            <div id="dash-modul-list" class="dash-modul-list">
+                                <div style="color:var(--text-muted); font-size:12.5px;">Memuat daftar modul...</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="jurnal-card mt-24">
+                        <div class="dash-panel-head" style="margin-bottom: 12px;">
+                            <div>
+                                <h3>📋 Ringkasan Rekap Nilai &amp; Sebaran Siswa per Kelas</h3>
+                                <p class="dash-panel-sub">Klik &ldquo;Buka Rekap&rdquo; untuk melihat leger lengkap per kelas &amp; export Excel</p>
+                            </div>
+                            <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size: 12px;" onclick="updateDashboardStats()">
+                                🔄 Segarkan Statistik
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Kelas</th>
+                                        <th style="text-align:center;">Siswa (L/P)</th>
+                                        <th style="text-align:center;">Formatif</th>
+                                        <th style="text-align:center;">Sumatif Bab</th>
+                                        <th style="text-align:center;">PSAS</th>
+                                        <th style="text-align:center;">Nilai Akhir</th>
+                                        <th style="text-align:center;">Tuntas KKM</th>
+                                        <th style="text-align:center;">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dash-rekap-tbody">
+                                    <tr>
+                                        <td colspan="8" style="text-align:center; padding:20px; color:var(--text-muted);">Memuat ringkasan data...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
