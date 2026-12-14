@@ -1164,14 +1164,45 @@
     }
 
     /* ATP Grid & Cards */
+    #perencanaan-cp .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+
+    #perencanaan-cp .card-header h3 {
+        margin: 0;
+    }
+
+    #perencanaan-cp .card-header .btn-secondary {
+        width: auto;
+        flex-shrink: 0;
+    }
+
     .atp-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-        gap: 20px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 18px;
         padding: 12px 0;
+        align-items: start;
+    }
+
+    @media (max-width: 1280px) {
+        .atp-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 720px) {
+        .atp-grid {
+            grid-template-columns: 1fr;
+        }
     }
 
     .atp-card {
+        min-width: 0;
         background: var(--card-bg);
         border: 1px solid var(--border-color);
         border-radius: 12px;
@@ -3238,13 +3269,7 @@
 
     /* Grouped ATP Card & Direct Word Download Card */
     .atp-card-grouped {
-        grid-column: span 2;
-    }
-
-    @media (max-width: 900px) {
-        .atp-card-grouped {
-            grid-column: span 1;
-        }
+        min-width: 0;
     }
 
     .atp-word-file-box {
@@ -3325,7 +3350,10 @@
     .atp-grouped-list {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 8px;
+        max-height: 360px;
+        overflow-y: auto;
+        padding-right: 4px;
     }
 
     .atp-grouped-item {
