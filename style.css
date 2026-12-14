@@ -3122,3 +3122,116 @@
     .btn-atp-batch:hover {
         filter: brightness(1.08);
     }
+
+    /* Integrasi TP dari ATP (Modal Picker, Buku Nilai Badge, & Rekap Nilai Filter/Legend) */
+    .atp-picker-toolbar {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        background: var(--muted-bg);
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border-color);
+    }
+
+    .atp-picker-list {
+        max-height: 330px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-right: 4px;
+    }
+
+    .atp-picker-item {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border-color);
+        background: var(--muted-bg);
+        cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .atp-picker-item:hover {
+        border-color: var(--primary-color);
+    }
+
+    .atp-picker-item.selected {
+        border-color: var(--primary-color);
+        background: var(--primary-light);
+    }
+
+    .atp-picker-item input[type="checkbox"] {
+        margin-top: 3px;
+        transform: scale(1.1);
+        cursor: pointer;
+    }
+
+    .atp-picker-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        margin-bottom: 4px;
+    }
+
+    .tp-atp-badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        background: var(--primary-light);
+        color: var(--primary-color);
+        border: 1px solid rgba(0, 210, 255, 0.35);
+    }
+
+    .tp-atp-materi-tag {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text-muted);
+    }
+
+    .rekap-tp-checkboxes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .rekap-tp-check-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--muted-bg);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .rekap-tp-check-chip.checked {
+        border-color: var(--primary-color);
+        background: var(--primary-light);
+        color: var(--primary-color);
+    }
+
+    .rekap-tp-legend-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 8px;
+    }
+
+    .rekap-tp-legend-item {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        font-size: 12px;
+        line-height: 1.45;
+    }

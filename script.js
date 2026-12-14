@@ -1130,6 +1130,12 @@
                     if (response.success) {
                         window.appData.atp = parseDataATP(response.data);
                         renderGridATP();
+                        if (typeof renderTPManager === 'function') renderTPManager();
+                        if (typeof renderRekapNilaiTable === 'function' &&
+                            document.getElementById('rekap-nilai-kelas')?.value &&
+                            document.getElementById('rekap-nilai-mapel')?.value) {
+                            renderRekapNilaiTable();
+                        }
                     } else {
                         console.error("Gagal memuat ATP:", response.message);
                         if (atpBody) atpBody.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: red; padding: 24px;">Gagal memuat data ATP.</div>';
@@ -2678,6 +2684,297 @@
             }
         };
 
+        // ==========================================
+        // INTEGRASI PILIH TP DARI DAFTAR ATP
+        // ==========================================
+        function normalizeTpMatchText(str) {
+            return String(str || '')
+                .replace(/^(?:TP\s*\d+(?:\.\d+)*\s*[:.\-–]?\s*|\d+\.\s+)/i, '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+        }
+
+        function findMatchingATPForTpText(tpText) {
+            const norm = normalizeTpMatchText(tpText);
+            if (!norm || norm.length < 5) return null;
+            const list = window.appData.atp || [];
+            let partialMatch = null;
+            for (let i = 0; i < list.length; i++) {
+                const a = list[i];
+                const aNorm = normalizeTpMatchText(a.tp);
+                if (!aNorm) continue;
+                if (aNorm === norm) return a;
+                if (!partialMatch && (aNorm.includes(norm) || norm.includes(aNorm))) {
+                    partialMatch = a;
+                }
+            }
+            return partialMatch;
+        }
+        window.findMatchingATPForTpText = findMatchingATPForTpText;
+
+        window.appData.atpPickerContext = 'buku-nilai';
+        window.appData.atpPickerSelectedCodes = new Set();
+
+        function populateATPPickerFilterOptions() {
+            const sel = document.getElementById('atpPickerMateri');
+            if (!sel) return;
+            const list = window.appData.atp || [];
+            sel.innerHTML = `<option value="">Semua Materi / ATP (${list.length} TP)</option>`;
+
+            // Kelompok berdasarkan prefix Kode (misal 11.x, 10.x)
+            const prefixGroups = {};
+            const rootMateriGroups = {};
+            const exactMateriCounts = {};
+
+            list.forEach(a => {
+                const kodeStr = String(a.kode || '').trim();
+                const pm = kodeStr.match(/^(\d+)\.\d+$/);
+                if (pm) {
+                    const p = pm[1];
+                    prefixGroups[p] = (prefixGroups[p] || 0) + 1;
+                }
+                const mat = String(a.materi || '').trim();
+                if (mat) {
+                    exactMateriCounts[mat] = (exactMateriCounts[mat] || 0) + 1;
+                    const root = mat.split(':')[0].trim();
+                    if (root && root.length >= 2) {
+                        rootMateriGroups[root] = (rootMateriGroups[root] || 0) + 1;
+                    }
+                }
+            });
+
+            Object.keys(prefixGroups).sort((a, b) => Number(a) - Number(b)).forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = `prefix:${p}`;
+                opt.textContent = `Kelompok Kode ${p}.x (${prefixGroups[p]} TP)`;
+                sel.appendChild(opt);
+            });
+
+            Object.keys(rootMateriGroups).sort().forEach(root => {
+                if (rootMateriGroups[root] > 1 && !exactMateriCounts[root]) {
+                    const opt = document.createElement('option');
+                    opt.value = `root:${root}`;
+                    opt.textContent = `Topik: ${root} (${rootMateriGroups[root]} TP)`;
+                    sel.appendChild(opt);
+                }
+            });
+
+            Object.keys(exactMateriCounts).sort((a, b) => a.localeCompare(b, 'id')).forEach(mat => {
+                const opt = document.createElement('option');
+                opt.value = `materi:${mat}`;
+                opt.textContent = `${mat} (${exactMateriCounts[mat]})`;
+                sel.appendChild(opt);
+            });
+        }
+
+        function getFilteredATPPickerItems() {
+            const list = window.appData.atp || [];
+            const filterVal = document.getElementById('atpPickerMateri')?.value || '';
+            const searchVal = (document.getElementById('atpPickerSearch')?.value || '').trim().toLowerCase();
+
+            return list.filter(a => {
+                if (filterVal.startsWith('prefix:')) {
+                    const p = filterVal.slice(7);
+                    const pm = String(a.kode || '').trim().match(/^(\d+)\.\d+$/);
+                    if (!pm || pm[1] !== p) return false;
+                } else if (filterVal.startsWith('root:')) {
+                    const r = filterVal.slice(5).toLowerCase();
+                    const mat = String(a.materi || '').trim().toLowerCase();
+                    if (!mat.startsWith(r)) return false;
+                } else if (filterVal.startsWith('materi:')) {
+                    const m = filterVal.slice(7);
+                    if (String(a.materi || '').trim() !== m) return false;
+                }
+
+                if (searchVal) {
+                    const hay = `${a.kode || ''} ${a.materi || ''} ${a.tp || ''} ${a.waktu || ''}`.toLowerCase();
+                    if (!hay.includes(searchVal)) return false;
+                }
+                return true;
+            });
+        }
+
+        function updateATPPickerCounter() {
+            const el = document.getElementById('atpPickerCount');
+            if (!el) return;
+            const cnt = window.appData.atpPickerSelectedCodes.size;
+            if (window.appData.atpPickerContext === 'jurnal') {
+                el.textContent = `Terpilih: ${cnt} item untuk Jurnal Mengajar`;
+            } else {
+                el.textContent = `Terpilih: ${cnt} / 10 TP`;
+            }
+        }
+
+        window.renderATPPickerList = function () {
+            const container = document.getElementById('atpPickerList');
+            if (!container) return;
+
+            const filtered = getFilteredATPPickerItems();
+            if ((window.appData.atp || []).length === 0) {
+                container.innerHTML = '<div style="text-align:center; padding:28px; color:var(--text-muted);">Belum ada data ATP. Silakan tambah/upload modul di menu <b>CP &amp; ATP</b> terlebih dahulu.</div>';
+                updateATPPickerCounter();
+                return;
+            }
+            if (filtered.length === 0) {
+                container.innerHTML = '<div style="text-align:center; padding:24px; color:var(--text-muted);">Tidak ada TP yang cocok dengan filter atau pencarian.</div>';
+                updateATPPickerCounter();
+                return;
+            }
+
+            container.innerHTML = filtered.map(a => {
+                const kodeStr = String(a.kode || '').trim();
+                const isSel = window.appData.atpPickerSelectedCodes.has(kodeStr);
+                return `
+                    <label class="atp-picker-item ${isSel ? 'selected' : ''}" onclick="setTimeout(() => toggleATPPickerItem('${escapeHtml(kodeStr)}', this.querySelector('input').checked), 0)">
+                        <input type="checkbox" ${isSel ? 'checked' : ''} onclick="event.stopPropagation(); toggleATPPickerItem('${escapeHtml(kodeStr)}', this.checked)">
+                        <div style="flex: 1;">
+                            <div class="atp-picker-meta">
+                                <span class="tp-atp-badge">Kode: ${escapeHtml(kodeStr)}</span>
+                                <span class="tp-atp-materi-tag">${escapeHtml(a.materi || '-')}</span>
+                                ${a.waktu ? `<span class="tp-atp-materi-tag">• ${escapeHtml(a.waktu)}</span>` : ''}
+                            </div>
+                            <div style="font-size: 13px; color: var(--text-color); line-height: 1.45;">${escapeHtml(a.tp || '')}</div>
+                        </div>
+                    </label>
+                `;
+            }).join('');
+            updateATPPickerCounter();
+        };
+
+        window.toggleATPPickerItem = function (kodeStr, isChecked) {
+            const isBukuNilai = window.appData.atpPickerContext !== 'jurnal';
+            if (isChecked) {
+                if (isBukuNilai && window.appData.atpPickerSelectedCodes.size >= 10) {
+                    Swal.fire('Batas Maksimal', 'Buku Nilai mendukung maksimal 10 TP sekaligus.', 'warning');
+                    window.renderATPPickerList();
+                    return;
+                }
+                window.appData.atpPickerSelectedCodes.add(kodeStr);
+            } else {
+                window.appData.atpPickerSelectedCodes.delete(kodeStr);
+            }
+            window.renderATPPickerList();
+        };
+
+        window.toggleAllFilteredATPs = function (selectAll) {
+            const filtered = getFilteredATPPickerItems();
+            const isBukuNilai = window.appData.atpPickerContext !== 'jurnal';
+            if (selectAll) {
+                let added = 0;
+                for (let i = 0; i < filtered.length; i++) {
+                    if (isBukuNilai && window.appData.atpPickerSelectedCodes.size >= 10) {
+                        Swal.fire('Info', 'Sebagian dipilih hingga batas maksimal 10 TP.', 'info');
+                        break;
+                    }
+                    window.appData.atpPickerSelectedCodes.add(String(filtered[i].kode || '').trim());
+                    added++;
+                }
+                if (added === 0 && filtered.length > 0 && isBukuNilai) {
+                    Swal.fire('Batas Maksimal', 'Sudah mencapai 10 TP terpilih.', 'warning');
+                }
+            } else {
+                filtered.forEach(a => window.appData.atpPickerSelectedCodes.delete(String(a.kode || '').trim()));
+            }
+            window.renderATPPickerList();
+        };
+
+        window.openModalPilihTPFromATP = function (context) {
+            window.appData.atpPickerContext = context || 'buku-nilai';
+            window.appData.atpPickerSelectedCodes = new Set();
+
+            const titleEl = document.getElementById('modalPilihTPATPTitle');
+            const modeRow = document.getElementById('atpPickerModeRow');
+            const replaceCb = document.getElementById('atpPickerReplaceMode');
+            const applyBtn = document.getElementById('btnApplyTPFromATP');
+            const searchInp = document.getElementById('atpPickerSearch');
+
+            if (searchInp) searchInp.value = '';
+            populateATPPickerFilterOptions();
+
+            if (window.appData.atpPickerContext === 'jurnal') {
+                if (titleEl) titleEl.textContent = 'Ambil Materi & TP dari ATP untuk Jurnal Mengajar';
+                if (modeRow) modeRow.style.display = 'none';
+                if (applyBtn) applyBtn.textContent = 'Masukkan ke Materi Jurnal';
+            } else {
+                if (titleEl) titleEl.textContent = 'Pilih Tujuan Pembelajaran (TP) dari Daftar ATP';
+                if (modeRow) modeRow.style.display = 'flex';
+                if (applyBtn) applyBtn.textContent = 'Terapkan TP ke Buku Nilai';
+
+                // Tandai TP yang sudah aktif saat ini
+                const nonEmptyCurrent = (window.appData.currentTPs || []).filter(t => String(t || '').trim() !== '');
+                nonEmptyCurrent.forEach(tp => {
+                    const m = findMatchingATPForTpText(tp);
+                    if (m && m.kode && window.appData.atpPickerSelectedCodes.size < 10) {
+                        window.appData.atpPickerSelectedCodes.add(String(m.kode).trim());
+                    }
+                });
+                if (replaceCb) {
+                    replaceCb.checked = nonEmptyCurrent.length === 0 || window.appData.atpPickerSelectedCodes.size > 0;
+                }
+            }
+
+            window.renderATPPickerList();
+            document.getElementById('modalPilihTPFromATP')?.classList.add('active');
+        };
+
+        window.closeModalPilihTPFromATP = function () {
+            document.getElementById('modalPilihTPFromATP')?.classList.remove('active');
+        };
+
+        window.applySelectedTPsFromATP = function () {
+            const selectedSet = window.appData.atpPickerSelectedCodes;
+            const selectedItems = (window.appData.atp || []).filter(a => selectedSet.has(String(a.kode || '').trim()));
+
+            if (selectedItems.length === 0) {
+                Swal.fire('Perhatian', 'Pilih minimal 1 TP terlebih dahulu.', 'warning');
+                return;
+            }
+
+            if (window.appData.atpPickerContext === 'jurnal') {
+                const jurnalMateri = document.getElementById('jurnal-materi');
+                if (jurnalMateri) {
+                    const lines = selectedItems.map(a => `[${a.kode}] ${a.materi ? a.materi + ' — ' : ''}${a.tp}`);
+                    jurnalMateri.value = lines.join('\n');
+                }
+                window.closeModalPilihTPFromATP();
+                return;
+            }
+
+            const replaceMode = document.getElementById('atpPickerReplaceMode')?.checked;
+            const currentClean = (window.appData.currentTPs || []).filter(t => String(t || '').trim() !== '');
+
+            let nextTPs = [];
+            if (replaceMode || currentClean.length === 0) {
+                nextTPs = selectedItems.slice(0, 10).map(a => String(a.tp || '').trim());
+            } else {
+                nextTPs = currentClean.slice();
+                const existingNorms = new Set(nextTPs.map(t => normalizeTpMatchText(t)));
+                for (let i = 0; i < selectedItems.length; i++) {
+                    if (nextTPs.length >= 10) break;
+                    const txt = String(selectedItems[i].tp || '').trim();
+                    const n = normalizeTpMatchText(txt);
+                    if (!existingNorms.has(n)) {
+                        nextTPs.push(txt);
+                        existingNorms.add(n);
+                    }
+                }
+            }
+
+            window.appData.currentTPs = nextTPs.length > 0 ? nextTPs : [''];
+            ensureTPAssessmentsAligned();
+            renderTPManager();
+            window.closeModalPilihTPFromATP();
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: `${window.appData.currentTPs.length} TP diterapkan ke Buku Nilai`,
+                timer: 1800,
+                showConfirmButton: false
+            });
+        };
+
         function renderTPManager() {
             const container = document.getElementById('tp-manager-container');
             if (!container) return;
@@ -2686,6 +2983,15 @@
             let html = '';
             window.appData.currentTPs.forEach((tp, index) => {
                 const selectedTypes = window.appData.currentTPAssessments[index] || [];
+                const atpMatch = findMatchingATPForTpText(tp);
+                const atpBadgeHtml = atpMatch
+                    ? `<div style="margin-bottom: 5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                           <span class="tp-atp-badge">ATP ${escapeHtml(atpMatch.kode)}</span>
+                           ${atpMatch.materi ? `<span class="tp-atp-materi-tag">${escapeHtml(atpMatch.materi)}</span>` : ''}
+                           ${atpMatch.waktu ? `<span class="tp-atp-materi-tag">• ${escapeHtml(atpMatch.waktu)}</span>` : ''}
+                       </div>`
+                    : '';
+
                 const chipsHtml = selectedTypes.map(t => `
                     <span class="asesmen-chip ${getAsesmenChipClass(t.paradigm)}" title="${escapeHtml(t.paradigm)}">
                         ${escapeHtml(t.name)}
@@ -2701,6 +3007,7 @@
                 <div style="display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px;">
                     <div style="font-weight: 600; min-width: 45px; margin-top: 8px;">TP ${index + 1}</div>
                     <div style="flex: 1;">
+                        ${atpBadgeHtml}
                         <textarea class="catatan-input" rows="2" data-index="${index}" placeholder="Contoh: Memahami teks negosiasi..." style="width: 100%; resize: vertical;" oninput="window.appData.currentTPs[${index}] = this.value;" id="tp-input-${index}">${escapeHtml(tp)}</textarea>
                         <div class="tp-asesmen-bar">
                             ${chipsHtml}
@@ -2789,12 +3096,15 @@
                 <th style="width: 200px; text-align: left;">Nama Siswa</th>
             `;
 
-            window.appData.currentTPs.forEach((_, i) => {
+            window.appData.currentTPs.forEach((tpText, i) => {
                 const selectedTypes = window.appData.currentTPAssessments[i] || [];
+                const atpMatch = findMatchingATPForTpText(tpText);
+                const thTitle = tpText ? `${atpMatch ? '[' + atpMatch.kode + '] ' : ''}${tpText}` : `TP ${i + 1}`;
+                const kodeSub = atpMatch ? `<div style="font-size:10px; font-weight:500; color:var(--text-muted);">${escapeHtml(atpMatch.kode)}</div>` : '';
                 const subBadge = selectedTypes.length > 0
                     ? `<div><button type="button" class="btn-tp-detail-mini" onclick="openModalRincianAsesmenTP(${i})" title="Isi rincian: ${escapeHtml(selectedTypes.map(t => t.name).join(', '))}">📊 ${selectedTypes.length} Tipe</button></div>`
                     : '';
-                html += `<th><div>TP ${i + 1}</div>${subBadge}</th>`;
+                html += `<th title="${escapeHtml(thTitle)}"><div>TP ${i + 1}</div>${kodeSub}${subBadge}</th>`;
             });
 
             html += `<th style="background:#eef2ff;">Rata-rata</th>`;
@@ -4605,8 +4915,166 @@
             return { tertinggi: '', terendah: '' };
         }
 
-        function computeStudentRekap(siswaObj, mapel) {
+        window.appData.rekapSelectedTPMap = window.appData.rekapSelectedTPMap || {};
+
+        function getRekapTPContext(kelas, mapel) {
             const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+            const cleanKelas = kelas ? String(kelas).trim() : '';
+
+            let sumatifDesc = '';
+            let formatifDesc = '';
+            let maxScoreTp = 0;
+
+            (window.appData.nilaiData || []).forEach(d => {
+                const dMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                if (dMapel !== cleanMapel) return;
+                if (cleanKelas && cleanKelas !== 'Semua Kelas' && String(d.kelas || '').trim() !== cleanKelas) return;
+
+                const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                if (ases.includes('bab') || ases.includes('lingkupmateri')) {
+                    if (d.deskripsiTP) sumatifDesc = d.deskripsiTP;
+                    if (Array.isArray(d.scores)) {
+                        for (let j = 0; j < Math.min(10, d.scores.length); j++) {
+                            if (d.scores[j] !== '' && d.scores[j] !== null && !isNaN(d.scores[j])) {
+                                if (j + 1 > maxScoreTp) maxScoreTp = j + 1;
+                            }
+                        }
+                    }
+                } else if (ases.includes('formatif') && d.deskripsiTP) {
+                    formatifDesc = d.deskripsiTP;
+                }
+            });
+
+            const deskripsiStr = sumatifDesc || formatifDesc;
+            let tpList = [];
+            if (deskripsiStr) {
+                tpList = deskripsiStr.split(' | ').map(p => {
+                    const splitPoint = p.indexOf(': ');
+                    return (splitPoint > -1 ? p.substring(splitPoint + 2) : p).trim();
+                }).slice(0, 10);
+            }
+
+            const hasExplicitTPs = tpList.some(t => t && t !== '-');
+            const totalAvailable = hasExplicitTPs
+                ? Math.min(10, Math.max(tpList.length, maxScoreTp, 1))
+                : Math.min(10, Math.max(5, maxScoreTp));
+
+            const tpDefs = [];
+            for (let j = 0; j < totalAvailable; j++) {
+                const desc = (tpList[j] && tpList[j] !== '-') ? tpList[j] : '';
+                const atpMatch = desc && typeof findMatchingATPForTpText === 'function' ? findMatchingATPForTpText(desc) : null;
+                tpDefs.push({
+                    index: j,
+                    label: `TP ${j + 1}`,
+                    desc: desc,
+                    atp: atpMatch
+                });
+            }
+
+            const ctxKey = `${cleanKelas}||${mapel || ''}`;
+            const savedSel = window.appData.rekapSelectedTPMap[ctxKey];
+            let selectedIndices = Array.isArray(savedSel)
+                ? savedSel.filter(idx => idx >= 0 && idx < totalAvailable)
+                : tpDefs.map(t => t.index);
+
+            if (selectedIndices.length === 0) {
+                selectedIndices = tpDefs.map(t => t.index);
+            }
+
+            return {
+                ctxKey,
+                tpDefs,
+                selectedIndices,
+                selectedTPDefs: tpDefs.filter(t => selectedIndices.includes(t.index))
+            };
+        }
+
+        function renderRekapTPControls(tpContext) {
+            const filterCard = document.getElementById('rekap-tp-filter-card');
+            const boxWrap = document.getElementById('rekap-tp-checkboxes');
+            const legendCard = document.getElementById('rekap-tp-legend-card');
+            const legendList = document.getElementById('rekap-tp-legend-list');
+
+            if (filterCard && boxWrap) {
+                if (!tpContext || tpContext.tpDefs.length === 0) {
+                    filterCard.style.display = 'none';
+                } else {
+                    filterCard.style.display = 'block';
+                    boxWrap.innerHTML = tpContext.tpDefs.map(t => {
+                        const isChecked = tpContext.selectedIndices.includes(t.index);
+                        const atpTag = t.atp ? ` [${escapeHtml(t.atp.kode)}]` : '';
+                        const tip = t.desc ? `${t.atp ? t.atp.kode + ' — ' + t.atp.materi + ': ' : ''}${t.desc}` : `Kolom ${t.label}`;
+                        return `
+                            <label class="rekap-tp-check-chip ${isChecked ? 'checked' : ''}" title="${escapeHtml(tip)}">
+                                <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleRekapTPIndex('${escapeHtml(tpContext.ctxKey)}', ${t.index}, this.checked)">
+                                <span>${escapeHtml(t.label)}${atpTag}</span>
+                            </label>
+                        `;
+                    }).join('');
+                }
+            }
+
+            if (legendCard && legendList) {
+                const withDesc = tpContext ? tpContext.selectedTPDefs.filter(t => t.desc || t.atp) : [];
+                if (withDesc.length === 0) {
+                    legendCard.style.display = 'none';
+                } else {
+                    legendCard.style.display = 'block';
+                    legendList.innerHTML = withDesc.map(t => `
+                        <div class="rekap-tp-legend-item">
+                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:3px;">
+                                <strong>${escapeHtml(t.label)}</strong>
+                                ${t.atp ? `<span class="tp-atp-badge">${escapeHtml(t.atp.kode)}</span>` : ''}
+                                ${t.atp && t.atp.materi ? `<span class="tp-atp-materi-tag">${escapeHtml(t.atp.materi)}</span>` : ''}
+                            </div>
+                            <div style="color:var(--text-color);">${escapeHtml(t.desc || '-')}</div>
+                        </div>
+                    `).join('');
+                }
+            }
+        }
+
+        window.toggleRekapTPIndex = function (ctxKey, idx, checked) {
+            const kelas = document.getElementById('rekap-nilai-kelas')?.value || '';
+            const mapel = document.getElementById('rekap-nilai-mapel')?.value || '';
+            const ctx = getRekapTPContext(kelas, mapel);
+            const cur = new Set(ctx.selectedIndices);
+            if (checked) {
+                cur.add(idx);
+            } else {
+                if (cur.size <= 1) {
+                    Swal.fire({ toast: true, position: 'top-end', icon: 'warning', title: 'Minimal 1 TP harus dipilih.', timer: 1400, showConfirmButton: false });
+                    renderRekapNilaiTable();
+                    return;
+                }
+                cur.delete(idx);
+            }
+            window.appData.rekapSelectedTPMap[ctxKey] = ctx.tpDefs.map(t => t.index).filter(i => cur.has(i));
+            renderRekapNilaiTable();
+        };
+
+        window.selectAllRekapTPs = function () {
+            const kelas = document.getElementById('rekap-nilai-kelas')?.value || '';
+            const mapel = document.getElementById('rekap-nilai-mapel')?.value || '';
+            if (!kelas || !mapel) return;
+            const ctx = getRekapTPContext(kelas, mapel);
+            window.appData.rekapSelectedTPMap[ctx.ctxKey] = ctx.tpDefs.map(t => t.index);
+            renderRekapNilaiTable();
+        };
+
+        window.resetRekapTPSelection = function () {
+            const kelas = document.getElementById('rekap-nilai-kelas')?.value || '';
+            const mapel = document.getElementById('rekap-nilai-mapel')?.value || '';
+            if (!kelas || !mapel) return;
+            delete window.appData.rekapSelectedTPMap[`${kelas}||${mapel}`];
+            renderRekapNilaiTable();
+        };
+
+        function computeStudentRekap(siswaObj, mapel, activeTPIndices) {
+            const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+            const activeSet = Array.isArray(activeTPIndices) && activeTPIndices.length > 0
+                ? new Set(activeTPIndices)
+                : null;
             let sumF = 0, countF = 0;
             let sumM = 0, countM = 0;
             let sumS = 0, countS = 0;
@@ -4618,30 +5086,30 @@
                 const isMapelMatch = (cleanDMapel === cleanMapel);
 
                 if (isNisMatch && isMapelMatch && Array.isArray(d.scores)) {
+                    const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                     let tempSum = 0;
                     let tempCount = 0;
-                    d.scores.forEach(score => {
+                    const isSumatifBab = ases.includes('bab') || ases.includes('lingkupmateri');
+
+                    d.scores.forEach((score, idx) => {
                         if (score !== '' && score !== null && !isNaN(score)) {
-                            tempSum += parseFloat(score);
+                            const numVal = parseFloat(score);
+                            if (isSumatifBab && idx < 10) {
+                                tpScores[idx] = numVal;
+                            }
+                            if (isSumatifBab && activeSet && !activeSet.has(idx)) {
+                                return;
+                            }
+                            tempSum += numVal;
                             tempCount++;
                         }
                     });
-
-                    const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                    if (ases.includes('bab') || ases.includes('lingkupmateri')) {
-                        for (let j = 0; j < Math.min(10, d.scores.length); j++) {
-                            const val = d.scores[j];
-                            if (val !== '' && val !== null && !isNaN(val)) {
-                                tpScores[j] = parseFloat(val);
-                            }
-                        }
-                    }
 
                     if (tempCount > 0) {
                         const avg = tempSum / tempCount;
                         if (ases.includes('formatif')) {
                             sumF += avg; countF++;
-                        } else if (ases.includes('bab') || ases.includes('lingkupmateri')) {
+                        } else if (isSumatifBab) {
                             sumM += avg; countM++;
                         } else if (ases.includes('semester')) {
                             sumS += avg; countS++;
@@ -4751,17 +5219,17 @@
         }
 
         function buildRekapDataset(kelas, menu, mapel, search) {
+            const tpContext = getRekapTPContext(kelas, mapel);
+            const selectedTPDefs = tpContext.selectedTPDefs;
+            const selectedIndices = tpContext.selectedIndices;
+
             const students = getFilteredRekapStudents(kelas, menu, search);
             const rows = students.map((s, idx) => ({
                 no: idx + 1,
-                ...computeStudentRekap(s, mapel)
+                ...computeStudentRekap(s, mapel, selectedIndices)
             }));
 
-            let maxTp = 5;
-            rows.forEach(r => {
-                if (r.maxTpIdx > maxTp) maxTp = r.maxTpIdx;
-            });
-            const tpCount = Math.min(10, Math.max(5, maxTp));
+            const tpCount = selectedTPDefs.length;
             const showKelasCol = (kelas === 'Semua Kelas' || Boolean(menu));
             const showPrestasiCol = rows.some(r => Boolean(r.prestasi && r.prestasi.trim() !== ''));
 
@@ -4780,13 +5248,13 @@
 
             const classAverages = {
                 avgF: calcColAvg(r => r.avgF),
-                tps: Array.from({ length: tpCount }, (_, i) => calcColAvg(r => r.tpScores[i])),
+                tps: selectedTPDefs.map(def => calcColAvg(r => r.tpScores[def.index])),
                 avgM: calcColAvg(r => r.avgM),
                 avgS: calcColAvg(r => r.avgS),
                 finalGradeNum: calcColAvg(r => r.finalGradeNum)
             };
 
-            return { rows, tpCount, showKelasCol, showPrestasiCol, classAverages };
+            return { rows, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages };
         }
 
         function renderRekapNilaiTable() {
@@ -4806,6 +5274,7 @@
 
             if (!kelas || !mapel) {
                 if (kopPreview) kopPreview.style.display = 'none';
+                renderRekapTPControls(null);
                 if (tfoot) tfoot.innerHTML = '';
                 tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:32px; color:var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
                 window.appData.currentRekapNilai = [];
@@ -4836,10 +5305,17 @@
             }
 
             const dataset = buildRekapDataset(kelas, menu, mapel, search);
-            const { rows, tpCount, showKelasCol, showPrestasiCol, classAverages } = dataset;
+            const { rows, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages } = dataset;
+            renderRekapTPControls(tpContext);
 
             if (thead) {
-                const tpHeaders = Array.from({ length: tpCount }, (_, i) => `<th class="rekap-col-tp">TP ${i + 1}</th>`).join('');
+                const tpHeaders = selectedTPDefs.map(def => {
+                    const tip = def.desc
+                        ? `${def.atp ? '[' + def.atp.kode + '] ' : ''}${def.desc}`
+                        : def.label;
+                    const subKode = def.atp ? `<div style="font-size:10px; font-weight:500; color:var(--text-muted);">${escapeHtml(def.atp.kode)}</div>` : '';
+                    return `<th class="rekap-col-tp" title="${escapeHtml(tip)}">${escapeHtml(def.label)}${subKode}</th>`;
+                }).join('');
                 thead.innerHTML = `
                     <tr>
                         <th rowspan="2" style="width: 48px;">No.</th>
@@ -4892,9 +5368,9 @@
                 flat['NIS'] = r.nis;
                 if (showPrestasiCol) flat['Prestasi'] = r.prestasi || '-';
                 flat[`Formatif (${meta.bobot.f}%)`] = formatScoreDisplay(r.avgF);
-                for (let j = 0; j < tpCount; j++) {
-                    flat[`TP ${j + 1}`] = formatScoreDisplay(r.tpScores[j]);
-                }
+                selectedTPDefs.forEach(def => {
+                    flat[def.label] = formatScoreDisplay(r.tpScores[def.index]);
+                });
                 flat['Rata-rata Sumatif'] = formatScoreDisplay(r.avgM);
                 flat[meta.labelPSAS] = formatScoreDisplay(r.avgS);
                 flat['Nilai Akhir'] = formatScoreDisplay(r.finalGradeNum);
@@ -4916,8 +5392,8 @@
             const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
 
             rows.slice(startIndex, endIndex).forEach(r => {
-                const tpCells = Array.from({ length: tpCount }, (_, j) => {
-                    const v = r.tpScores[j];
+                const tpCells = selectedTPDefs.map(def => {
+                    const v = r.tpScores[def.index];
                     const cls = (kkmVal !== null && v !== null && v < kkmVal) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
                     return `<td class="${cls}">${formatScoreDisplay(v)}</td>`;
                 }).join('');
@@ -5208,8 +5684,13 @@
             if (colPrestasi) mergeAndStyleHeader(8, colPrestasi, 9, colPrestasi, 'Prestasi Santri');
             mergeAndStyleHeader(8, colFormatif, 9, colFormatif, `Formatif\n(${meta.bobot.f}%)`);
             mergeAndStyleHeader(8, colTpStart, 8, colTpEnd, 'Nilai Sumatif');
-            for (let j = 0; j < tpCount; j++) {
-                mergeAndStyleHeader(9, colTpStart + j, 9, colTpStart + j, `TP ${j + 1}`);
+            const selectedTPDefs = Array.isArray(dataset.selectedTPDefs)
+                ? dataset.selectedTPDefs
+                : Array.from({ length: tpCount }, (_, j) => ({ index: j, label: `TP ${j + 1}`, desc: '', atp: null }));
+            for (let j = 0; j < selectedTPDefs.length; j++) {
+                const def = selectedTPDefs[j];
+                const hdr = def.atp && def.atp.kode ? `${def.label}\n(${def.atp.kode})` : def.label;
+                mergeAndStyleHeader(9, colTpStart + j, 9, colTpStart + j, hdr);
             }
             mergeAndStyleHeader(8, colAvgSumatif, 9, colAvgSumatif, `Rata-rata\nSumatif (${meta.bobot.m}%)`);
             mergeAndStyleHeader(8, colPSAS, 9, colPSAS, `${meta.labelPSAS}\n(${meta.bobot.s}%)`);
@@ -5242,8 +5723,8 @@
                 if (colPrestasi) row.getCell(colPrestasi).value = r.prestasi || '';
                 row.getCell(colFormatif).value = r.avgF !== null ? Number(r.avgF.toFixed(2)) : null;
 
-                for (let j = 0; j < tpCount; j++) {
-                    const tpVal = r.tpScores[j];
+                for (let j = 0; j < selectedTPDefs.length; j++) {
+                    const tpVal = r.tpScores[selectedTPDefs[j].index];
                     row.getCell(colTpStart + j).value = tpVal !== null ? Number(tpVal) : null;
                 }
 
@@ -5328,6 +5809,23 @@
                     cell.alignment = { horizontal: 'center', vertical: 'middle' };
                 }
                 ws.getRow(footerRowNum).height = 22;
+
+                const tpWithDesc = selectedTPDefs.filter(d => d.desc || d.atp);
+                if (tpWithDesc.length > 0) {
+                    let legRow = footerRowNum + 2;
+                    ws.getCell(legRow, 1).value = 'KETERANGAN TUJUAN PEMBELAJARAN (TP)';
+                    ws.getCell(legRow, 1).font = { name: 'Calibri', size: 10, bold: true };
+                    tpWithDesc.forEach(d => {
+                        legRow++;
+                        const atpInfo = d.atp ? `[${d.atp.kode}${d.atp.materi ? ' - ' + d.atp.materi : ''}] ` : '';
+                        ws.getCell(legRow, 1).value = d.label;
+                        ws.getCell(legRow, 1).font = { name: 'Calibri', size: 9.5, bold: true };
+                        ws.mergeCells(legRow, 2, legRow, Math.min(totalCols, 8));
+                        ws.getCell(legRow, 2).value = `${atpInfo}${d.desc || ''}`;
+                        ws.getCell(legRow, 2).font = { name: 'Calibri', size: 9.5 };
+                        ws.getCell(legRow, 2).alignment = { wrapText: true, vertical: 'top' };
+                    });
+                }
             }
 
             ws.pageSetup = {

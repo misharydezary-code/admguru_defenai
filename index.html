@@ -688,7 +688,12 @@
                                 <input type="text" id="jurnal-jam" placeholder="Misal: 1-2" required>
                             </div>
                             <div class="form-group full-width">
-                                <label>Materi Pembelajaran / Topik Utama</label>
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+                                    <label style="margin: 0;">Materi Pembelajaran / Topik Utama</label>
+                                    <button type="button" class="btn-secondary" style="padding: 3px 10px; font-size: 11.5px;" onclick="openModalPilihTPFromATP('jurnal')">
+                                        📋 Ambil dari ATP
+                                    </button>
+                                </div>
                                 <textarea id="jurnal-materi" rows="2"
                                     placeholder="Contoh: Membahas struktur teks negosiasi beserta kaidah kebahasaannya..."
                                     required></textarea>
@@ -1011,11 +1016,16 @@
                     <!-- TP Manager -->
                     <div class="filter-card mt-16"
                         style="display: flex; flex-direction: column; gap: 12px; background: var(--bg-color); border: 1px dashed var(--border-color);">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
                             <h3 style="font-size: 14px; font-weight: 600; color: var(--text-color); margin: 0;">Tujuan
                                 Pembelajaran (TP)</h3>
-                            <button class="btn-secondary" id="btn-add-tp" style="padding: 4px 12px; font-size: 12px;">+
-                                Tambah TP</button>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" class="btn-primary" id="btn-pilih-tp-atp" onclick="openModalPilihTPFromATP('buku-nilai')" style="padding: 5px 12px; font-size: 12px;">
+                                    📋 Pilih TP dari ATP
+                                </button>
+                                <button type="button" class="btn-secondary" id="btn-add-tp" style="padding: 4px 12px; font-size: 12px;">+
+                                    Tambah TP Manual</button>
+                            </div>
                         </div>
                         <div id="tp-manager-container" style="display: flex; flex-direction: column; gap: 8px;">
                             <!-- TP inputs will be generated here -->
@@ -1183,6 +1193,20 @@
                         </div>
                     </div>
 
+                    <div id="rekap-tp-filter-card" class="jurnal-card rekap-tp-filter-bar" style="display: none; margin-bottom: 16px; padding: 14px 20px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                            <div>
+                                <div style="font-size: 13px; font-weight: 700; color: var(--text-color);">Filter Pilihan TP yang Ditampilkan &amp; Dihitung di Rekap</div>
+                                <div id="rekap-tp-filter-subtitle" style="font-size: 12px; color: var(--text-muted);">Centang TP mana saja yang ingin dimasukkan dalam perhitungan Rata-rata Sumatif.</div>
+                            </div>
+                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <button type="button" class="btn-secondary" style="padding: 4px 10px; font-size: 11.5px;" onclick="selectAllRekapTPs(true)">✓ Pilih Semua TP</button>
+                                <button type="button" class="btn-secondary" style="padding: 4px 10px; font-size: 11.5px;" onclick="resetRekapTPSelection()">↺ Reset Default</button>
+                            </div>
+                        </div>
+                        <div id="rekap-tp-checkboxes" class="rekap-tp-checkboxes"></div>
+                    </div>
+
                     <div class="jurnal-card">
                         <div class="table-responsive">
                             <table class="data-table rekap-standar-table" id="rekap-nilai-table">
@@ -1229,6 +1253,11 @@
                                     disabled>Selanjutnya</button>
                             </div>
                         </div>
+                    </div>
+
+                    <div id="rekap-tp-legend-card" class="jurnal-card rekap-tp-legend" style="display: none; margin-top: 16px; padding: 16px 20px;">
+                        <h4 style="font-size: 13.5px; font-weight: 700; margin: 0 0 10px 0; color: var(--text-color);">📌 Keterangan Tujuan Pembelajaran (TP)</h4>
+                        <div id="rekap-tp-legend-list" class="rekap-tp-legend-list"></div>
                     </div>
                 </div>
 
@@ -3336,6 +3365,51 @@
                     ✨ Simpan Semua TP Sekaligus
                 </button>
                 <button class="btn-primary" onclick="simpanATP()" id="btnSimpanATP">Simpan Data</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Pilih TP dari Daftar ATP -->
+    <div class="modal-overlay" id="modalPilihTPFromATP">
+        <div class="modal-container" style="max-width: 720px;">
+            <div class="modal-header">
+                <h3 id="modalPilihTPATPTitle">Pilih Tujuan Pembelajaran dari ATP</h3>
+                <button class="modal-close" onclick="closeModalPilihTPFromATP()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="atp-picker-toolbar">
+                    <div class="form-group" style="flex: 1; min-width: 200px; margin: 0;">
+                        <label style="font-size: 12px;">Filter Materi / Kelompok Kode</label>
+                        <select id="atpPickerMateri" onchange="renderATPPickerList()">
+                            <option value="">Semua Materi / ATP</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; min-width: 200px; margin: 0;">
+                        <label style="font-size: 12px;">Cari Kata Kunci (Materi / TP / Kode)</label>
+                        <input type="text" id="atpPickerSearch" placeholder="Misal: Sel, Osmosis, 11.2..." oninput="renderATPPickerList()">
+                    </div>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0;">
+                    <span id="atpPickerCount" style="font-size: 12.5px; font-weight: 700; color: var(--primary-color);">Terpilih: 0 / 10 TP</span>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                        <button type="button" class="btn-secondary" style="padding: 4px 10px; font-size: 11.5px;" onclick="toggleAllFilteredATPs(true)">✓ Pilih Semua Hasil</button>
+                        <button type="button" class="btn-secondary" style="padding: 4px 10px; font-size: 11.5px;" onclick="toggleAllFilteredATPs(false)">✕ Kosongkan Pilihan</button>
+                    </div>
+                </div>
+
+                <div id="atpPickerList" class="atp-picker-list"></div>
+
+                <div id="atpPickerModeRow" style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; font-size: 12.5px;">
+                    <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <input type="checkbox" id="atpPickerReplaceMode" checked>
+                        <span>Ganti seluruh daftar TP saat ini di Buku Nilai (hapus centang jika ingin menambahkan ke daftar yang ada)</span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeModalPilihTPFromATP()">Batal</button>
+                <button class="btn-primary" id="btnApplyTPFromATP" onclick="applySelectedTPsFromATP()">Terapkan TP Terpilih</button>
             </div>
         </div>
     </div>
