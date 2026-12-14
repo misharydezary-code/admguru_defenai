@@ -48,7 +48,6 @@
         pengaturan: {},
         parsedCP: {},
         atp: [],
-        modul: [],
         siswaPage: 1,
         siswaPerPage: 10,
         g7Page: 1,
@@ -759,7 +758,6 @@
             loadPengaturan(); // Load data pengaturan terlebih dahulu
             fetchDataCP(); // Load data CP dinamis dari Gist
             loadDataATP(); // Load data ATP
-            loadDataModul(); // Load data Modul Ajar
             loadBukuNilai(); // Load Data Nilai
             loadDataNarasi(); // Load Data Narasi
 
@@ -1130,6 +1128,7 @@
                     if (response.success) {
                         window.appData.atp = parseDataATP(response.data);
                         renderGridATP();
+                        if (typeof updateDashboardStats === 'function') updateDashboardStats();
                         if (typeof renderTPManager === 'function') renderTPManager();
                         if (typeof renderRekapNilaiTable === 'function' &&
                             document.getElementById('rekap-nilai-kelas')?.value &&
@@ -2230,11 +2229,11 @@
         function updateDashboardStats() {
             const totalKelasEl = document.getElementById('dash-total-kelas');
             const totalSiswaEl = document.getElementById('dash-total-siswa');
-            const totalModulEl = document.getElementById('dash-total-modul');
+            const totalAtpEl = document.getElementById('dash-total-atp');
 
             if (totalKelasEl) totalKelasEl.textContent = (window.appData.kelasList && window.appData.kelasList.length) || 0;
             if (totalSiswaEl) totalSiswaEl.textContent = (window.appData.siswa && window.appData.siswa.length) || 0;
-            if (totalModulEl) totalModulEl.textContent = (window.appData.modul && window.appData.modul.length) || 0;
+            if (totalAtpEl) totalAtpEl.textContent = (window.appData.atp && window.appData.atp.length) || 0;
         }
 
         function populateMenuDropdown() {
@@ -4595,285 +4594,6 @@
                             .hapusSiswa(nis);
                     } else {
                         Swal.fire('Mode dev', 'Hapus sukses (mock).', 'info');
-                    }
-                }
-            });
-        };
-
-        // ==========================================
-        // LOGIKA DINAMIS MODUL AJAR
-        // ==========================================
-
-        function loadDataModul() {
-            const modulBody = document.getElementById('modul-grid-container');
-            if (modulBody) modulBody.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-light); padding: 24px;">Memuat data Modul Ajar dari server...</div>';
-
-            if (typeof google !== 'undefined' && google.script) {
-                google.script.run.withSuccessHandler(function (response) {
-                    if (response.success) {
-                        window.appData.modul = parseDataModul(response.data);
-                        renderGridModul();
-                        if (typeof updateDashboardStats === 'function') updateDashboardStats();
-                    } else {
-                        console.error("Gagal memuat Modul:", response.message);
-                        if (modulBody) modulBody.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: red; padding: 24px;">Gagal memuat data Modul Ajar.</div>';
-                    }
-                }).getSheetData('Data_Modul');
-            } else {
-                // Mock data lokal
-                window.appData.modul = [
-                    { id: "MDL-123", judul: "Modul 1: Menyusuri Nilai Teks Negosiasi", mapel: "Bahasa Indonesia", fase: "Fase E", waktu: "8 JP", linkFile: "" }
-                ];
-                setTimeout(() => {
-                    renderGridModul();
-                    if (typeof updateDashboardStats === 'function') updateDashboardStats();
-                }, 500);
-            }
-        }
-
-        function parseDataModul(rawData) {
-            if (!rawData || rawData.length <= 1) return [];
-            let parsed = [];
-            // ['ID Modul', 'Judul Modul', 'Mata Pelajaran', 'Fase', 'Alokasi Waktu', 'Link File']
-            for (let i = 1; i < rawData.length; i++) {
-                let row = rawData[i];
-                parsed.push({
-                    id: row[0] || '',
-                    judul: row[1] || '',
-                    mapel: row[2] || '',
-                    fase: row[3] || '',
-                    waktu: row[4] || '',
-                    linkFile: row[5] || ''
-                });
-            }
-            return parsed;
-        }
-
-        function renderGridModul() {
-            const modulContainer = document.getElementById('modul-grid-container');
-            if (!modulContainer) return;
-
-            modulContainer.innerHTML = '';
-
-            if (window.appData.modul.length === 0) {
-                modulContainer.innerHTML = `
-                    <div style="grid-column: 1/-1; text-align: center; color: #64748b; padding: 40px;">Belum ada data Modul Ajar.</div>
-                    <div class="modul-card add-new-card" onclick="showFormModul('add')" style="margin: 0 auto;">
-                        <svg width="48" height="48" fill="none" stroke="#94a3b8" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4v16m8-8H4"></path>
-                        </svg>
-                        <span>Rancang Modul Ajar Baru</span>
-                    </div>`;
-                return;
-            }
-
-            window.appData.modul.forEach(modul => {
-                const card = document.createElement('div');
-                card.className = 'modul-card';
-                card.style.display = 'flex';
-                card.style.flexDirection = 'column';
-
-                let previewHTML = '';
-                if (modul.linkFile) {
-                    // Coba ubah /view menjadi /preview untuk iframe Drive
-                    let embedLink = modul.linkFile.replace('/view', '/preview');
-                    previewHTML = `<div class="atp-card-preview" style="height: 180px; margin: 12px -20px 0 -20px; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);"><iframe src="${embedLink}" loading="lazy" style="width:100%; height:100%; border:none;"></iframe></div>`;
-                }
-
-                card.innerHTML = `
-                    <div class="modul-badge">${modul.fase} • ${modul.mapel}</div>
-                    <h3 style="margin-top: 8px;">${modul.judul}</h3>
-                    ${previewHTML}
-                    <div class="modul-meta" style="margin-top: auto; padding-top: 12px;">
-                        <span><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                            </svg> ${modul.waktu}</span>
-                    </div>
-                    <div class="modul-actions" style="margin-top: 16px;">
-                        ${modul.linkFile ? `<a href="${modul.linkFile}" target="_blank" class="btn-secondary" style="text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 4px;">Buka</a>` : ''}
-                        <button class="btn-secondary" onclick="editModul('${modul.id}')">Edit</button>
-                        <button class="btn-secondary" style="color: #dc2626; border-color: #fee2e2; background: #fef2f2;" onclick="konfirmasiHapusModul('${modul.id}')">Hapus</button>
-                    </div>
-                `;
-                modulContainer.appendChild(card);
-            });
-
-            // Add the "Plus" card at the end
-            const plusCard = document.createElement('div');
-            plusCard.className = 'modul-card add-new-card';
-            plusCard.onclick = () => showFormModul('add');
-            plusCard.innerHTML = `
-                <svg width="48" height="48" fill="none" stroke="#94a3b8" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4v16m8-8H4"></path>
-                </svg>
-                <span>Rancang Modul Ajar Baru</span>
-            `;
-            modulContainer.appendChild(plusCard);
-        }
-
-        window.showFormModul = function (mode) {
-            document.getElementById('form-modul-container').style.display = 'block';
-            document.getElementById('list-modul-container').style.display = 'none';
-
-            const form = document.getElementById('form-modul');
-            form.reset();
-
-            if (mode === 'add') {
-                document.getElementById('modul-mode').value = 'add';
-                document.getElementById('form-modul-title').textContent = 'Formulir Modul Ajar Baru';
-            }
-        };
-
-        window.closeFormModul = function () {
-            document.getElementById('form-modul-container').style.display = 'none';
-            document.getElementById('list-modul-container').style.display = 'block';
-        };
-
-        window.editModul = function (id) {
-            const modulData = window.appData.modul.find(m => m.id == id);
-            if (modulData) {
-                document.getElementById('modul-mode').value = 'edit';
-                document.getElementById('modul-id-lama').value = modulData.id;
-                document.getElementById('form-modul-title').textContent = 'Edit Modul Ajar';
-
-                document.getElementById('modul-judul').value = modulData.judul;
-                document.getElementById('modul-mapel').value = modulData.mapel;
-                document.getElementById('modul-fase').value = modulData.fase;
-                document.getElementById('modul-waktu').value = modulData.waktu;
-
-                document.getElementById('form-modul-container').style.display = 'block';
-                document.getElementById('list-modul-container').style.display = 'none';
-            }
-        };
-
-        window.simpanModul = function () {
-            const form = document.getElementById('form-modul');
-            if (!form.checkValidity()) {
-                form.reportValidity();
-                return;
-            }
-
-            const mode = document.getElementById('modul-mode').value;
-            const btn = document.getElementById('btnSimpanModul');
-            const originalText = btn.innerHTML;
-            btn.innerHTML = "Menyimpan...";
-            btn.disabled = true;
-
-            const dataBaru = {
-                judul: document.getElementById('modul-judul').value,
-                mapel: document.getElementById('modul-mapel').value,
-                fase: document.getElementById('modul-fase').value,
-                waktu: document.getElementById('modul-waktu').value
-            };
-
-            const fileInput = document.getElementById('modul-file');
-            if (fileInput && fileInput.files.length > 0) {
-                const file = fileInput.files[0];
-                if (file.size > 5 * 1024 * 1024) { // 5MB limit
-                    Swal.fire({ title: 'Perhatian', text: 'Ukuran file tidak boleh lebih dari 5MB.', icon: 'warning' });
-                    btn.innerHTML = originalText;
-                    btn.disabled = false;
-                    return;
-                }
-
-                btn.innerHTML = "Mengupload & Menyimpan...";
-
-                const reader = new FileReader();
-                reader.onload = function (e) {
-                    const dataURL = e.target.result;
-                    const base64Data = dataURL.split(',')[1];
-
-                    dataBaru.fileData = base64Data;
-                    dataBaru.fileName = file.name;
-                    dataBaru.mimeType = file.type || (String(file.name).toLowerCase().endsWith('.docx')
-                        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                        : 'application/msword');
-
-                    sendSimpanModulRequest(mode, dataBaru, btn, originalText);
-                };
-                reader.readAsDataURL(file);
-            } else {
-                sendSimpanModulRequest(mode, dataBaru, btn, originalText);
-            }
-        };
-
-        function sendSimpanModulRequest(mode, dataBaru, btn, originalText) {
-            if (typeof google !== 'undefined' && google.script) {
-                if (mode === 'add') {
-                    google.script.run.withSuccessHandler(res => {
-                        btn.innerHTML = originalText;
-                        btn.disabled = false;
-                        if (res.success) {
-                            closeFormModul();
-                            loadDataModul();
-                            Swal.fire({ title: 'Berhasil', text: 'Modul Ajar berhasil disimpan!', icon: 'success', timer: 1500, showConfirmButton: false });
-                        } else {
-                            Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
-                        }
-                    }).tambahModul(dataBaru);
-                } else {
-                    const idLama = document.getElementById('modul-id-lama').value;
-                    google.script.run.withSuccessHandler(res => {
-                        btn.innerHTML = originalText;
-                        btn.disabled = false;
-                        if (res.success) {
-                            closeFormModul();
-                            loadDataModul();
-                            Swal.fire({ title: 'Berhasil', text: 'Modul Ajar berhasil diperbarui!', icon: 'success', timer: 1500, showConfirmButton: false });
-                        } else {
-                            Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
-                        }
-                    }).editModul(idLama, dataBaru);
-                }
-            } else {
-                setTimeout(() => {
-                    if (mode === 'add') {
-                        dataBaru.id = "MDL-" + Date.now();
-                        if (dataBaru.fileData) dataBaru.linkFile = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
-                        window.appData.modul.push(dataBaru);
-                    } else {
-                        const idLama = document.getElementById('modul-id-lama').value;
-                        const index = window.appData.modul.findIndex(m => m.id == idLama);
-                        if (index > -1) {
-                            dataBaru.id = idLama;
-                            if (dataBaru.fileData) dataBaru.linkFile = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
-                            else dataBaru.linkFile = window.appData.modul[index].linkFile;
-                            window.appData.modul[index] = dataBaru;
-                        }
-                    }
-                    btn.innerHTML = originalText;
-                    btn.disabled = false;
-                    closeFormModul();
-                    renderGridModul();
-                }, 500);
-            }
-        }
-
-        window.konfirmasiHapusModul = function (id) {
-            Swal.fire({
-                title: 'Apakah Anda yakin?',
-                text: `Anda akan menghapus Modul Ajar ini?`,
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonColor: '#d33',
-                cancelButtonColor: '#3085d6',
-                confirmButtonText: 'Ya, hapus!',
-                cancelButtonText: 'Batal'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    if (typeof google !== 'undefined' && google.script) {
-                        google.script.run.withSuccessHandler(res => {
-                            if (res.success) {
-                                loadDataModul();
-                                Swal.fire('Terhapus!', 'Data Modul Ajar berhasil dihapus.', 'success');
-                            } else {
-                                Swal.fire('Gagal', res.message, 'error');
-                            }
-                        }).hapusModul(id);
-                    } else {
-                        window.appData.modul = window.appData.modul.filter(m => m.id != id);
-                        renderGridModul();
-                        Swal.fire('Terhapus!', 'Data Modul Ajar berhasil dihapus secara lokal.', 'success');
                     }
                 }
             });

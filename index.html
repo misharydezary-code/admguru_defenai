@@ -165,9 +165,6 @@
                 <a href="#" class="nav-item" data-target="perencanaan-cp">
                     <span class="icon">📋</span> CP & ATP
                 </a>
-                <a href="#" class="nav-item" data-target="perencanaan-modul">
-                    <span class="icon">📘</span> Modul Ajar
-                </a>
 
                 <div class="nav-section">Pelaksanaan</div>
                 <a href="#" class="nav-item" data-target="pelaksanaan-datasiswa">
@@ -342,8 +339,8 @@
                             <div class="value" id="dash-total-siswa">0</div>
                         </div>
                         <div class="stat-card">
-                            <h3>Modul Ajar</h3>
-                            <div class="value" id="dash-total-modul">0</div>
+                            <h3>Total ATP</h3>
+                            <div class="value" id="dash-total-atp">0</div>
                         </div>
                     </div>
                 </div>
@@ -864,92 +861,6 @@
                                 <button class="btn-secondary" id="rekap-next" style="padding: 6px 12px;"
                                     disabled>Selanjutnya</button>
                             </div>
-                        </div>
-                    </div>
-                </div>
-                <!-- View: Modul Ajar -->
-                <div class="view-section" id="perencanaan-modul">
-                    <div class="page-header">
-                        <div>
-                            <h1>Modul Ajar</h1>
-                            <p class="subtitle">Rancang dan kelola perangkat ajar Anda secara terstruktur.</p>
-                        </div>
-                        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                            <button type="button" class="btn-secondary" onclick="openDriveStorageFolder()" title="Buka folder Google Drive penyimpanan file">
-                                📁 Buka Folder Drive
-                            </button>
-                            <button class="btn-primary" id="btn-tambah-modul" onclick="showFormModul('add')">
-                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M12 4v16m8-8H4"></path>
-                            </svg>
-                            Buat Modul Baru
-                        </button>
-                        </div>
-                    </div>
-
-                    <!-- List Modul Ajar -->
-                    <div id="list-modul-container">
-                        <div class="modul-grid" id="modul-grid-container">
-                            <!-- Cards akan dimuat secara dinamis disini -->
-                            <div
-                                style="grid-column: 1/-1; text-align: center; color: var(--text-light); padding: 24px;">
-                                Memuat data Modul Ajar dari server...</div>
-                        </div>
-                    </div>
-
-                    <!-- Form Buat Modul (Hidden by default) -->
-                    <div id="form-modul-container" style="display: none;">
-                        <div class="jurnal-card">
-                            <div class="card-header">
-                                <h3 id="form-modul-title">Formulir Modul Ajar Baru</h3>
-                                <button class="btn-icon" onclick="closeFormModul()">
-                                    <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M6 18L18 6M6 6l12 12"></path>
-                                    </svg>
-                                </button>
-                            </div>
-                            <form class="jurnal-form" id="form-modul">
-                                <input type="hidden" id="modul-mode" value="add">
-                                <input type="hidden" id="modul-id-lama" value="">
-
-                                <div class="form-group full-width">
-                                    <label>Judul Modul</label>
-                                    <input type="text" id="modul-judul" placeholder="Misal: Modul 1 - Teks Anekdot"
-                                        required>
-                                </div>
-                                <div class="form-group">
-                                    <label>Mata Pelajaran</label>
-                                    <input type="text" id="modul-mapel" placeholder="Misal: Bahasa Indonesia" required>
-                                </div>
-                                <div class="form-group">
-                                    <label>Fase / Kelas</label>
-                                    <input type="text" id="modul-fase" placeholder="Misal: Fase E / Kelas X" required>
-                                </div>
-                                <div class="form-group">
-                                    <label>Alokasi Waktu</label>
-                                    <input type="text" id="modul-waktu" placeholder="Misal: 8 JP" required>
-                                </div>
-                                <div class="form-group full-width">
-                                    <label>Upload File Modul (PDF/Word)</label>
-                                    <input type="file" id="modul-file" accept=".pdf,.doc,.docx">
-                                    <small style="color: var(--text-muted); margin-top: 4px; display: block;">Biarkan
-                                        kosong jika tidak ingin mengubah file saat edit.</small>
-                                </div>
-                                <div class="form-group full-width" style="margin-top: 16px;">
-                                    <button type="button" class="btn-primary" id="btnSimpanModul"
-                                        onclick="simpanModul()">
-                                        <svg width="20" height="20" fill="none" stroke="currentColor"
-                                            viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4">
-                                            </path>
-                                        </svg>
-                                        Simpan Modul Ajar
-                                    </button>
-                                </div>
-                            </form>
                         </div>
                     </div>
                 </div>
