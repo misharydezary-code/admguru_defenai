@@ -1167,6 +1167,71 @@
             return parsed;
         }
 
+        function parseDriveFileMeta(linkFile) {
+            const raw = String(linkFile || '').trim();
+            if (!raw) return { fileId: '', fileName: '', ext: '', downloadUrl: '', previewUrl: '', viewUrl: '' };
+
+            let fileName = '';
+            const hashMatch = raw.match(/#name=([^&]+)/i);
+            if (hashMatch && hashMatch[1]) {
+                try { fileName = decodeURIComponent(hashMatch[1]); } catch (_e) { fileName = hashMatch[1]; }
+            }
+
+            const baseNoHash = raw.split('#')[0];
+            const idMatch = baseNoHash.match(/\/d\/([a-zA-Z0-9_-]+)/) || baseNoHash.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            const fileId = idMatch ? idMatch[1] : '';
+
+            let ext = '';
+            if (fileName) {
+                const em = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
+                if (em) ext = em[1];
+            } else if (/\.pdf(\?|$)/i.test(baseNoHash)) {
+                ext = 'pdf';
+            } else if (/\.docx(\?|$)/i.test(baseNoHash)) {
+                ext = 'docx';
+            } else if (/\.doc(\?|$)/i.test(baseNoHash)) {
+                ext = 'doc';
+            }
+
+            return {
+                fileId: fileId,
+                fileName: fileName,
+                ext: ext,
+                downloadUrl: fileId ? `https://drive.google.com/uc?export=download&id=${fileId}` : baseNoHash,
+                previewUrl: fileId ? `https://drive.google.com/file/d/${fileId}/preview` : baseNoHash,
+                viewUrl: fileId ? `https://drive.google.com/file/d/${fileId}/view` : baseNoHash
+            };
+        }
+
+        function buildAtpFilePreviewHtml(linkFile, fallbackLabel) {
+            if (!linkFile) {
+                return `<div class="atp-card-preview"><div class="atp-no-file"><svg width="40" height="40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>Tidak ada file</div></div>`;
+            }
+            const meta = parseDriveFileMeta(linkFile);
+            if (meta.ext === 'pdf') {
+                return `<div class="atp-card-preview"><iframe src="${escapeHtml(meta.previewUrl)}" loading="lazy"></iframe></div>`;
+            }
+
+            const dispName = meta.fileName || fallbackLabel || 'Dokumen Modul Ajar (Word)';
+            const isDocx = meta.ext === 'docx';
+            const btnText = isDocx ? '📥 Download .docx (Buka di MS Word)' : '📥 Download File Word (Buka di MS Word)';
+            return `
+                <div class="atp-word-file-box">
+                    <div class="atp-word-file-info">
+                        <span class="atp-word-icon">📘</span>
+                        <div style="min-width:0; flex:1;">
+                            <div class="atp-word-filename" title="${escapeHtml(dispName)}">${escapeHtml(dispName)}</div>
+                            <div class="atp-word-sub">Format siap Microsoft Word (langsung unduh tanpa Google Docs)</div>
+                        </div>
+                    </div>
+                    <div class="atp-word-file-actions">
+                        <a href="${escapeHtml(meta.downloadUrl)}" target="_blank" rel="noopener" class="btn-word-download">${btnText}</a>
+                        <a href="${escapeHtml(meta.viewUrl)}" target="_blank" rel="noopener" class="btn-word-drive" title="Lihat di Google Drive">Drive</a>
+                    </div>
+                </div>
+            `;
+        }
+
         function renderGridATP() {
             const atpContainer = document.getElementById('atp-grid-container');
             if (!atpContainer) return;
@@ -1178,39 +1243,86 @@
                 return;
             }
 
+            // Kelompokkan TP yang berbagi file Modul Ajar yang sama agar tidak tampil duplikat
+            const groups = [];
+            const groupMap = {};
             window.appData.atp.forEach(atp => {
-                const card = document.createElement('div');
-                card.className = 'atp-card';
-
-                let previewHTML = '';
-                if (atp.linkFile) {
-                    let embedLink = atp.linkFile;
-                    if (embedLink.includes('drive.google.com') && embedLink.includes('/view')) {
-                        embedLink = embedLink.replace('/view', '/preview');
-                    }
-                    previewHTML = `<div class="atp-card-preview"><iframe src="${embedLink}" loading="lazy"></iframe></div>`;
+                const rawLink = String(atp.linkFile || '').trim();
+                const meta = parseDriveFileMeta(rawLink);
+                const groupKey = rawLink ? (meta.fileId ? 'drive:' + meta.fileId : 'url:' + rawLink) : '';
+                if (groupKey && groupMap[groupKey]) {
+                    groupMap[groupKey].items.push(atp);
                 } else {
-                    previewHTML = `<div class="atp-card-preview"><div class="atp-no-file"><svg width="40" height="40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>Tidak ada file</div></div>`;
+                    const entry = { linkFile: rawLink, items: [atp] };
+                    if (groupKey) groupMap[groupKey] = entry;
+                    groups.push(entry);
                 }
+            });
 
-                card.innerHTML = `
-                <div class="atp-card-header">
-                    <h4>Kode: ${atp.kode}</h4>
-                    <div class="atp-card-actions">
-                        ${atp.linkFile ? `<a href="${atp.linkFile}" target="_blank" class="btn-icon" title="Buka File"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg></a>` : ''}
-                        <button class="btn-icon btn-edit" onclick="editATP('${atp.kode}')" title="Edit"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
-                        <button class="btn-icon btn-delete" onclick="konfirmasiHapusATP('${atp.kode}')" title="Hapus"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+            groups.forEach(group => {
+                const items = group.items;
+                const card = document.createElement('div');
+                const isMulti = items.length > 1;
+                card.className = isMulti ? 'atp-card atp-card-grouped' : 'atp-card';
+
+                const meta = parseDriveFileMeta(group.linkFile);
+                const actionLink = meta.downloadUrl || group.linkFile;
+
+                if (!isMulti) {
+                    const atp = items[0];
+                    const previewHTML = buildAtpFilePreviewHtml(atp.linkFile, atp.materi);
+                    card.innerHTML = `
+                    <div class="atp-card-header">
+                        <h4>Kode: ${escapeHtml(atp.kode)}</h4>
+                        <div class="atp-card-actions">
+                            ${atp.linkFile ? `<a href="${escapeHtml(actionLink)}" target="_blank" rel="noopener" class="btn-icon" title="Download / Buka File Word"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg></a>` : ''}
+                            <button class="btn-icon btn-edit" onclick="editATP('${escapeHtml(atp.kode)}')" title="Edit"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
+                            <button class="btn-icon btn-delete" onclick="konfirmasiHapusATP('${escapeHtml(atp.kode)}')" title="Hapus"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                        </div>
                     </div>
-                </div>
-                ${previewHTML}
-                <div class="atp-card-body">
-                    <p><strong>Tujuan Pembelajaran:</strong><br>${atp.tp}</p>
-                    <div class="atp-card-meta">
-                        <span><strong>Materi:</strong> ${atp.materi}</span>
-                        <span><strong>Waktu:</strong> ${atp.waktu}</span>
+                    ${previewHTML}
+                    <div class="atp-card-body">
+                        <p><strong>Tujuan Pembelajaran:</strong><br>${escapeHtml(atp.tp)}</p>
+                        <div class="atp-card-meta">
+                            <span><strong>Materi:</strong> ${escapeHtml(atp.materi)}</span>
+                            <span><strong>Waktu:</strong> ${escapeHtml(atp.waktu)}</span>
+                        </div>
                     </div>
-                </div>
-            `;
+                `;
+                } else {
+                    const firstKode = items[0].kode;
+                    const lastKode = items[items.length - 1].kode;
+                    const headerTitle = `Modul ATP: ${firstKode} – ${lastKode} (${items.length} TP)`;
+                    const previewHTML = buildAtpFilePreviewHtml(group.linkFile, items[0].materi);
+
+                    const listHtml = items.map(atp => `
+                        <div class="atp-grouped-item">
+                            <div class="atp-grouped-item-head">
+                                <span class="tp-atp-badge">Kode: ${escapeHtml(atp.kode)}</span>
+                                <span class="tp-atp-materi-tag" style="flex:1;">${escapeHtml(atp.materi || '-')}</span>
+                                <span class="tp-atp-materi-tag">${escapeHtml(atp.waktu || '')}</span>
+                                <div class="atp-card-actions" style="gap:4px;">
+                                    <button class="btn-icon btn-edit" style="padding:4px;" onclick="editATP('${escapeHtml(atp.kode)}')" title="Edit TP ${escapeHtml(atp.kode)}"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
+                                    <button class="btn-icon btn-delete" style="padding:4px;" onclick="konfirmasiHapusATP('${escapeHtml(atp.kode)}')" title="Hapus TP ${escapeHtml(atp.kode)}"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                                </div>
+                            </div>
+                            <div class="atp-grouped-item-tp">${escapeHtml(atp.tp)}</div>
+                        </div>
+                    `).join('');
+
+                    card.innerHTML = `
+                    <div class="atp-card-header">
+                        <h4>${escapeHtml(headerTitle)}</h4>
+                        <div class="atp-card-actions">
+                            <a href="${escapeHtml(actionLink)}" target="_blank" rel="noopener" class="btn-icon" title="Download File Word Modul"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg></a>
+                        </div>
+                    </div>
+                    ${previewHTML}
+                    <div class="atp-card-body">
+                        <div class="atp-grouped-list">${listHtml}</div>
+                    </div>
+                `;
+                }
                 atpContainer.appendChild(card);
             });
         }
@@ -1686,7 +1798,101 @@
             handleATPFileAutoParse(f);
         });
 
-        window.simpanATPBatchFromWord = function () {
+        async function wrapHtmlWordAsDocxBase64(htmlText) {
+            if (typeof JSZip === 'undefined') {
+                throw new Error('Library JSZip belum dimuat untuk konversi .docx.');
+            }
+            const cleanHtml = String(htmlText || '').replace(/^\uFEFF/, '');
+            const zip = new JSZip();
+
+            zip.file('[Content_Types].xml',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+                '<Default Extension="xml" ContentType="application/xml"/>' +
+                '<Default Extension="html" ContentType="text/html"/>' +
+                '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+                '</Types>'
+            );
+
+            zip.file('_rels/.rels',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+                '</Relationships>'
+            );
+
+            zip.file('word/_rels/document.xml.rels',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+                '<Relationship Id="rIdAltChunk1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" Target="afchunk.html"/>' +
+                '</Relationships>'
+            );
+
+            zip.file('word/document.xml',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+                '<w:body>' +
+                '<w:altChunk r:id="rIdAltChunk1"/>' +
+                '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>' +
+                '</w:body>' +
+                '</w:document>'
+            );
+
+            zip.file('word/afchunk.html', cleanHtml);
+
+            return await zip.generateAsync({
+                type: 'base64',
+                compression: 'DEFLATE',
+                compressionOptions: { level: 6 }
+            });
+        }
+
+        async function prepareATPFilePayload(file) {
+            if (!file) return null;
+            const headBuf = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+            const isZipDocx = headBuf[0] === 0x50 && headBuf[1] === 0x4B;
+            const isOleBinaryDoc = headBuf[0] === 0xD0 && headBuf[1] === 0xCF && headBuf[2] === 0x11 && headBuf[3] === 0xE0;
+            const lowerName = String(file.name || '').toLowerCase();
+
+            // Jika file HTML-Word (.doc dari DefenAI), bungkus ke .docx valid tanpa mengubah layout
+            if (!isZipDocx && !isOleBinaryDoc && !lowerName.endsWith('.pdf') && typeof JSZip !== 'undefined') {
+                const text = await file.text();
+                if (/<\s*html|<\s*body|<\s*table/i.test(text)) {
+                    const docxBase64 = await wrapHtmlWordAsDocxBase64(text);
+                    const docxName = lowerName.endsWith('.docx')
+                        ? file.name
+                        : (lowerName.endsWith('.doc') ? file.name.slice(0, -4) + '.docx' : file.name + '.docx');
+                    return {
+                        fileData: docxBase64,
+                        fileName: docxName,
+                        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                    };
+                }
+            }
+
+            const base64Data = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => resolve(String(ev.target.result || '').split(',')[1] || '');
+                reader.onerror = () => reject(new Error('Gagal membaca file.'));
+                reader.readAsDataURL(file);
+            });
+
+            const fallbackMime = lowerName.endsWith('.pdf')
+                ? 'application/pdf'
+                : (lowerName.endsWith('.docx')
+                    ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                    : 'application/msword');
+
+            return {
+                fileData: base64Data,
+                fileName: file.name,
+                mimeType: file.type || fallbackMime
+            };
+        }
+
+        window.simpanATPBatchFromWord = async function () {
             const list = window.appData.parsedWordATPs || [];
             if (list.length === 0) return;
 
@@ -1701,7 +1907,7 @@
             const btnSingle = document.getElementById('btnSimpanATP');
             const origBatchText = btnBatch ? btnBatch.textContent : '';
             if (btnBatch) {
-                btnBatch.textContent = 'Mengupload & Menyimpan Semua...';
+                btnBatch.textContent = 'Mengemas .docx & Menyimpan Semua...';
                 btnBatch.disabled = true;
             }
             if (btnSingle) btnSingle.disabled = true;
@@ -1731,7 +1937,7 @@
                                 loadDataATP();
                                 Swal.fire({
                                     title: 'Berhasil!',
-                                    text: `${res.count || payloadItems.length} ATP berhasil disimpan dengan kode unik: ${(res.kodes || payloadItems.map(p => p.kode)).join(', ')}`,
+                                    text: `${res.count || payloadItems.length} ATP berhasil disimpan dengan 1 file ${filePayload ? filePayload.fileName : ''} dan kode unik: ${(res.kodes || payloadItems.map(p => p.kode)).join(', ')}`,
                                     icon: 'success'
                                 });
                             } else {
@@ -1752,19 +1958,12 @@
                 }
             };
 
-            if (file) {
-                const reader = new FileReader();
-                reader.onload = function (ev) {
-                    const base64Data = ev.target.result.split(',')[1];
-                    executeBatch({
-                        fileData: base64Data,
-                        fileName: file.name,
-                        mimeType: file.type || 'application/msword'
-                    });
-                };
-                reader.readAsDataURL(file);
-            } else {
-                executeBatch(null);
+            try {
+                const filePayload = file ? await prepareATPFilePayload(file) : null;
+                executeBatch(filePayload);
+            } catch (err) {
+                restoreBtns();
+                Swal.fire({ title: 'Error', text: err.message || 'Gagal memproses file Word.', icon: 'error' });
             }
         };
 
@@ -1799,7 +1998,7 @@
             }
         };
 
-        window.simpanATP = function () {
+        window.simpanATP = async function () {
             const form = document.getElementById('formATP');
             if (!form.checkValidity()) {
                 form.reportValidity();
@@ -1829,22 +2028,20 @@
                     return;
                 }
 
-                btn.textContent = "Mengupload & Menyimpan...";
-
-                const reader = new FileReader();
-                reader.onload = function (e) {
-                    const dataURL = e.target.result;
-                    const base64Data = dataURL.split(',')[1];
-
-                    dataBaru.fileData = base64Data;
-                    dataBaru.fileName = file.name;
-                    dataBaru.mimeType = file.type || (String(file.name).toLowerCase().endsWith('.docx')
-                        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                        : 'application/msword');
-
+                btn.textContent = "Mengemas .docx & Menyimpan...";
+                try {
+                    const filePayload = await prepareATPFilePayload(file);
+                    if (filePayload) {
+                        dataBaru.fileData = filePayload.fileData;
+                        dataBaru.fileName = filePayload.fileName;
+                        dataBaru.mimeType = filePayload.mimeType;
+                    }
                     sendSimpanATPRequest(mode, dataBaru, btn, originalText);
-                };
-                reader.readAsDataURL(file);
+                } catch (err) {
+                    btn.textContent = originalText;
+                    btn.disabled = false;
+                    Swal.fire({ title: 'Error', text: err.message || 'Gagal memproses file.', icon: 'error' });
+                }
             } else {
                 sendSimpanATPRequest(mode, dataBaru, btn, originalText);
             }
