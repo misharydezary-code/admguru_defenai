@@ -6571,6 +6571,30 @@
         }
 
         window.appData.rekapSelectedTPMap = window.appData.rekapSelectedTPMap || {};
+        window.appData.rekapSelectedFormatifTPMap = window.appData.rekapSelectedFormatifTPMap || {};
+
+        function parseRekapTPDescList(descStr) {
+            if (!descStr) return [];
+            return String(descStr).split(' | ').map(p => {
+                const splitPoint = p.indexOf(': ');
+                return (splitPoint > -1 ? p.substring(splitPoint + 2) : p).trim();
+            }).slice(0, 10);
+        }
+
+        function buildRekapTPDefList(tpList, totalCount) {
+            const defs = [];
+            for (let j = 0; j < totalCount; j++) {
+                const desc = (tpList[j] && tpList[j] !== '-') ? tpList[j] : '';
+                const atpMatch = desc && typeof findMatchingATPForTpText === 'function' ? findMatchingATPForTpText(desc) : null;
+                defs.push({
+                    index: j,
+                    label: `TP ${j + 1}`,
+                    desc: desc,
+                    atp: atpMatch
+                });
+            }
+            return defs;
+        }
 
         function getRekapTPContext(kelas, mapel) {
             const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
@@ -6578,7 +6602,8 @@
 
             let sumatifDesc = '';
             let formatifDesc = '';
-            let maxScoreTp = 0;
+            let maxSumatifScoreTp = 0;
+            let maxFormatifScoreTp = 0;
 
             (window.appData.nilaiData || []).forEach(d => {
                 const dMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -6591,56 +6616,59 @@
                     if (Array.isArray(d.scores)) {
                         for (let j = 0; j < Math.min(10, d.scores.length); j++) {
                             if (d.scores[j] !== '' && d.scores[j] !== null && !isNaN(d.scores[j])) {
-                                if (j + 1 > maxScoreTp) maxScoreTp = j + 1;
+                                if (j + 1 > maxSumatifScoreTp) maxSumatifScoreTp = j + 1;
                             }
                         }
                     }
-                } else if (ases.includes('formatif') && d.deskripsiTP) {
-                    formatifDesc = d.deskripsiTP;
+                } else if (ases.includes('formatif')) {
+                    if (d.deskripsiTP) formatifDesc = d.deskripsiTP;
+                    if (Array.isArray(d.scores)) {
+                        for (let j = 0; j < Math.min(10, d.scores.length); j++) {
+                            if (d.scores[j] !== '' && d.scores[j] !== null && !isNaN(d.scores[j])) {
+                                if (j + 1 > maxFormatifScoreTp) maxFormatifScoreTp = j + 1;
+                            }
+                        }
+                    }
                 }
             });
 
-            const deskripsiStr = sumatifDesc || formatifDesc;
-            let tpList = [];
-            if (deskripsiStr) {
-                tpList = deskripsiStr.split(' | ').map(p => {
-                    const splitPoint = p.indexOf(': ');
-                    return (splitPoint > -1 ? p.substring(splitPoint + 2) : p).trim();
-                }).slice(0, 10);
-            }
+            // 1. Sumatif TP Definitions
+            const sumatifTpList = parseRekapTPDescList(sumatifDesc || formatifDesc);
+            const hasExplicitSumatifTPs = sumatifTpList.some(t => t && t !== '-');
+            const totalSumatifAvailable = hasExplicitSumatifTPs
+                ? Math.min(10, Math.max(sumatifTpList.length, maxSumatifScoreTp, 1))
+                : Math.min(10, Math.max(5, maxSumatifScoreTp));
+            const tpDefs = buildRekapTPDefList(sumatifTpList, totalSumatifAvailable);
 
-            const hasExplicitTPs = tpList.some(t => t && t !== '-');
-            const totalAvailable = hasExplicitTPs
-                ? Math.min(10, Math.max(tpList.length, maxScoreTp, 1))
-                : Math.min(10, Math.max(5, maxScoreTp));
-
-            const tpDefs = [];
-            for (let j = 0; j < totalAvailable; j++) {
-                const desc = (tpList[j] && tpList[j] !== '-') ? tpList[j] : '';
-                const atpMatch = desc && typeof findMatchingATPForTpText === 'function' ? findMatchingATPForTpText(desc) : null;
-                tpDefs.push({
-                    index: j,
-                    label: `TP ${j + 1}`,
-                    desc: desc,
-                    atp: atpMatch
-                });
-            }
+            // 2. Formatif TP Definitions
+            const formatifTpList = parseRekapTPDescList(formatifDesc);
+            const hasExplicitFormatifTPs = formatifTpList.some(t => t && t !== '-');
+            const totalFormatifAvailable = (hasExplicitFormatifTPs || maxFormatifScoreTp > 0)
+                ? Math.min(10, Math.max(formatifTpList.length, maxFormatifScoreTp, 1))
+                : 1;
+            const formatifTPDefs = buildRekapTPDefList(formatifTpList, totalFormatifAvailable);
 
             const ctxKey = `${cleanKelas}||${mapel || ''}`;
             const savedSel = window.appData.rekapSelectedTPMap[ctxKey];
             let selectedIndices = Array.isArray(savedSel)
-                ? savedSel.filter(idx => idx >= 0 && idx < totalAvailable)
+                ? savedSel.filter(idx => idx >= 0 && idx < totalSumatifAvailable)
                 : tpDefs.map(t => t.index);
+            if (selectedIndices.length === 0) selectedIndices = tpDefs.map(t => t.index);
 
-            if (selectedIndices.length === 0) {
-                selectedIndices = tpDefs.map(t => t.index);
-            }
+            const savedFormatifSel = window.appData.rekapSelectedFormatifTPMap[ctxKey];
+            let selectedFormatifIndices = Array.isArray(savedFormatifSel)
+                ? savedFormatifSel.filter(idx => idx >= 0 && idx < totalFormatifAvailable)
+                : formatifTPDefs.map(t => t.index);
+            if (selectedFormatifIndices.length === 0) selectedFormatifIndices = formatifTPDefs.map(t => t.index);
 
             return {
                 ctxKey,
                 tpDefs,
                 selectedIndices,
-                selectedTPDefs: tpDefs.filter(t => selectedIndices.includes(t.index))
+                selectedTPDefs: tpDefs.filter(t => selectedIndices.includes(t.index)),
+                formatifTPDefs,
+                selectedFormatifIndices,
+                selectedFormatifTPDefs: formatifTPDefs.filter(t => selectedFormatifIndices.includes(t.index))
             };
         }
 
@@ -6650,34 +6678,52 @@
             const legendCard = document.getElementById('rekap-tp-legend-card');
             const legendList = document.getElementById('rekap-tp-legend-list');
 
+            const buildChipsHtml = (defs, selectedIdxArr, handlerName) => defs.map(t => {
+                const isChecked = selectedIdxArr.includes(t.index);
+                const atpTag = t.atp ? ` [${escapeHtml(t.atp.kode)}]` : '';
+                const tip = t.desc ? `${t.atp ? t.atp.kode + ' — ' + t.atp.materi + ': ' : ''}${t.desc}` : `Kolom ${t.label}`;
+                return `
+                    <label class="rekap-tp-check-chip ${isChecked ? 'checked' : ''}" title="${escapeHtml(tip)}">
+                        <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="${handlerName}('${escapeHtml(tpContext.ctxKey)}', ${t.index}, this.checked)">
+                        <span>${escapeHtml(t.label)}${atpTag}</span>
+                    </label>
+                `;
+            }).join('');
+
             if (filterCard && boxWrap) {
-                if (!tpContext || tpContext.tpDefs.length === 0) {
+                if (!tpContext || (tpContext.tpDefs.length === 0 && tpContext.formatifTPDefs.length === 0)) {
                     filterCard.style.display = 'none';
                 } else {
                     filterCard.style.display = 'block';
-                    boxWrap.innerHTML = tpContext.tpDefs.map(t => {
-                        const isChecked = tpContext.selectedIndices.includes(t.index);
-                        const atpTag = t.atp ? ` [${escapeHtml(t.atp.kode)}]` : '';
-                        const tip = t.desc ? `${t.atp ? t.atp.kode + ' — ' + t.atp.materi + ': ' : ''}${t.desc}` : `Kolom ${t.label}`;
-                        return `
-                            <label class="rekap-tp-check-chip ${isChecked ? 'checked' : ''}" title="${escapeHtml(tip)}">
-                                <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleRekapTPIndex('${escapeHtml(tpContext.ctxKey)}', ${t.index}, this.checked)">
-                                <span>${escapeHtml(t.label)}${atpTag}</span>
-                            </label>
-                        `;
-                    }).join('');
+                    const fChips = buildChipsHtml(tpContext.formatifTPDefs || [], tpContext.selectedFormatifIndices || [], 'toggleRekapFormatifTPIndex');
+                    const sChips = buildChipsHtml(tpContext.tpDefs || [], tpContext.selectedIndices || [], 'toggleRekapTPIndex');
+                    boxWrap.innerHTML = `
+                        <div style="display:flex; flex-direction:column; gap:8px; width:100%;">
+                            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                <span style="font-size:11.5px; font-weight:700; color:var(--text-muted); min-width:68px;">Formatif:</span>
+                                ${fChips}
+                            </div>
+                            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                <span style="font-size:11.5px; font-weight:700; color:var(--text-muted); min-width:68px;">Sumatif:</span>
+                                ${sChips}
+                            </div>
+                        </div>
+                    `;
                 }
             }
 
             if (legendCard && legendList) {
-                const withDesc = tpContext ? tpContext.selectedTPDefs.filter(t => t.desc || t.atp) : [];
-                if (withDesc.length === 0) {
+                const formatifItems = tpContext ? (tpContext.selectedFormatifTPDefs || []).filter(t => t.desc || t.atp).map(t => ({ ...t, group: 'Formatif' })) : [];
+                const sumatifItems = tpContext ? (tpContext.selectedTPDefs || []).filter(t => t.desc || t.atp).map(t => ({ ...t, group: 'Sumatif' })) : [];
+                const combined = [...formatifItems, ...sumatifItems];
+                if (combined.length === 0) {
                     legendCard.style.display = 'none';
                 } else {
                     legendCard.style.display = 'block';
-                    legendList.innerHTML = withDesc.map(t => `
+                    legendList.innerHTML = combined.map(t => `
                         <div class="rekap-tp-legend-item">
                             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:3px;">
+                                <span style="font-size:10.5px; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(99,102,241,0.12); color:var(--primary-color);">${escapeHtml(t.group)}</span>
                                 <strong>${escapeHtml(t.label)}</strong>
                                 ${t.atp ? `<span class="tp-atp-badge">${escapeHtml(t.atp.kode)}</span>` : ''}
                                 ${t.atp && t.atp.materi ? `<span class="tp-atp-materi-tag">${escapeHtml(t.atp.materi)}</span>` : ''}
@@ -6688,6 +6734,25 @@
                 }
             }
         }
+
+        window.toggleRekapFormatifTPIndex = function (ctxKey, idx, checked) {
+            const kelas = document.getElementById('rekap-nilai-kelas')?.value || '';
+            const mapel = document.getElementById('rekap-nilai-mapel')?.value || '';
+            const ctx = getRekapTPContext(kelas, mapel);
+            const cur = new Set(ctx.selectedFormatifIndices);
+            if (checked) {
+                cur.add(idx);
+            } else {
+                if (cur.size <= 1) {
+                    Swal.fire({ toast: true, position: 'top-end', icon: 'warning', title: 'Minimal 1 TP Formatif harus dipilih.', timer: 1400, showConfirmButton: false });
+                    renderRekapNilaiTable();
+                    return;
+                }
+                cur.delete(idx);
+            }
+            window.appData.rekapSelectedFormatifTPMap[ctxKey] = ctx.formatifTPDefs.map(t => t.index).filter(i => cur.has(i));
+            renderRekapNilaiTable();
+        };
 
         window.toggleRekapTPIndex = function (ctxKey, idx, checked) {
             const kelas = document.getElementById('rekap-nilai-kelas')?.value || '';
@@ -6714,6 +6779,7 @@
             if (!kelas || !mapel) return;
             const ctx = getRekapTPContext(kelas, mapel);
             window.appData.rekapSelectedTPMap[ctx.ctxKey] = ctx.tpDefs.map(t => t.index);
+            window.appData.rekapSelectedFormatifTPMap[ctx.ctxKey] = ctx.formatifTPDefs.map(t => t.index);
             renderRekapNilaiTable();
         };
 
@@ -6722,18 +6788,23 @@
             const mapel = document.getElementById('rekap-nilai-mapel')?.value || '';
             if (!kelas || !mapel) return;
             delete window.appData.rekapSelectedTPMap[`${kelas}||${mapel}`];
+            delete window.appData.rekapSelectedFormatifTPMap[`${kelas}||${mapel}`];
             renderRekapNilaiTable();
         };
 
-        function computeStudentRekap(siswaObj, mapel, activeTPIndices) {
+        function computeStudentRekap(siswaObj, mapel, activeTPIndices, activeFormatifIndices) {
             const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
             const activeSet = Array.isArray(activeTPIndices) && activeTPIndices.length > 0
                 ? new Set(activeTPIndices)
+                : null;
+            const activeFormatifSet = Array.isArray(activeFormatifIndices) && activeFormatifIndices.length > 0
+                ? new Set(activeFormatifIndices)
                 : null;
             let sumF = 0, countF = 0;
             let sumM = 0, countM = 0;
             let sumS = 0, countS = 0;
             const tpScores = new Array(10).fill(null);
+            const formatifTpScores = new Array(10).fill(null);
 
             (window.appData.nilaiData || []).forEach(d => {
                 const isNisMatch = isSameNisValue(d.nis, siswaObj.nis);
@@ -6744,13 +6815,20 @@
                     const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                     let tempSum = 0;
                     let tempCount = 0;
+                    const isFormatif = ases.includes('formatif');
                     const isSumatifBab = ases.includes('bab') || ases.includes('lingkupmateri');
 
                     d.scores.forEach((score, idx) => {
                         if (score !== '' && score !== null && !isNaN(score)) {
                             const numVal = parseFloat(score);
+                            if (isFormatif && idx < 10) {
+                                formatifTpScores[idx] = numVal;
+                            }
                             if (isSumatifBab && idx < 10) {
                                 tpScores[idx] = numVal;
+                            }
+                            if (isFormatif && activeFormatifSet && !activeFormatifSet.has(idx)) {
+                                return;
                             }
                             if (isSumatifBab && activeSet && !activeSet.has(idx)) {
                                 return;
@@ -6762,7 +6840,7 @@
 
                     if (tempCount > 0) {
                         const avg = tempSum / tempCount;
-                        if (ases.includes('formatif')) {
+                        if (isFormatif) {
                             sumF += avg; countF++;
                         } else if (isSumatifBab) {
                             sumM += avg; countM++;
@@ -6807,6 +6885,7 @@
                 kelas: siswaObj.kelas || '',
                 menu: siswaObj.menu || '',
                 prestasi: siswaObj.prestasi || '',
+                formatifTpScores,
                 avgF,
                 tpScores,
                 maxTpIdx,
@@ -6875,14 +6954,17 @@
             const tpContext = getRekapTPContext(kelas, mapel);
             const selectedTPDefs = tpContext.selectedTPDefs;
             const selectedIndices = tpContext.selectedIndices;
+            const selectedFormatifTPDefs = tpContext.selectedFormatifTPDefs || [];
+            const selectedFormatifIndices = tpContext.selectedFormatifIndices || [];
 
             const students = getFilteredRekapStudents(kelas, menu, search);
             const rows = students.map((s, idx) => ({
                 no: idx + 1,
-                ...computeStudentRekap(s, mapel, selectedIndices)
+                ...computeStudentRekap(s, mapel, selectedIndices, selectedFormatifIndices)
             }));
 
-            const tpCount = selectedTPDefs.length;
+            const formatifTpCount = selectedFormatifTPDefs.length || 1;
+            const tpCount = selectedTPDefs.length || 1;
             const showKelasCol = (isAggregateKelasSelection(kelas) || Boolean(menu));
             const showPrestasiCol = rows.some(r => Boolean(r.prestasi && r.prestasi.trim() !== ''));
 
@@ -6900,6 +6982,7 @@
             };
 
             const classAverages = {
+                formatifTps: selectedFormatifTPDefs.map(def => calcColAvg(r => r.formatifTpScores[def.index])),
                 avgF: calcColAvg(r => r.avgF),
                 tps: selectedTPDefs.map(def => calcColAvg(r => r.tpScores[def.index])),
                 avgM: calcColAvg(r => r.avgM),
@@ -6907,7 +6990,17 @@
                 finalGradeNum: calcColAvg(r => r.finalGradeNum)
             };
 
-            return { rows, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages };
+            return {
+                rows,
+                formatifTpCount,
+                selectedFormatifTPDefs,
+                tpCount,
+                selectedTPDefs,
+                tpContext,
+                showKelasCol,
+                showPrestasiCol,
+                classAverages
+            };
         }
 
         function renderRekapNilaiTable() {
@@ -6958,17 +7051,20 @@
             }
 
             const dataset = buildRekapDataset(kelas, menu, mapel, search);
-            const { rows, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages } = dataset;
+            const { rows, formatifTpCount, selectedFormatifTPDefs, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages } = dataset;
             renderRekapTPControls(tpContext);
 
+            const renderTpHeaderCell = (def) => {
+                const tip = def.desc
+                    ? `${def.atp ? '[' + def.atp.kode + '] ' : ''}${def.desc}`
+                    : def.label;
+                const subKode = def.atp ? `<div style="font-size:10px; font-weight:500; color:var(--text-muted);">${escapeHtml(def.atp.kode)}</div>` : '';
+                return `<th class="rekap-col-tp" title="${escapeHtml(tip)}">${escapeHtml(def.label)}${subKode}</th>`;
+            };
+
             if (thead) {
-                const tpHeaders = selectedTPDefs.map(def => {
-                    const tip = def.desc
-                        ? `${def.atp ? '[' + def.atp.kode + '] ' : ''}${def.desc}`
-                        : def.label;
-                    const subKode = def.atp ? `<div style="font-size:10px; font-weight:500; color:var(--text-muted);">${escapeHtml(def.atp.kode)}</div>` : '';
-                    return `<th class="rekap-col-tp" title="${escapeHtml(tip)}">${escapeHtml(def.label)}${subKode}</th>`;
-                }).join('');
+                const formatifTpHeaders = selectedFormatifTPDefs.map(renderTpHeaderCell).join('');
+                const tpHeaders = selectedTPDefs.map(renderTpHeaderCell).join('');
                 thead.innerHTML = `
                     <tr>
                         <th rowspan="2" style="width: 48px;">No.</th>
@@ -6976,7 +7072,8 @@
                         ${showKelasCol ? '<th rowspan="2">Kelas</th>' : ''}
                         <th rowspan="2">NIS</th>
                         ${showPrestasiCol ? '<th rowspan="2">Prestasi</th>' : ''}
-                        <th rowspan="2">Formatif<br><span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.f}%)</span></th>
+                        <th colspan="${formatifTpCount}">Nilai Formatif</th>
+                        <th rowspan="2">Rata-rata<br>Formatif <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.f}%)</span></th>
                         <th colspan="${tpCount}">Nilai Sumatif</th>
                         <th rowspan="2">Rata-rata<br>Sumatif <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.m}%)</span></th>
                         <th rowspan="2">${escapeHtml(meta.labelPSAS)}<br><span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.s}%)</span></th>
@@ -6984,11 +7081,11 @@
                         <th rowspan="2">Deskripsi Capaian<br>Tertinggi</th>
                         <th rowspan="2">Deskripsi Capaian<br>Terendah</th>
                     </tr>
-                    <tr>${tpHeaders}</tr>
+                    <tr>${formatifTpHeaders}${tpHeaders}</tr>
                 `;
             }
 
-            const totalCols = 8 + tpCount + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
+            const totalCols = 9 + formatifTpCount + tpCount + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
 
             if (rows.length === 0) {
                 if (tfoot) tfoot.innerHTML = '';
@@ -7020,9 +7117,12 @@
                 if (showKelasCol) flat['Kelas'] = r.kelas;
                 flat['NIS'] = r.nis;
                 if (showPrestasiCol) flat['Prestasi'] = r.prestasi || '-';
-                flat[`Formatif (${meta.bobot.f}%)`] = formatScoreDisplay(r.avgF);
+                selectedFormatifTPDefs.forEach(def => {
+                    flat[`Formatif ${def.label}`] = formatScoreDisplay(r.formatifTpScores[def.index]);
+                });
+                flat[`Rata-rata Formatif (${meta.bobot.f}%)`] = formatScoreDisplay(r.avgF);
                 selectedTPDefs.forEach(def => {
-                    flat[def.label] = formatScoreDisplay(r.tpScores[def.index]);
+                    flat[`Sumatif ${def.label}`] = formatScoreDisplay(r.tpScores[def.index]);
                 });
                 flat['Rata-rata Sumatif'] = formatScoreDisplay(r.avgM);
                 flat[meta.labelPSAS] = formatScoreDisplay(r.avgS);
@@ -7045,6 +7145,12 @@
             const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
 
             rows.slice(startIndex, endIndex).forEach(r => {
+                const formatifTpCells = selectedFormatifTPDefs.map(def => {
+                    const v = r.formatifTpScores[def.index];
+                    const cls = (kkmVal !== null && v !== null && v < kkmVal) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
+                    return `<td class="${cls}">${formatScoreDisplay(v)}</td>`;
+                }).join('');
+
                 const tpCells = selectedTPDefs.map(def => {
                     const v = r.tpScores[def.index];
                     const cls = (kkmVal !== null && v !== null && v < kkmVal) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
@@ -7062,6 +7168,7 @@
                     ${showKelasCol ? `<td style="text-align:center; white-space:nowrap;">${escapeHtml(r.kelas)}</td>` : ''}
                     <td style="text-align:center;">${escapeHtml(r.nis || '-')}</td>
                     ${showPrestasiCol ? `<td class="rekap-col-prestasi">${escapeHtml(r.prestasi || '-')}</td>` : ''}
+                    ${formatifTpCells}
                     <td class="rekap-col-score">${formatScoreDisplay(r.avgF)}</td>
                     ${tpCells}
                     <td class="rekap-col-score">${formatScoreDisplay(r.avgM)}</td>
@@ -7076,10 +7183,12 @@
 
             if (tfoot) {
                 const labelColSpan = 3 + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
+                const formatifTpAvgCells = (classAverages.formatifTps || []).map(v => `<td class="rekap-col-tp">${formatScoreDisplay(v)}</td>`).join('');
                 const tpAvgCells = classAverages.tps.map(v => `<td class="rekap-col-tp">${formatScoreDisplay(v)}</td>`).join('');
                 tfoot.innerHTML = `
                     <tr>
                         <td colspan="${labelColSpan}" style="text-align: center; letter-spacing: 0.3px;">NILAI RATA-RATA KELAS</td>
+                        ${formatifTpAvgCells}
                         <td class="rekap-col-score">${formatScoreDisplay(classAverages.avgF)}</td>
                         ${tpAvgCells}
                         <td class="rekap-col-score">${formatScoreDisplay(classAverages.avgM)}</td>
@@ -7208,6 +7317,10 @@
 
         function writeRekapSheetExcelJS(workbook, sheetTitle, sheetKelasLabel, mapel, meta, dataset) {
             const { rows, tpCount, showKelasCol, showPrestasiCol } = dataset;
+            const selectedFormatifTPDefs = Array.isArray(dataset.selectedFormatifTPDefs) && dataset.selectedFormatifTPDefs.length > 0
+                ? dataset.selectedFormatifTPDefs
+                : [{ index: 0, label: 'TP 1', desc: '', atp: null }];
+            const formatifTpCount = selectedFormatifTPDefs.length;
             const ws = workbook.addWorksheet(sanitizeSheetName(sheetTitle));
 
             const thinBorder = {
@@ -7226,7 +7339,10 @@
             const colKelas = showKelasCol ? c++ : null;
             const colNis = c++;
             const colPrestasi = showPrestasiCol ? c++ : null;
-            const colFormatif = c++;
+            const colFormatifTpStart = c;
+            const colFormatifTpEnd = c + formatifTpCount - 1;
+            c += formatifTpCount;
+            const colAvgFormatif = c++;
             const colTpStart = c;
             const colTpEnd = c + tpCount - 1;
             c += tpCount;
@@ -7244,7 +7360,8 @@
             if (colKelas) widths[colKelas - 1] = 10;
             widths[colNis - 1] = 14;
             if (colPrestasi) widths[colPrestasi - 1] = 24;
-            widths[colFormatif - 1] = 12;
+            for (let j = colFormatifTpStart; j <= colFormatifTpEnd; j++) widths[j - 1] = 8;
+            widths[colAvgFormatif - 1] = 14;
             for (let j = colTpStart; j <= colTpEnd; j++) widths[j - 1] = 8;
             widths[colAvgSumatif - 1] = 14;
             widths[colPSAS - 1] = 12;
@@ -7323,7 +7440,13 @@
             if (colKelas) mergeAndStyleHeader(8, colKelas, 9, colKelas, 'Kelas');
             mergeAndStyleHeader(8, colNis, 9, colNis, 'NIS');
             if (colPrestasi) mergeAndStyleHeader(8, colPrestasi, 9, colPrestasi, 'Prestasi Santri');
-            mergeAndStyleHeader(8, colFormatif, 9, colFormatif, `Formatif\n(${meta.bobot.f}%)`);
+            mergeAndStyleHeader(8, colFormatifTpStart, 8, colFormatifTpEnd, 'Nilai Formatif');
+            for (let j = 0; j < selectedFormatifTPDefs.length; j++) {
+                const def = selectedFormatifTPDefs[j];
+                const hdr = def.atp && def.atp.kode ? `${def.label}\n(${def.atp.kode})` : def.label;
+                mergeAndStyleHeader(9, colFormatifTpStart + j, 9, colFormatifTpStart + j, hdr);
+            }
+            mergeAndStyleHeader(8, colAvgFormatif, 9, colAvgFormatif, `Rata-rata\nFormatif (${meta.bobot.f}%)`);
             mergeAndStyleHeader(8, colTpStart, 8, colTpEnd, 'Nilai Sumatif');
             const selectedTPDefs = Array.isArray(dataset.selectedTPDefs)
                 ? dataset.selectedTPDefs
@@ -7341,9 +7464,11 @@
             ws.getRow(8).height = 24;
             ws.getRow(9).height = 20;
 
+            const fTpStartL = excelColLetter(colFormatifTpStart);
+            const fTpEndL = excelColLetter(colFormatifTpEnd);
             const tpStartL = excelColLetter(colTpStart);
             const tpEndL = excelColLetter(colTpEnd);
-            const fL = excelColLetter(colFormatif);
+            const fL = excelColLetter(colAvgFormatif);
             const avgML = excelColLetter(colAvgSumatif);
             const psasL = excelColLetter(colPSAS);
 
@@ -7362,7 +7487,18 @@
                 if (colKelas) row.getCell(colKelas).value = r.kelas;
                 row.getCell(colNis).value = r.nis ? String(r.nis) : '';
                 if (colPrestasi) row.getCell(colPrestasi).value = r.prestasi || '';
-                row.getCell(colFormatif).value = r.avgF !== null ? Number(r.avgF.toFixed(2)) : null;
+
+                for (let j = 0; j < selectedFormatifTPDefs.length; j++) {
+                    const fTpVal = r.formatifTpScores ? r.formatifTpScores[selectedFormatifTPDefs[j].index] : null;
+                    row.getCell(colFormatifTpStart + j).value = fTpVal !== null && fTpVal !== undefined ? Number(fTpVal) : null;
+                }
+
+                // Rumus Rata-rata Formatif
+                const avgFFormula = `IF(COUNT(${fTpStartL}${rowNum}:${fTpEndL}${rowNum})>0,AVERAGE(${fTpStartL}${rowNum}:${fTpEndL}${rowNum}),"")`;
+                row.getCell(colAvgFormatif).value = {
+                    formula: avgFFormula,
+                    result: r.avgF !== null ? Number(r.avgF.toFixed(2)) : ''
+                };
 
                 for (let j = 0; j < selectedTPDefs.length; j++) {
                     const tpVal = r.tpScores[selectedTPDefs[j].index];
@@ -7399,7 +7535,7 @@
                     } else {
                         cell.alignment = { horizontal: 'center', vertical: 'middle' };
                     }
-                    if (cc === colFormatif || cc === colAvgSumatif || cc === colPSAS || cc === colNilaiAkhir) {
+                    if (cc === colAvgFormatif || cc === colAvgSumatif || cc === colPSAS || cc === colNilaiAkhir) {
                         cell.numFmt = '0.0';
                     }
                 }
@@ -7422,12 +7558,16 @@
                 ws.mergeCells(footerRowNum, 1, footerRowNum, labelEndCol);
                 ws.getCell(footerRowNum, 1).value = 'NILAI RATA-RATA KELAS';
 
-                const numericCols = [colFormatif];
+                const numericCols = [];
+                for (let j = colFormatifTpStart; j <= colFormatifTpEnd; j++) numericCols.push(j);
+                numericCols.push(colAvgFormatif);
                 for (let j = colTpStart; j <= colTpEnd; j++) numericCols.push(j);
                 numericCols.push(colAvgSumatif, colPSAS, colNilaiAkhir);
 
                 const avgMap = {};
-                avgMap[colFormatif] = dataset.classAverages.avgF;
+                const fAvgs = dataset.classAverages.formatifTps || [];
+                for (let j = 0; j < formatifTpCount; j++) avgMap[colFormatifTpStart + j] = fAvgs[j] !== undefined ? fAvgs[j] : null;
+                avgMap[colAvgFormatif] = dataset.classAverages.avgF;
                 for (let j = 0; j < tpCount; j++) avgMap[colTpStart + j] = dataset.classAverages.tps[j];
                 avgMap[colAvgSumatif] = dataset.classAverages.avgM;
                 avgMap[colPSAS] = dataset.classAverages.avgS;
