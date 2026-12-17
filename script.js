@@ -552,6 +552,30 @@
                         if (typeof initAnalitikFilters === 'function') {
                             initAnalitikFilters();
                         }
+                        if (typeof window.refreshNilaiSilently === 'function') {
+                            window.refreshNilaiSilently();
+                        }
+                    } else if (targetId === 'penilaian-buku-nilai') {
+                        if (typeof window.syncBukuNilaiUI === 'function' && !window.appData.bukuNilaiDirty) {
+                            window.syncBukuNilaiUI();
+                        }
+                        if (typeof window.refreshNilaiSilently === 'function') {
+                            window.refreshNilaiSilently();
+                        }
+                    } else if (targetId === 'penilaian-rekap-nilai') {
+                        if (typeof renderRekapNilaiTable === 'function') {
+                            renderRekapNilaiTable();
+                        }
+                        if (typeof window.refreshNilaiSilently === 'function') {
+                            window.refreshNilaiSilently({ includeNarasi: true });
+                        }
+                    } else if (targetId === 'penilaian-rapor') {
+                        if (typeof window.renderRaporTable === 'function') {
+                            window.renderRaporTable();
+                        }
+                        if (typeof window.refreshNilaiSilently === 'function') {
+                            window.refreshNilaiSilently({ includeNarasi: true });
+                        }
                     } else if (targetId === 'guru-wali') {
                         if (typeof initGuruWaliView === 'function') {
                             initGuruWaliView();
@@ -3048,29 +3072,191 @@
             return [];
         }
 
-        function loadBukuNilai() {
-            if (typeof google !== 'undefined' && google.script) {
-                google.script.run
-                    .withSuccessHandler(function (response) {
-                        window.appData.nilaiData = parseNilaiResponse(response);
-                        console.log("Data Nilai Ter-load:", window.appData.nilaiData.length, "baris");
-                        if (typeof updateDashboardStats === 'function') {
-                            updateDashboardStats();
-                        }
-                        if (typeof renderRekapNilaiTable === 'function') {
-                            renderRekapNilaiTable();
-                        }
-                        if (typeof window.syncBukuNilaiUI === 'function') {
-                            window.syncBukuNilaiUI();
-                        }
-                    })
-                    .withFailureHandler(function (error) {
-                        console.error("Gagal load Buku Nilai:", error);
-                        window.appData.nilaiData = [];
-                    })
-                    .getDataNilai();
+        function buildNilaiSignature(list) {
+            if (!Array.isArray(list) || list.length === 0) return '0';
+            return list.map(d => {
+                const s = Array.isArray(d.scores) ? d.scores.map(v => (v === null || v === undefined ? '' : String(v))).join(',') : '';
+                return `${(d.kelas || '').trim()}|${(d.nis || '').trim()}|${(d.mapel || '').trim()}|${(d.asesmen || '').trim()}|${(d.deskripsiTP || '').trim()}|${s}|${d.rata ?? ''}`;
+            }).join('\n');
+        }
+
+        function refreshActiveNilaiViews(options) {
+            const opts = options || {};
+            if (typeof updateDashboardStats === 'function') {
+                updateDashboardStats();
+            }
+            if (typeof renderRekapNilaiTable === 'function' &&
+                document.getElementById('rekap-nilai-kelas')?.value &&
+                document.getElementById('rekap-nilai-mapel')?.value) {
+                renderRekapNilaiTable();
+            }
+            if (typeof window.renderRaporTable === 'function' &&
+                document.getElementById('rapor-kelas')?.value &&
+                document.getElementById('rapor-mapel')?.value) {
+                window.renderRaporTable();
+            }
+            if (document.getElementById('analitik-progress')?.classList.contains('active') &&
+                typeof renderAnalitikCharts === 'function') {
+                renderAnalitikCharts();
+            }
+
+            if (!opts.skipBukuNilai && typeof window.syncBukuNilaiUI === 'function') {
+                const k = document.getElementById('nilai-kelas')?.value;
+                const m = document.getElementById('nilai-mapel')?.value;
+                const isEditingInput = !!document.activeElement?.closest?.('#penilaian-buku-nilai input, #penilaian-buku-nilai textarea');
+                if (k && m && (opts.forceBukuNilaiSync || (!window.appData.bukuNilaiDirty && !isEditingInput))) {
+                    window.syncBukuNilaiUI({ preservePage: !opts.forceBukuNilaiSync });
+                }
             }
         }
+
+        function applySavedNilaiToLocalCache(metaData, arraySiswa) {
+            if (!metaData || !Array.isArray(arraySiswa)) return;
+            const k = String(metaData.kelas || '').trim();
+            const m = String(metaData.mapel || '').trim();
+            const a = String(metaData.asesmen || '').trim();
+
+            const existing = Array.isArray(window.appData.nilaiData) ? window.appData.nilaiData : [];
+            const kept = existing.filter(d => !(
+                String(d.kelas || '').trim() === k &&
+                String(d.mapel || '').trim() === m &&
+                String(d.asesmen || '').trim() === a
+            ));
+
+            const nowIso = new Date().toISOString();
+            const added = arraySiswa.map(s => {
+                const padded = [];
+                for (let j = 0; j < 10; j++) {
+                    const v = s.scores && s.scores[j] !== undefined && s.scores[j] !== '' ? Number(s.scores[j]) : null;
+                    padded.push(Number.isNaN(v) ? null : v);
+                }
+                return {
+                    timestamp: nowIso,
+                    kelas: k,
+                    nis: String(s.nis || '').trim(),
+                    nama: s.nama || '',
+                    mapel: m,
+                    asesmen: a,
+                    deskripsiTP: metaData.deskripsiTP || '',
+                    scores: padded,
+                    rata: s.rata
+                };
+            });
+
+            window.appData.nilaiData = kept.concat(added);
+            window.appData.lastNilaiSignature = buildNilaiSignature(window.appData.nilaiData);
+            window.appData.lastNilaiSyncAt = Date.now();
+            window.appData.bukuNilaiDirty = false;
+            refreshActiveNilaiViews({ skipBukuNilai: true });
+        }
+
+        window.refreshNilaiSilently = function (options) {
+            const opts = options || {};
+            const force = !!opts.force;
+            const includeNarasi = !!opts.includeNarasi;
+            const forceBukuNilaiSync = !!opts.forceBukuNilaiSync;
+            const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
+
+            if (typeof google === 'undefined' || !google.script) {
+                refreshActiveNilaiViews({ forceBukuNilaiSync });
+                if (onDone) onDone(false, false);
+                return;
+            }
+
+            const elapsed = Date.now() - (window.appData.lastNilaiSyncAt || 0);
+            if (!force && (window.appData.nilaiSyncInFlight || elapsed < 8000)) {
+                if (onDone) onDone(true, false);
+                return;
+            }
+
+            window.appData.nilaiSyncInFlight = true;
+            google.script.run
+                .withSuccessHandler(function (response) {
+                    window.appData.nilaiSyncInFlight = false;
+                    window.appData.lastNilaiSyncAt = Date.now();
+
+                    const nextList = parseNilaiResponse(response);
+                    const prevSig = window.appData.lastNilaiSignature || '';
+                    const nextSig = buildNilaiSignature(nextList);
+                    const changed = prevSig !== nextSig;
+
+                    window.appData.nilaiData = nextList;
+                    window.appData.lastNilaiSignature = nextSig;
+
+                    if (changed || force || forceBukuNilaiSync) {
+                        refreshActiveNilaiViews({ forceBukuNilaiSync });
+                    }
+
+                    if (includeNarasi && typeof google !== 'undefined' && google.script) {
+                        google.script.run
+                            .withSuccessHandler(function (narasiRes) {
+                                if (narasiRes && narasiRes.success && Array.isArray(narasiRes.data)) {
+                                    window.appData.narasiCache = window.appData.narasiCache || {};
+                                    narasiRes.data.forEach(item => {
+                                        window.appData.narasiCache[item.nis] = item;
+                                    });
+                                    refreshActiveNilaiViews({ skipBukuNilai: true });
+                                }
+                                if (onDone) onDone(true, changed);
+                            })
+                            .withFailureHandler(function () {
+                                if (onDone) onDone(true, changed);
+                            })
+                            .getSemuaNarasi();
+                    } else if (onDone) {
+                        onDone(true, changed);
+                    }
+                })
+                .withFailureHandler(function (error) {
+                    window.appData.nilaiSyncInFlight = false;
+                    console.error("Gagal sinkronisasi Data Nilai:", error);
+                    if (onDone) onDone(false, false, error);
+                })
+                .getDataNilai();
+        };
+
+        function loadBukuNilai() {
+            window.refreshNilaiSilently({ force: true });
+        }
+
+        function maybeAutoRefreshActiveNilaiView() {
+            if (document.visibilityState && document.visibilityState !== 'visible') return;
+            if (!window.appData.currentUser) return;
+            const activeSection = document.querySelector('.view-section.active');
+            const activeId = activeSection ? activeSection.id : '';
+            const watchedViews = ['penilaian-rekap-nilai', 'penilaian-rapor', 'penilaian-buku-nilai', 'analitik-progress', 'dashboard'];
+            if (!watchedViews.includes(activeId)) return;
+
+            if (activeId === 'penilaian-buku-nilai') {
+                const isEditingInput = !!document.activeElement?.closest?.('#penilaian-buku-nilai input, #penilaian-buku-nilai textarea');
+                if (window.appData.bukuNilaiDirty || isEditingInput) return;
+            }
+
+            window.refreshNilaiSilently({
+                includeNarasi: activeId === 'penilaian-rekap-nilai' || activeId === 'penilaian-rapor'
+            });
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                maybeAutoRefreshActiveNilaiView();
+            }
+        });
+        window.addEventListener('focus', () => {
+            maybeAutoRefreshActiveNilaiView();
+        });
+        setInterval(maybeAutoRefreshActiveNilaiView, 25000);
+
+        document.getElementById('penilaian-buku-nilai')?.addEventListener('input', (e) => {
+            const id = e.target?.id || '';
+            if (id === 'nilai-search' || id === 'nilai-kelas' || id === 'nilai-mapel' || id === 'nilai-menu') return;
+            if (e.target.closest('#tp-manager-container') || e.target.classList?.contains('grade-input-dynamic')) {
+                window.appData.bukuNilaiDirty = true;
+            }
+        });
+        document.getElementById('modalRincianAsesmenTP')?.addEventListener('input', () => {
+            window.appData.bukuNilaiDirty = true;
+        });
 
         function parseDataSiswa(rawData) {
             if (!rawData || rawData.length <= 1) {
@@ -4426,6 +4612,7 @@
             }
 
             window.appData.currentTPs = nextTPs.length > 0 ? nextTPs : [''];
+            window.appData.bukuNilaiDirty = true;
             ensureTPAssessmentsAligned();
             renderTPManager();
             window.closeModalPilihTPFromATP();
@@ -4586,6 +4773,7 @@
 
         window.switchAsesmenTab = function (tabName, btnElement) {
             window.appData.activeAsesmenTab = tabName;
+            window.appData.bukuNilaiDirty = false;
             const buttons = document.querySelectorAll('.bn-tab-btn');
             buttons.forEach(btn => btn.classList.remove('active'));
             if (btnElement) {
@@ -4597,11 +4785,14 @@
                     }
                 });
             }
-            // re-render if class & mapel selected
+            // Render instan dari data lokal & sinkronisasi latar belakang secara senyap
             const k = document.getElementById('nilai-kelas')?.value;
             const m = document.getElementById('nilai-mapel')?.value;
             if (k && m) {
-                syncBukuNilaiUI();
+                window.syncBukuNilaiUI();
+                if (typeof window.refreshNilaiSilently === 'function') {
+                    window.refreshNilaiSilently();
+                }
             }
         };
 
@@ -4612,67 +4803,29 @@
         }
 
         if (btnMuatNilai) {
-            btnMuatNilai.addEventListener('click', syncBukuNilaiUI);
-        }
-
-        function syncBukuNilaiUI() {
-            const k = document.getElementById('nilai-kelas')?.value;
-            const m = document.getElementById('nilai-mapel')?.value;
-            const a = window.appData.activeAsesmenTab;
-
-            if (!k || !m) {
-                Swal.fire('Peringatan', 'Harap lengkapi Kelas dan Mata Pelajaran terlebih dahulu.', 'warning');
-                return;
-            }
-
-            Swal.fire({
-                title: 'Memuat Data...',
-                text: 'Sedang mengambil data terbaru dari Spreadsheet.',
-                allowOutsideClick: false,
-                didOpen: () => { Swal.showLoading(); }
-            });
-
-            if (typeof google !== 'undefined' && google.script) {
-                google.script.run
-                    .withSuccessHandler(function (response) {
-                        if (response.success) {
-                            window.appData.currentScores = response.scores || {};
-                            const deskripsiStr = response.deskripsiTP || '';
-                            if (deskripsiStr) {
-                                const parts = deskripsiStr.split(' | ');
-                                const newTps = parts.map(p => {
-                                    const splitPoint = p.indexOf(': ');
-                                    return splitPoint > -1 ? p.substring(splitPoint + 2) : p;
-                                });
-                                window.appData.currentTPs = newTps.length > 0 ? newTps : [''];
-                            } else {
-                                window.appData.currentTPs = [''];
-                            }
-
-                            const detail = response.detailAsesmen || {};
-                            window.appData.currentTPAssessments = Array.isArray(detail.tpAssessments) ? detail.tpAssessments : [];
-                            window.appData.currentDetailScores = detail.detailScores && typeof detail.detailScores === 'object' ? detail.detailScores : {};
-                            ensureTPAssessmentsAligned();
-                            for (let t = 0; t < window.appData.currentTPs.length; t++) {
-                                recalculateTPFromDetails(t);
-                            }
-
-                            // Re-render UI
-                            renderTPManager();
-                            renderNilaiStudents(k);
-                            Swal.fire('Berhasil', 'Data berhasil dimuat dari Spreadsheet.', 'success');
-                        } else {
-                            Swal.fire('Gagal', response.message || 'Gagal mengambil data', 'error');
+            btnMuatNilai.addEventListener('click', function () {
+                const k = document.getElementById('nilai-kelas')?.value;
+                const m = document.getElementById('nilai-mapel')?.value;
+                if (!k || !m) {
+                    Swal.fire('Peringatan', 'Harap lengkapi Kelas dan Mata Pelajaran terlebih dahulu.', 'warning');
+                    return;
+                }
+                const origHTML = btnMuatNilai.innerHTML;
+                btnMuatNilai.disabled = true;
+                btnMuatNilai.textContent = 'Menyinkronkan...';
+                window.appData.bukuNilaiDirty = false;
+                window.refreshNilaiSilently({
+                    force: true,
+                    forceBukuNilaiSync: true,
+                    onDone: (ok) => {
+                        btnMuatNilai.disabled = false;
+                        btnMuatNilai.innerHTML = origHTML;
+                        if (ok) {
+                            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Data nilai terbaru dimuat.', timer: 1400, showConfirmButton: false });
                         }
-                    })
-                    .withFailureHandler(function (error) {
-                        console.error("Gagal load spesifik:", error);
-                        Swal.fire('Gagal', 'Terjadi kesalahan sistem.', 'error');
-                    })
-                    .getNilaiSpesifik(k, m, a);
-            } else {
-                Swal.fire('Info', 'Hanya berjalan di Google Apps Script', 'info');
-            }
+                    }
+                });
+            });
         }
 
         function simpanBukuNilai() {
@@ -4755,8 +4908,11 @@
                 google.script.run
                     .withSuccessHandler(res => {
                         if (res.success) {
+                            applySavedNilaiToLocalCache(metaData, arraySiswa);
                             Swal.fire('Berhasil!', res.message, 'success');
-                            if (typeof loadBukuNilai === 'function') loadBukuNilai();
+                            if (typeof window.refreshNilaiSilently === 'function') {
+                                window.refreshNilaiSilently({ force: true });
+                            }
                         } else {
                             Swal.fire('Gagal', res.message, 'error');
                         }
@@ -5275,14 +5431,18 @@
             if (kelas) renderNilaiStudents(kelas);
         });
 
-        window.syncBukuNilaiUI = function () {
+        window.syncBukuNilaiUI = function (options) {
+            const opts = options || {};
             const kelas = document.getElementById('nilai-kelas')?.value;
             const mapel = document.getElementById('nilai-mapel')?.value;
             const asesmen = window.appData.activeAsesmenTab;
 
             if (!kelas || !mapel || !asesmen) return;
 
-            window.appData.nilaiPage = 1;
+            if (!opts.preservePage) {
+                window.appData.nilaiPage = 1;
+            }
+            window.appData.bukuNilaiDirty = false;
             window.appData.currentScores = {}; // reset scores
             window.appData.currentTPAssessments = [];
             window.appData.currentDetailScores = {};
@@ -5348,7 +5508,11 @@
         };
 
         const eventHandlerNilai = function () {
+            window.appData.bukuNilaiDirty = false;
             window.syncBukuNilaiUI();
+            if (typeof window.refreshNilaiSilently === 'function') {
+                window.refreshNilaiSilently();
+            }
         };
 
         document.getElementById('nilai-kelas')?.addEventListener('change', eventHandlerNilai);
@@ -6630,9 +6794,17 @@
             }
         }
 
-        document.getElementById('rekap-nilai-kelas')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
+        document.getElementById('rekap-nilai-kelas')?.addEventListener('change', () => {
+            window.appData.rekapNilaiPage = 1;
+            renderRekapNilaiTable();
+            if (typeof window.refreshNilaiSilently === 'function') window.refreshNilaiSilently({ includeNarasi: true });
+        });
         document.getElementById('rekap-nilai-menu')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
-        document.getElementById('rekap-nilai-mapel')?.addEventListener('change', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
+        document.getElementById('rekap-nilai-mapel')?.addEventListener('change', () => {
+            window.appData.rekapNilaiPage = 1;
+            renderRekapNilaiTable();
+            if (typeof window.refreshNilaiSilently === 'function') window.refreshNilaiSilently({ includeNarasi: true });
+        });
         document.getElementById('rekap-nilai-search')?.addEventListener('input', () => { window.appData.rekapNilaiPage = 1; renderRekapNilaiTable(); });
 
         document.getElementById('rekap-nilai-prev')?.addEventListener('click', () => {
@@ -6684,53 +6856,33 @@
                     return;
                 }
 
-                Swal.fire({
-                    title: 'Sinkronisasi Data',
-                    text: 'Menarik nilai terbaru dari spreadsheet...',
-                    allowOutsideClick: false,
-                    didOpen: () => {
-                        Swal.showLoading();
-                    }
-                });
+                // Tampilkan langsung data cache lokal yang sudah ada sambil sinkronisasi ulang dari spreadsheet
+                renderRekapNilaiTable();
 
                 if (typeof google !== 'undefined' && google.script) {
-                    google.script.run
-                        .withSuccessHandler(function (response) {
-                            window.appData.nilaiData = parseNilaiResponse(response);
-                            console.log("Data Nilai Tersinkronisasi:", window.appData.nilaiData.length, "baris");
-                            google.script.run
-                                .withSuccessHandler(function (narasiRes) {
-                                    if (narasiRes && narasiRes.success && Array.isArray(narasiRes.data)) {
-                                        window.appData.narasiCache = window.appData.narasiCache || {};
-                                        narasiRes.data.forEach(item => {
-                                            window.appData.narasiCache[item.nis] = item;
-                                        });
-                                    }
-                                    renderRekapNilaiTable();
-                                    Swal.close();
-                                    if (window.appData.nilaiData.length > 0) {
-                                        Swal.fire('Berhasil', `${window.appData.nilaiData.length} baris nilai berhasil dimuat dari spreadsheet!`, 'success');
-                                    } else {
-                                        Swal.fire('Data Kosong', 'Data nilai di spreadsheet masih kosong. Silakan isi nilai lewat halaman Buku Nilai terlebih dahulu.', 'warning');
-                                    }
-                                })
-                                .withFailureHandler(function () {
-                                    renderRekapNilaiTable();
-                                    Swal.close();
-                                })
-                                .getSemuaNarasi();
-                        })
-                        .withFailureHandler(function (error) {
-                            console.error("Gagal load nilai:", error);
-                            Swal.fire('Gagal', 'Gagal menarik data dari server: ' + error.message, 'error');
-                        })
-                        .getDataNilai();
+                    const origHTML = btnTampilkanRekapNilai.innerHTML;
+                    btnTampilkanRekapNilai.disabled = true;
+                    btnTampilkanRekapNilai.textContent = 'Menyinkronkan...';
+
+                    window.refreshNilaiSilently({
+                        force: true,
+                        includeNarasi: true,
+                        onDone: (ok) => {
+                            btnTampilkanRekapNilai.disabled = false;
+                            btnTampilkanRekapNilai.innerHTML = origHTML;
+                            renderRekapNilaiTable();
+                            if (!ok) {
+                                Swal.fire('Gagal', 'Gagal menarik data terbaru dari server.', 'error');
+                            } else if ((window.appData.nilaiData || []).length > 0) {
+                                Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Rekap nilai disinkronkan!', timer: 1400, showConfirmButton: false });
+                            } else {
+                                Swal.fire('Data Kosong', 'Data nilai di spreadsheet masih kosong. Silakan isi nilai lewat halaman Buku Nilai terlebih dahulu.', 'warning');
+                            }
+                        }
+                    });
                 } else {
-                    setTimeout(() => {
-                        renderRekapNilaiTable();
-                        Swal.close();
-                        Swal.fire('Mode Lokal', 'Simulasi tarik data berhasil.', 'success');
-                    }, 1000);
+                    renderRekapNilaiTable();
+                    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Simulasi data lokal diperbarui.', timer: 1400, showConfirmButton: false });
                 }
             });
         }
@@ -8342,8 +8494,16 @@
         XLSX.writeFile(wb, `Data_Rapor_${kelas}_${mapel}.xlsx`);
     };
 
-    document.getElementById('rapor-kelas')?.addEventListener('change', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
-    document.getElementById('rapor-mapel')?.addEventListener('change', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
+    document.getElementById('rapor-kelas')?.addEventListener('change', () => {
+        window.appData.raporPage = 1;
+        window.renderRaporTable();
+        if (typeof window.refreshNilaiSilently === 'function') window.refreshNilaiSilently({ includeNarasi: true });
+    });
+    document.getElementById('rapor-mapel')?.addEventListener('change', () => {
+        window.appData.raporPage = 1;
+        window.renderRaporTable();
+        if (typeof window.refreshNilaiSilently === 'function') window.refreshNilaiSilently({ includeNarasi: true });
+    });
     document.getElementById('rapor-menu')?.addEventListener('change', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
     document.getElementById('rapor-search')?.addEventListener('input', () => { window.appData.raporPage = 1; window.renderRaporTable(); });
 
