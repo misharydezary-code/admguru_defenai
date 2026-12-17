@@ -7856,34 +7856,32 @@
             renderRekapNilaiTable();
         };
 
-        function cleanTpDescriptionPhrase(rawText, mapel) {
-            let txt = String(rawText || '').trim();
-            if (!txt || txt === '-') return '';
-
-            // Jika teks merupakan kode ATP murni (misal 12.54) atau diawali kode, lengkapi dari Data_ATP
-            const atpList = window.appData.atp || [];
-            const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-            const codeMatch = txt.match(/^(?:\[)?(\d+(?:\.\d+)+|[A-Za-z0-9.-]{2,12})(?:\])?$/);
-            if (codeMatch) {
-                const targetCode = codeMatch[1].toLowerCase();
-                const foundByCode = atpList.find(a =>
-                    String(a.kode || '').trim().toLowerCase() === targetCode &&
-                    (!cleanMapel || !a.mapel || String(a.mapel).toLowerCase().replace(/[^a-z0-9]/g, '') === cleanMapel)
-                ) || atpList.find(a => String(a.kode || '').trim().toLowerCase() === targetCode);
-                if (foundByCode && foundByCode.tp) {
-                    txt = String(foundByCode.tp).trim();
-                }
-            } else if (typeof findMatchingATPForTpText === 'function') {
-                const matchedAtp = findMatchingATPForTpText(txt);
-                if (matchedAtp && matchedAtp.tp && matchedAtp.tp.length > txt.length) {
-                    txt = String(matchedAtp.tp).trim();
-                }
+        function splitNumberedTpSubItems(fullText) {
+            const txt = String(fullText || '').trim();
+            if (!txt) return [];
+            // Deteksi pola bernomor "1. ... 2. ... 3. ..."
+            const matches = Array.from(txt.matchAll(/(?:^|\s)(\d{1,2})\.\s+/g));
+            if (matches.length < 2) return [];
+            const items = [];
+            for (let i = 0; i < matches.length; i++) {
+                const startPos = matches[i].index + matches[i][0].length;
+                const endPos = (i + 1 < matches.length) ? matches[i + 1].index : txt.length;
+                const piece = txt.slice(startPos, endPos).trim();
+                if (piece) items.push(piece);
             }
+            return items;
+        }
 
-            // Hapus prefix teknis seperti "(Knowing):", "[12.54]", "12.54 - "
+        function sanitizeTpPhraseOnly(rawTxt) {
+            let txt = String(rawTxt || '').trim();
+            if (!txt || txt === '-') return '';
+            // Hapus prefix teknis seperti "(Knowing):", "[12.54]", "12.54 - ", nomor awal "1. "
             txt = txt.replace(/^\((?:Knowing|Doing|Reflecting|Understanding|Applying|Transferring)\)\s*:?\s*/i, '');
             txt = txt.replace(/^\[?[\d.]+\]?\s*[:\-–]\s*/, '');
-            txt = txt.replace(/\.+$/, '').trim();
+            txt = txt.replace(/^\d{1,2}\.\s*/, '');
+            // Hapus tag taksonomi Bloom seperti (Memahami - C2), (Mengaplikasi - C3), (Merefleksi - C5), (C4)
+            txt = txt.replace(/\s*\([^)]*(?:Memahami|Mengaplikasi|Merefleksi|Menganalisis|Mengevaluasi|Mencipta|Knowing|Doing|Reflecting|\bC[1-6]\b)[^)]*\)/gi, '');
+            txt = txt.replace(/\s+/g, ' ').replace(/\.+$/, '').trim();
             if (!txt) return '';
 
             // Lowercase kata pertama bila bukan akronim kapital (DNA, RNA, ATP, dll.)
@@ -7892,6 +7890,48 @@
                 return txt;
             }
             return txt.charAt(0).toLowerCase() + txt.slice(1);
+        }
+
+        function cleanTpDescriptionPhrase(rawText, mapel, tpIdxOpt, scoredCountInRow) {
+            let txt = String(rawText || '').trim();
+            if (!txt || txt === '-') return '';
+
+            // Lengkapi dari Data_ATP bila berupa kode atau potongan teks
+            const atpList = window.appData.atp || [];
+            const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+            let matchedAtp = null;
+            const codeMatch = txt.match(/^(?:\[)?(\d+(?:\.\d+)+|[A-Za-z0-9.-]{2,12})(?:\])?$/);
+            if (codeMatch) {
+                const targetCode = codeMatch[1].toLowerCase();
+                matchedAtp = atpList.find(a =>
+                    String(a.kode || '').trim().toLowerCase() === targetCode &&
+                    (!cleanMapel || !a.mapel || String(a.mapel).toLowerCase().replace(/[^a-z0-9]/g, '') === cleanMapel)
+                ) || atpList.find(a => String(a.kode || '').trim().toLowerCase() === targetCode);
+                if (matchedAtp && matchedAtp.tp) {
+                    txt = String(matchedAtp.tp).trim();
+                }
+            } else if (typeof findMatchingATPForTpText === 'function') {
+                matchedAtp = findMatchingATPForTpText(txt);
+                if (matchedAtp && matchedAtp.tp && matchedAtp.tp.length > txt.length) {
+                    txt = String(matchedAtp.tp).trim();
+                }
+            }
+
+            // Jika teks TP berisi daftar bernomor "1. ... 2. ... 3. ..."
+            const subItems = splitNumberedTpSubItems(txt);
+            if (subItems.length >= 2) {
+                if (typeof tpIdxOpt === 'number' && (scoredCountInRow || 1) >= 2 && subItems[tpIdxOpt]) {
+                    txt = subItems[tpIdxOpt];
+                } else if (matchedAtp && matchedAtp.materi && String(matchedAtp.materi).trim()) {
+                    // Jika 1 kolom menilai gabungan keseluruhan ATP bernomor, gunakan materi pokoknya yang ringkas
+                    const materiClean = String(matchedAtp.materi).replace(/\s+/g, ' ').replace(/\.+$/, '').trim();
+                    return /^materi\b/i.test(materiClean) ? `materi ${materiClean.slice(6).trim()}` : `materi ${materiClean}`;
+                } else {
+                    txt = subItems[0];
+                }
+            }
+
+            return sanitizeTpPhraseOnly(txt);
         }
 
         function formatCapaianPhraseList(list) {
@@ -7923,8 +7963,12 @@
                 if (!isFormatif && !isSumatifBab) return;
 
                 const rawTpList = parseRekapTPDescList(d.deskripsiTP || '');
-                // Cek apakah dalam baris ini ada beberapa TP bernilai yang teks deskripsinya sama persis (mis. 1 materi dibagi TP 1, TP 2, TP 3)
-                const cleanedPerIdx = rawTpList.map(item => cleanTpDescriptionPhrase(item, mapel));
+                const scoredCountInRow = d.scores.filter(sc => sc !== '' && sc !== null && !isNaN(sc)).length;
+                const cleanedPerIdx = d.scores.map((sc, idx) => {
+                    if (sc === '' || sc === null || isNaN(sc)) return '';
+                    return cleanTpDescriptionPhrase(rawTpList[idx] || '', mapel, idx, scoredCountInRow);
+                });
+
                 const phraseFreq = {};
                 d.scores.forEach((sc, idx) => {
                     if (sc === '' || sc === null || isNaN(sc)) return;
@@ -7939,7 +7983,7 @@
 
                     let phrase = cleanedPerIdx[idx] || `tujuan pembelajaran ${idx + 1}`;
                     const baseKey = phrase.toLowerCase();
-                    // Jika dalam 1 asesmen beberapa indeks berbagi deskripsi sama, bedakan per TP agar nilai tertinggi/terendah tetap akurat
+                    // Jika dalam 1 asesmen beberapa indeks masih memiliki teks identik, bedakan per TP
                     const key = (phraseFreq[baseKey] > 1)
                         ? `${baseKey}__idx_${idx}`
                         : baseKey;
@@ -7964,41 +8008,32 @@
                 return { tertinggi: '', terendah: '' };
             }
 
+            // Hanya tampilkan 1 TP dengan nilai tertinggi & 1 TP dengan nilai terendah agar ringkas dan jelas
             aggregated.sort((a, b) => b.val - a.val);
-            const totalTP = aggregated.length;
-            const numTop = totalTP === 1 ? 1 : Math.min(2, Math.ceil(totalTP / 2));
-            const topItems = aggregated.slice(0, numTop);
-            const bestVal = topItems[0].val;
-            const topStr = formatCapaianPhraseList(topItems.map(x => x.tp));
+            const topItem = aggregated[0];
+            const lowItem = aggregated[aggregated.length - 1];
+            const allSameScore = Math.abs(topItem.val - lowItem.val) < 0.001;
 
             let tertinggi = '';
-            if (bestVal >= kkm) {
-                tertinggi = `Menunjukkan penguasaan yang sangat baik dalam ${topStr}.`;
+            if (topItem.val >= kkm) {
+                tertinggi = `Menunjukkan penguasaan yang sangat baik dalam ${topItem.tp}.`;
             } else {
-                tertinggi = `Menunjukkan capaian terbaik dalam ${topStr}, namun masih perlu peningkatan mencapai KKM (${kkm}).`;
+                tertinggi = `Menunjukkan capaian terbaik dalam ${topItem.tp}, namun masih perlu peningkatan mencapai KKM (${kkm}).`;
             }
 
             let terendah = '';
-            const belowItems = aggregated.filter(x => x.val < kkm).sort((a, b) => a.val - b.val);
-            if (belowItems.length > 0) {
-                const pickedBelow = belowItems.slice(0, 2);
-                const belowStr = formatCapaianPhraseList(pickedBelow.map(x => x.tp));
-                terendah = `Perlu bimbingan lebih lanjut dalam ${belowStr}.`;
-            } else if (totalTP >= 2) {
-                const restItems = aggregated.slice(numTop);
-                const lowestCandidates = (restItems.length > 0 ? restItems : aggregated.slice(-1))
-                    .slice()
-                    .sort((a, b) => a.val - b.val)
-                    .slice(0, 2);
-                const lowStr = formatCapaianPhraseList(lowestCandidates.map(x => x.tp));
-                const minVal = lowestCandidates[0].val;
-                if (minVal >= 90) {
-                    terendah = `Telah menguasai seluruh materi dengan sangat baik; tetap pertahankan dan perdalam dalam ${lowStr}.`;
+            if (aggregated.length === 1 || allSameScore) {
+                if (lowItem.val < kkm) {
+                    terendah = `Perlu bimbingan lebih lanjut dalam ${lowItem.tp}.`;
                 } else {
-                    terendah = `Telah mencapai ketuntasan minimal, namun perlu penguatan lebih lanjut dalam ${lowStr}.`;
+                    terendah = `Telah mencapai ketuntasan pada seluruh materi yang dinilai, terus pertahankan.`;
                 }
+            } else if (lowItem.val < kkm) {
+                terendah = `Perlu bimbingan lebih lanjut dalam ${lowItem.tp}.`;
+            } else if (lowItem.val >= 90) {
+                terendah = `Telah menguasai materi dengan sangat baik; tetap pertahankan dan tingkatkan dalam ${lowItem.tp}.`;
             } else {
-                terendah = `Telah mencapai ketuntasan minimal untuk seluruh tujuan pembelajaran yang dinilai.`;
+                terendah = `Telah mencapai ketuntasan, namun masih perlu penguatan dalam ${lowItem.tp}.`;
             }
 
             return { tertinggi, terendah };
