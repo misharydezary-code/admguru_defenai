@@ -1228,6 +1228,38 @@
                         </div>
                     </div>
 
+                    <!-- Bar Kontrol Konversi Paralel Nilai (Per Kelas & Mata Pelajaran) -->
+                    <div class="jurnal-card konversi-control-bar" id="rekap-konversi-bar" style="margin-bottom: 16px; padding: 14px 20px;">
+                        <div class="konversi-bar-inner">
+                            <div class="konversi-bar-left">
+                                <label class="konversi-switch" title="Aktifkan atau matikan Konversi Paralel Nilai">
+                                    <input type="checkbox" id="rekap-konversi-toggle" onchange="handleQuickKonversiToggle(this)">
+                                    <span class="konversi-slider"></span>
+                                </label>
+                                <div>
+                                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                        <span style="font-size: 13.5px; font-weight: 700; color: var(--text-color);">Konversi Paralel Nilai</span>
+                                        <span id="rekap-konversi-status-badge" class="konversi-badge konversi-badge-off">OFF • Nilai Asli</span>
+                                    </div>
+                                    <div id="rekap-konversi-summary-text" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                                        Pilih Kelas &amp; Mata Pelajaran untuk mengatur atau mengaktifkan konversi nilai paralel.
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="konversi-bar-actions">
+                                <button type="button" class="btn-primary" style="padding: 7px 13px; font-size: 12.5px;" onclick="openKonversiModal('setup')">
+                                    ⚙️ Atur &amp; Pratinjau Konversi
+                                </button>
+                                <button type="button" class="btn-secondary" style="padding: 7px 12px; font-size: 12.5px;" onclick="openKonversiModal('database')">
+                                    🗄️ Data Tersimpan (DB)
+                                </button>
+                                <button type="button" class="btn-secondary" style="padding: 7px 12px; font-size: 12.5px;" onclick="openKonversiModal('audit')">
+                                    📜 Riwayat Audit
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     <div id="rekap-nilai-kop-preview" class="jurnal-card" style="margin-bottom: 16px; padding: 16px 20px; display: none;">
                         <div style="text-align: center; border-bottom: 2px solid var(--border-color); padding-bottom: 10px; margin-bottom: 12px;">
                             <div id="rekap-kop-instansi" style="font-size: 12px; color: var(--text-muted); white-space: pre-line;"></div>
@@ -3727,6 +3759,190 @@
             <div class="modal-footer">
                 <button type="button" class="btn-secondary" onclick="closeModalRincianAsesmenTP()">Tutup</button>
                 <button type="button" class="btn-primary" onclick="closeModalRincianAsesmenTP(true)">✅ Terapkan Rata-rata ke Buku Nilai</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Konversi Paralel Nilai (Pengaturan, Pratinjau, Database & Log Audit) -->
+    <div class="modal-overlay" id="modalKonversiParalel">
+        <div class="modal-container" style="max-width: 1060px; width: 96vw;">
+            <div class="modal-header">
+                <div>
+                    <h3 id="modalKonversiTitle">⚖️ Konversi Paralel Nilai</h3>
+                    <div id="modalKonversiSubtitle" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                        Skala linear terjaga peringkatnya tanpa menimpa nilai asli.
+                    </div>
+                </div>
+                <button type="button" class="modal-close" onclick="closeKonversiModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="max-height: 78vh; overflow-y: auto;">
+                <div class="konversi-tabs">
+                    <button type="button" class="konversi-tab-btn active" id="konv-btn-tab-setup" onclick="switchKonversiTab('setup')">⚙️ Pengaturan &amp; Pratinjau</button>
+                    <button type="button" class="konversi-tab-btn" id="konv-btn-tab-database" onclick="switchKonversiTab('database')">🗄️ Database Konversi (Spreadsheet)</button>
+                    <button type="button" class="konversi-tab-btn" id="konv-btn-tab-audit" onclick="switchKonversiTab('audit')">📜 Riwayat Audit Perubahan</button>
+                </div>
+
+                <!-- TAB 1: PENGATURAN & PRATINJAU -->
+                <div id="konv-tab-setup" class="konversi-tab-panel active">
+                    <div id="konv-context-banner" class="konversi-context-banner"></div>
+
+                    <div class="konversi-form-grid">
+                        <div class="form-group" style="margin: 0;">
+                            <label>Status Konversi untuk Kelas &amp; Mapel Ini</label>
+                            <div style="display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--muted-bg);">
+                                <label class="konversi-switch">
+                                    <input type="checkbox" id="konv-input-aktif" onchange="updateKonversiPreviewLive()">
+                                    <span class="konversi-slider"></span>
+                                </label>
+                                <span id="konv-input-aktif-label" style="font-size: 13px; font-weight: 700;">OFF (Nilai Asli)</span>
+                            </div>
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <label>Batas Bawah Target (≥ KKM)</label>
+                            <input type="number" id="konv-target-min" min="0" max="100" step="0.1" oninput="updateKonversiPreviewLive()">
+                            <small id="konv-kkm-hint" style="font-size: 11px; color: var(--text-muted);">KKM Berlaku: -</small>
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <label>Batas Atas Target (≤ 100)</label>
+                            <input type="number" id="konv-target-max" min="0" max="100" step="0.1" oninput="updateKonversiPreviewLive()">
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <label>Mode Batas Nilai Asli</label>
+                            <select id="konv-mode-asli" onchange="handleKonversiModeAsliChange()">
+                                <option value="AUTO">Otomatis dari Data Siswa</option>
+                                <option value="MANUAL">Input Manual</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <label>Nilai Asli Terendah</label>
+                            <input type="number" id="konv-asli-min" min="0" max="100" step="0.01" oninput="updateKonversiPreviewLive()">
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <label>Nilai Asli Tertinggi</label>
+                            <input type="number" id="konv-asli-max" min="0" max="100" step="0.01" oninput="updateKonversiPreviewLive()">
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <label>Pembulatan Nilai Akhir</label>
+                            <select id="konv-pembulatan" onchange="updateKonversiPreviewLive()">
+                                <option value="0">Bilangan Bulat (0 desimal)</option>
+                                <option value="1">1 Angka Desimal (0.1)</option>
+                                <option value="2">2 Angka Desimal (0.01)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="konv-formula-box" class="konversi-formula-box"></div>
+                    <div id="konv-guard-alert" class="konversi-guard-alert" style="display: none;"></div>
+                    <div id="konv-impact-cards" class="konversi-impact-grid"></div>
+
+                    <div class="table-responsive" style="margin-top: 12px; max-height: 330px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 10px;">
+                        <table class="data-table" style="font-size: 12.5px;">
+                            <thead>
+                                <tr>
+                                    <th style="width: 44px; text-align:center;">No</th>
+                                    <th>Nama Santri / Siswa</th>
+                                    <th>Kelas</th>
+                                    <th>NIS</th>
+                                    <th style="text-align:center;">Nilai Asli</th>
+                                    <th style="text-align:center;">Konversi (Mentah)</th>
+                                    <th style="text-align:center; color: var(--primary-color);">Nilai Akhir (Bulat)</th>
+                                    <th style="text-align:center;">Selisih</th>
+                                    <th style="text-align:center;">Status KKM (Sebelum → Sesudah)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="konv-preview-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- TAB 2: DATABASE TERSIMPAN -->
+                <div id="konv-tab-database" class="konversi-tab-panel" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
+                            <div class="form-group" style="margin: 0; min-width: 220px;">
+                                <label style="font-size: 12px;">Filter Konfigurasi Tersimpan</label>
+                                <select id="konv-db-filter-scope" onchange="renderKonversiDatabaseTable()">
+                                    <option value="">Semua Kelas &amp; Mapel Tersimpan</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin: 0; min-width: 190px;">
+                                <label style="font-size: 12px;">Cari Nama / NIS</label>
+                                <input type="text" id="konv-db-search" class="form-control" placeholder="Cari siswa..." oninput="renderKonversiDatabaseTable()">
+                            </div>
+                        </div>
+                        <button type="button" class="btn-secondary" style="padding: 8px 14px; font-size: 12.5px;" onclick="loadKonversiDataFromServer(true)">
+                            🔄 Muat Ulang dari Spreadsheet
+                        </button>
+                    </div>
+                    <div id="konv-db-summary" style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;"></div>
+                    <div class="table-responsive" style="max-height: 410px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 10px;">
+                        <table class="data-table" style="font-size: 12px;">
+                            <thead>
+                                <tr>
+                                    <th>Kelas / Menu</th>
+                                    <th>Mata Pelajaran</th>
+                                    <th>NIS</th>
+                                    <th>Nama Siswa</th>
+                                    <th style="text-align:center;">Nilai Asli</th>
+                                    <th style="text-align:center;">Target</th>
+                                    <th style="text-align:center;">P / Q</th>
+                                    <th style="text-align:center;">Mentah</th>
+                                    <th style="text-align:center;">Nilai Akhir</th>
+                                    <th style="text-align:center;">Status</th>
+                                    <th style="text-align:center;">KKM (Sblm → Ssdh)</th>
+                                    <th>Diperbarui</th>
+                                </tr>
+                            </thead>
+                            <tbody id="konv-db-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- TAB 3: LOG AUDIT -->
+                <div id="konv-tab-audit" class="konversi-tab-panel" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                        <span style="font-size: 12.5px; color: var(--text-muted);">Catatan audit setiap perubahan parameter &amp; aktivasi/nonaktivasi konversi di Spreadsheet.</span>
+                        <button type="button" class="btn-secondary" style="padding: 7px 12px; font-size: 12px;" onclick="loadKonversiDataFromServer(true)">
+                            🔄 Muat Ulang Audit
+                        </button>
+                    </div>
+                    <div class="table-responsive" style="max-height: 420px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 10px;">
+                        <table class="data-table" style="font-size: 12px;">
+                            <thead>
+                                <tr>
+                                    <th>Waktu</th>
+                                    <th>Oleh</th>
+                                    <th>Aksi</th>
+                                    <th>Kelas &amp; Mapel</th>
+                                    <th style="text-align:center;">Status</th>
+                                    <th>Parameter (Target / Asli / P &amp; Q)</th>
+                                    <th>Ringkasan Dampak</th>
+                                </tr>
+                            </thead>
+                            <tbody id="konv-audit-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <div style="font-size: 11.5px; color: var(--text-muted);">
+                    💡 Nilai asli di Buku Nilai tetap utuh dan tidak pernah ditimpa.
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn-secondary" onclick="closeKonversiModal()">Tutup</button>
+                    <button type="button" class="btn-secondary" id="btn-konv-turn-off" onclick="saveKonversiFromModal(false)" style="display: none; color: #ef4444; border-color: rgba(239,68,68,0.4);">
+                        ↩️ Nonaktifkan (Kembali Asli)
+                    </button>
+                    <button type="button" class="btn-primary" id="btn-konv-save-apply" onclick="saveKonversiFromModal(true)">
+                        💾 Terapkan &amp; Simpan ke Database
+                    </button>
+                </div>
             </div>
         </div>
     </div>

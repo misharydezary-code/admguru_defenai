@@ -120,7 +120,11 @@
         rincianTPPage: 1,
         nilaiData: [], // Stores Buku Nilai from backend
         currentScores: {}, // Temporary map for synced scores { nis: [scores] }
-        activeAsesmenTab: 'Formatif'
+        activeAsesmenTab: 'Formatif',
+        konversiConfigs: [],
+        konversiNilai: [],
+        konversiAudit: [],
+        lastKonversiSyncAt: 0
     };
 
     const GITHUB_JSON_URL = "https://gist.githubusercontent.com/effendismapi-glitch/5efaa44eeb8a40b6fa673986f4c13b54/raw/389dd0b21208e5b8fd307f97141177d64c5ec8f2/data-cp.json";
@@ -940,6 +944,9 @@
             loadDataATP(); // Load data ATP
             loadBukuNilai(); // Load Data Nilai
             loadDataNarasi(); // Load Data Narasi
+            if (typeof window.loadKonversiDataFromServer === 'function') {
+                window.loadKonversiDataFromServer(false, true);
+            }
 
             // Cek jika berjalan di GAS environment
             if (typeof google !== 'undefined' && google.script) {
@@ -3424,6 +3431,9 @@
                     }
 
                     if (includeNarasi && typeof google !== 'undefined' && google.script) {
+                        if (typeof window.loadKonversiDataFromServer === 'function') {
+                            window.loadKonversiDataFromServer(false, true);
+                        }
                         google.script.run
                             .withSuccessHandler(function (narasiRes) {
                                 if (narasiRes && narasiRes.success && Array.isArray(narasiRes.data)) {
@@ -6097,7 +6107,18 @@
                     ? window.getKKMForMapel(mapelName, settings)
                     : kkmVal;
 
-                return { no: idx + 1, mapel: mapelName, kkm: mapelKkm, avgF, tpScores, maxTp, avgM, avgS, finalNum };
+                const rawFinalNum = finalNum;
+                let effectiveFinalNum = rawFinalNum;
+                let isConverted = false;
+                if (typeof window.resolveStudentPortalConvertedGrade === 'function') {
+                    const convRes = window.resolveStudentPortalConvertedGrade(user, mapelName, rawFinalNum, portal);
+                    if (convRes && convRes.converted) {
+                        effectiveFinalNum = convRes.nilaiAkhir;
+                        isConverted = true;
+                    }
+                }
+
+                return { no: idx + 1, mapel: mapelName, kkm: mapelKkm, avgF, tpScores, maxTp, avgM, avgS, rawFinalNum, finalNum: effectiveFinalNum, isConverted };
             });
 
             let maxTpGlobal = 5;
@@ -6161,7 +6182,7 @@
                                 ${tpCells}
                                 <td class="rekap-col-score">${fmt(r.avgM)}</td>
                                 <td class="rekap-col-score">${fmt(r.avgS)}</td>
-                                <td class="rekap-col-score ${isBelow ? 'rekap-below-kkm' : ''}" style="${isBelow ? '' : 'color:var(--primary-color);'}">${fmt(r.finalNum)}</td>
+                                <td class="rekap-col-score ${isBelow ? 'rekap-below-kkm' : ''}" style="${isBelow ? '' : 'color:var(--primary-color);'}">${fmt(r.finalNum)}${r.isConverted ? `<div style="font-size:10px; font-weight:500; color:var(--text-muted);">Konversi (Asli: ${fmt(r.rawFinalNum)})</div>` : ''}</td>
                                 <td style="text-align:center;">${statusHtml}</td>
                             </tr>
                         `;
@@ -6731,6 +6752,888 @@
             return { tertinggi: '', terendah: '' };
         }
 
+        // ====================================================================
+        // FITUR KONVERSI PARALEL NILAI (ENGINE, PRATINJAU, DATABASE & AUDIT)
+        // ====================================================================
+
+        function buildKonversiScopeKey(kelas, menu, mapel) {
+            const normPart = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+            return `${normPart(kelas)}__${normPart(menu) || 'ALL'}__${normPart(mapel)}`;
+        }
+        window.buildKonversiScopeKey = buildKonversiScopeKey;
+
+        function roundKonversiNumber(val, decimals) {
+            if (val === null || val === undefined || isNaN(val)) return null;
+            const d = Math.max(0, Math.min(2, parseInt(decimals, 10) || 0));
+            const factor = Math.pow(10, d);
+            return Math.round((Number(val) + Number.EPSILON) * factor) / factor;
+        }
+
+        function findMatchingKonversiConfigFromList(configList, kelas, menu, mapel, includeOff) {
+            const list = Array.isArray(configList) ? configList : [];
+            if (!mapel) return null;
+            const targetMapel = String(mapel || '').trim().toLowerCase();
+            const normK = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            const kLow = normK(kelas);
+            const mLow = normK(menu);
+            const kLevel = typeof extractKelasTingkat === 'function' ? extractKelasTingkat(kelas) : '';
+
+            const candidates = list.filter(c => {
+                if (!c || normK(c.mapel) !== targetMapel) return false;
+                if (!includeOff && !c.aktif) return false;
+                return true;
+            });
+            if (candidates.length === 0) return null;
+
+            // Prioritas pencocokan dari paling spesifik ke paling umum
+            const matchers = [
+                (c) => normK(c.kelas) === kLow && normK(c.menu) === mLow,
+                (c) => normK(c.kelas) === kLow && !normK(c.menu),
+                (c) => kLevel && normK(c.kelas) === normK(`Semua Kelas ${kLevel}`) && mLow && normK(c.menu) === mLow,
+                (c) => kLevel && normK(c.kelas) === normK(`Semua Kelas ${kLevel}`) && !normK(c.menu),
+                (c) => normK(c.kelas) === 'semua kelas' && mLow && normK(c.menu) === mLow,
+                (c) => normK(c.kelas) === 'semua kelas' && !normK(c.menu)
+            ];
+
+            for (let i = 0; i < matchers.length; i++) {
+                const found = candidates.find(matchers[i]);
+                if (found) return found;
+            }
+            return null;
+        }
+
+        function findMatchingKonversiConfig(kelas, menu, mapel, includeOff) {
+            return findMatchingKonversiConfigFromList(window.appData.konversiConfigs || [], kelas, menu, mapel, Boolean(includeOff));
+        }
+        window.findMatchingKonversiConfig = findMatchingKonversiConfig;
+
+        function findSavedKonversiNilaiRow(scopeKey, nis, mapel) {
+            const list = Array.isArray(window.appData.konversiNilai) ? window.appData.konversiNilai : [];
+            const targetKey = String(scopeKey || '').trim().toLowerCase();
+            const targetMapel = String(mapel || '').trim().toLowerCase();
+            return list.find(item => {
+                if (!item) return false;
+                if (targetKey && String(item.scopeKey || '').trim().toLowerCase() !== targetKey) return false;
+                if (targetMapel && String(item.mapel || '').trim().toLowerCase() !== targetMapel) return false;
+                return isSameNisValue(item.nis, nis);
+            }) || null;
+        }
+
+        function applyLinearConversionSingle(rawVal, cfg) {
+            if (rawVal === null || rawVal === undefined || rawVal === '' || isNaN(rawVal) || !cfg) return null;
+            const n = Number(rawVal);
+            if (n < 0 || n > 100) return null;
+            const p = Number(cfg.faktorP);
+            const q = Number(cfg.konstantaQ);
+            const tMin = Number(cfg.targetMin);
+            const tMax = Number(cfg.targetMax);
+            if (isNaN(p) || isNaN(q) || isNaN(tMin) || isNaN(tMax)) return null;
+            const clamped = Math.min(tMax, Math.max(tMin, (p * n) + q));
+            return {
+                rawConv: clamped,
+                finalConv: roundKonversiNumber(clamped, cfg.pembulatan)
+            };
+        }
+
+        /**
+         * Engine inti Konversi Paralel Nilai beserta semua pengaman & statistik dampak.
+         * @param {Array} sourceRows - [{ nis, nama, kelas, menu, nilaiAsli }]
+         * @param {Object} params - { targetMin, targetMax, modeAsli, manualAsliMin, manualAsliMax, pembulatan, kkm }
+         */
+        function computeKonversiParalel(sourceRows, params) {
+            const rows = Array.isArray(sourceRows) ? sourceRows : [];
+            const p = params || {};
+            const modeAsli = String(p.modeAsli || 'AUTO').toUpperCase() === 'MANUAL' ? 'MANUAL' : 'AUTO';
+            const pembulatan = Math.max(0, Math.min(2, parseInt(p.pembulatan, 10) || 0));
+            const kkm = (p.kkm !== null && p.kkm !== undefined && p.kkm !== '' && !isNaN(p.kkm)) ? Number(p.kkm) : null;
+            const targetMin = (p.targetMin !== null && p.targetMin !== undefined && p.targetMin !== '') ? Number(p.targetMin) : NaN;
+            const targetMax = (p.targetMax !== null && p.targetMax !== undefined && p.targetMax !== '') ? Number(p.targetMax) : NaN;
+
+            const validValues = [];
+            const invalidStudents = [];
+            let blankCount = 0;
+
+            rows.forEach(r => {
+                const raw = r ? r.nilaiAsli : null;
+                if (raw === null || raw === undefined || raw === '') {
+                    blankCount++;
+                } else {
+                    const num = Number(raw);
+                    if (isNaN(num) || num < 0 || num > 100) {
+                        invalidStudents.push({ nama: r.nama || '-', nis: r.nis || '-', nilai: raw });
+                    } else {
+                        validValues.push(num);
+                    }
+                }
+            });
+
+            const dataAsliMin = validValues.length > 0 ? Math.min(...validValues) : null;
+            const dataAsliMax = validValues.length > 0 ? Math.max(...validValues) : null;
+
+            const asliMinTerpakai = modeAsli === 'MANUAL'
+                ? ((p.manualAsliMin !== null && p.manualAsliMin !== undefined && p.manualAsliMin !== '') ? Number(p.manualAsliMin) : NaN)
+                : (dataAsliMin !== null ? dataAsliMin : NaN);
+            const asliMaxTerpakai = modeAsli === 'MANUAL'
+                ? ((p.manualAsliMax !== null && p.manualAsliMax !== undefined && p.manualAsliMax !== '') ? Number(p.manualAsliMax) : NaN)
+                : (dataAsliMax !== null ? dataAsliMax : NaN);
+
+            const errors = [];
+            const warnings = [];
+
+            if (invalidStudents.length > 0) {
+                warnings.push(`Ditemukan ${invalidStudents.length} siswa dengan nilai asli di luar rentang 0-100 (ditandai tidak valid dan tidak dikonversi): ${invalidStudents.slice(0, 4).map(s => `${s.nama} (${s.nilai})`).join(', ')}`);
+            }
+
+            if (isNaN(targetMin) || isNaN(targetMax)) {
+                errors.push('Batas bawah target dan batas atas target wajib berupa angka.');
+            } else {
+                if (targetMin < 0 || targetMax > 100) {
+                    errors.push('Batas bawah dan batas atas target harus berada pada rentang 0 - 100.');
+                }
+                if (targetMin >= targetMax) {
+                    errors.push('Batas bawah target harus lebih kecil daripada batas atas target.');
+                }
+                if (kkm !== null && targetMin < kkm) {
+                    errors.push(`Batas bawah target (${targetMin}) tidak boleh lebih rendah daripada KKM berlaku (${kkm}).`);
+                }
+            }
+
+            if (validValues.length === 0 && modeAsli === 'AUTO') {
+                errors.push('Belum ada nilai asli siswa pada kelas dan mata pelajaran ini.');
+            }
+
+            if (isNaN(asliMinTerpakai) || isNaN(asliMaxTerpakai)) {
+                if (modeAsli === 'MANUAL') errors.push('Batas nilai asli manual terendah dan tertinggi wajib diisi.');
+            } else {
+                if (asliMinTerpakai < 0 || asliMaxTerpakai > 100) {
+                    errors.push('Batas nilai asli harus berada pada rentang 0 - 100.');
+                }
+                if (asliMaxTerpakai === asliMinTerpakai) {
+                    errors.push('Nilai asli tertinggi sama dengan nilai asli terendah — konversi dihentikan untuk mencegah pembagian dengan nol.');
+                } else if (asliMaxTerpakai < asliMinTerpakai) {
+                    errors.push('Batas nilai asli terendah harus lebih kecil daripada batas nilai asli tertinggi.');
+                }
+            }
+
+            const canCompute = errors.length === 0;
+            const faktorP = canCompute ? (targetMax - targetMin) / (asliMaxTerpakai - asliMinTerpakai) : null;
+            const konstantaQ = canCompute ? (targetMax - (faktorP * asliMaxTerpakai)) : null;
+
+            let belowBeforeCount = 0;
+            let belowAfterCount = 0;
+            let highestConv = null;
+            let lowestConv = null;
+
+            const previewRows = rows.map((r, idx) => {
+                const raw = r ? r.nilaiAsli : null;
+                const isBlank = raw === null || raw === undefined || raw === '';
+                const num = isBlank ? null : Number(raw);
+                const isInvalid = !isBlank && (isNaN(num) || num < 0 || num > 100);
+                const validNum = (!isBlank && !isInvalid) ? num : null;
+
+                let rawConv = null;
+                let finalConv = null;
+                let delta = null;
+
+                if (canCompute && validNum !== null) {
+                    const linear = (faktorP * validNum) + konstantaQ;
+                    rawConv = Math.min(targetMax, Math.max(targetMin, linear));
+                    finalConv = roundKonversiNumber(rawConv, pembulatan);
+                    delta = finalConv - validNum;
+                    if (highestConv === null || finalConv > highestConv) highestConv = finalConv;
+                    if (lowestConv === null || finalConv < lowestConv) lowestConv = finalConv;
+                }
+
+                let ketSebelum = '-';
+                let ketSesudah = '-';
+                if (isInvalid) {
+                    ketSebelum = 'Tidak Valid';
+                    ketSesudah = 'Tidak Valid';
+                } else if (validNum !== null) {
+                    if (kkm !== null) {
+                        const bBelow = validNum < kkm;
+                        if (bBelow) belowBeforeCount++;
+                        ketSebelum = bBelow ? 'Di Bawah KKM' : 'Tuntas';
+                        if (finalConv !== null) {
+                            const aBelow = finalConv < kkm;
+                            if (aBelow) belowAfterCount++;
+                            ketSesudah = aBelow ? 'Di Bawah KKM' : 'Tuntas';
+                        } else {
+                            ketSesudah = ketSebelum;
+                        }
+                    } else {
+                        ketSebelum = 'Tuntas';
+                        ketSesudah = 'Tuntas';
+                    }
+                }
+
+                return {
+                    no: idx + 1,
+                    nis: r.nis || '',
+                    nama: r.nama || '',
+                    kelas: r.kelas || '',
+                    menu: r.menu || '',
+                    nilaiAsli: validNum,
+                    rawInput: raw,
+                    isBlank,
+                    isInvalid,
+                    nilaiKonversiMentah: rawConv,
+                    nilaiAkhirKonversi: finalConv,
+                    delta,
+                    ketSebelum,
+                    ketSesudah
+                };
+            });
+
+            if (canCompute && dataAsliMin !== null && modeAsli === 'AUTO' && dataAsliMin < 40) {
+                warnings.push(`Perhatian kebijakan: terdapat nilai asli sangat rendah (${roundKonversiNumber(dataAsliMin, 1)}) yang terangkat tepat ke batas bawah target (${targetMin}).`);
+            }
+
+            return {
+                valid: canCompute,
+                errors,
+                warnings,
+                modeAsli,
+                pembulatan,
+                kkm,
+                targetMin: isNaN(targetMin) ? null : targetMin,
+                targetMax: isNaN(targetMax) ? null : targetMax,
+                dataAsliMin,
+                dataAsliMax,
+                asliMinTerpakai: isNaN(asliMinTerpakai) ? null : asliMinTerpakai,
+                asliMaxTerpakai: isNaN(asliMaxTerpakai) ? null : asliMaxTerpakai,
+                faktorP,
+                konstantaQ,
+                validCount: validValues.length,
+                invalidCount: invalidStudents.length,
+                blankCount,
+                belowBeforeCount,
+                belowAfterCount: canCompute ? belowAfterCount : belowBeforeCount,
+                highestAsli: dataAsliMax,
+                lowestAsli: dataAsliMin,
+                highestConv,
+                lowestConv,
+                rows: previewRows
+            };
+        }
+        window.computeKonversiParalel = computeKonversiParalel;
+
+        window.resolveStudentPortalConvertedGrade = function (user, mapelName, rawFinalNum, portalData) {
+            const p = portalData || window.appData.studentPortal || {};
+            const cfgList = Array.isArray(p.konversiConfigs) ? p.konversiConfigs : [];
+            const savedList = Array.isArray(p.konversiNilai) ? p.konversiNilai : [];
+            const cfg = findMatchingKonversiConfigFromList(cfgList, user?.kelas || '', user?.menu || '', mapelName, false);
+            if (!cfg) return null;
+
+            const saved = savedList.find(item =>
+                item &&
+                item.aktif &&
+                String(item.mapel || '').trim().toLowerCase() === String(mapelName || '').trim().toLowerCase()
+            );
+            if (saved && saved.nilaiAkhirKonversi !== null && saved.nilaiAkhirKonversi !== undefined) {
+                if (rawFinalNum === null || saved.nilaiAsli === null || Math.abs(Number(saved.nilaiAsli) - Number(rawFinalNum)) < 0.05) {
+                    return { converted: true, nilaiAkhir: Number(saved.nilaiAkhirKonversi), config: cfg };
+                }
+            }
+            const res = applyLinearConversionSingle(rawFinalNum, cfg);
+            if (!res) return null;
+            return { converted: true, nilaiAkhir: res.finalConv, config: cfg };
+        };
+
+        window.loadKonversiDataFromServer = function (showFeedback, silent) {
+            if (typeof google === 'undefined' || !google.script || !google.script.run) {
+                if (showFeedback) Swal.fire('Info', 'Mode lokal aktif (Spreadsheet tidak terhubung).', 'info');
+                return;
+            }
+            if (showFeedback) {
+                Swal.fire({ title: 'Memuat Database Konversi...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            }
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (showFeedback) Swal.close();
+                    if (res && res.success) {
+                        window.appData.konversiConfigs = Array.isArray(res.configs) ? res.configs : [];
+                        window.appData.konversiNilai = Array.isArray(res.nilai) ? res.nilai : [];
+                        window.appData.konversiAudit = Array.isArray(res.audit) ? res.audit : [];
+                        window.appData.lastKonversiSyncAt = Date.now();
+
+                        if (typeof renderRekapNilaiTable === 'function' &&
+                            document.getElementById('rekap-nilai-kelas')?.value &&
+                            document.getElementById('rekap-nilai-mapel')?.value) {
+                            renderRekapNilaiTable();
+                        }
+                        if (typeof window.renderRaporTable === 'function' &&
+                            document.getElementById('rapor-kelas')?.value &&
+                            document.getElementById('rapor-mapel')?.value) {
+                            window.renderRaporTable();
+                        }
+                        if (document.getElementById('modalKonversiParalel')?.classList.contains('active')) {
+                            renderKonversiDatabaseTable();
+                            renderKonversiAuditTable();
+                        }
+                        if (showFeedback) {
+                            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Database konversi disinkronkan', showConfirmButton: false, timer: 1800 });
+                        }
+                    } else if (!silent && showFeedback) {
+                        Swal.fire('Gagal', (res && res.message) || 'Tidak dapat memuat data konversi.', 'error');
+                    }
+                })
+                .withFailureHandler(err => {
+                    if (showFeedback) Swal.close();
+                    if (!silent && showFeedback) {
+                        Swal.fire('Error', (err && err.message) || 'Koneksi ke server gagal.', 'error');
+                    }
+                })
+                .getKonversiData();
+        };
+
+        function getActiveRekapSelection() {
+            return {
+                kelas: document.getElementById('rekap-nilai-kelas')?.value || '',
+                menu: document.getElementById('rekap-nilai-menu')?.value || '',
+                mapel: document.getElementById('rekap-nilai-mapel')?.value || '',
+                search: document.getElementById('rekap-nilai-search')?.value?.toLowerCase().trim() || ''
+            };
+        }
+
+        function updateRekapKonversiBar(kelas, menu, mapel, kkmVal, dataset) {
+            const toggle = document.getElementById('rekap-konversi-toggle');
+            const badge = document.getElementById('rekap-konversi-status-badge');
+            const summaryEl = document.getElementById('rekap-konversi-summary-text');
+            if (!toggle || !badge || !summaryEl) return;
+
+            if (!kelas || !mapel) {
+                toggle.checked = false;
+                toggle.disabled = true;
+                badge.className = 'konversi-badge konversi-badge-off';
+                badge.textContent = 'OFF • Nilai Asli';
+                summaryEl.textContent = 'Pilih Kelas & Mata Pelajaran untuk mengatur atau mengaktifkan konversi nilai paralel.';
+                return;
+            }
+
+            toggle.disabled = false;
+            const exactKey = buildKonversiScopeKey(kelas, menu, mapel);
+            const activeCfg = dataset && dataset.conversionConfig ? dataset.conversionConfig : findMatchingKonversiConfig(kelas, menu, mapel, false);
+            const anyExactCfg = (window.appData.konversiConfigs || []).find(c => String(c.configKey || '') === exactKey) || findMatchingKonversiConfig(kelas, menu, mapel, true);
+
+            if (activeCfg && activeCfg.aktif) {
+                toggle.checked = true;
+                badge.className = 'konversi-badge konversi-badge-on';
+                badge.textContent = 'ON • Konversi Paralel Aktif';
+                const pTxt = !isNaN(activeCfg.faktorP) ? Number(activeCfg.faktorP).toFixed(4) : '-';
+                const qTxt = !isNaN(activeCfg.konstantaQ) ? Number(activeCfg.konstantaQ).toFixed(4) : '-';
+                const scopeLabel = activeCfg.kelas !== kelas ? ` (Mengikuti aturan ${activeCfg.kelas})` : '';
+                summaryEl.innerHTML = `Rumus: <strong>HASIL = ${pTxt} × N + (${qTxt})</strong> • Target: <strong>${activeCfg.targetMin}–${activeCfg.targetMax}</strong> • Bulat: <strong>${activeCfg.pembulatan} desimal</strong>${escapeHtml(scopeLabel)}`;
+            } else if (anyExactCfg) {
+                toggle.checked = false;
+                badge.className = 'konversi-badge konversi-badge-off';
+                badge.textContent = 'OFF • Nilai Asli';
+                summaryEl.textContent = `Tersimpan di database (Target ${anyExactCfg.targetMin}–${anyExactCfg.targetMax}). Nyalakan toggle untuk menerapkan tanpa menimpa nilai asli.`;
+            } else {
+                toggle.checked = false;
+                badge.className = 'konversi-badge konversi-badge-off';
+                badge.textContent = 'OFF • Nilai Asli';
+                summaryEl.textContent = `Belum dikonfigurasi untuk ${mapel} (${kelas}${menu ? ' Menu ' + menu : ''}). Klik "Atur & Pratinjau Konversi" untuk memulai.`;
+            }
+        }
+
+        window.handleQuickKonversiToggle = function (checkboxEl) {
+            const { kelas, menu, mapel } = getActiveRekapSelection();
+            if (!kelas || !mapel) {
+                if (checkboxEl) checkboxEl.checked = false;
+                Swal.fire('Info', 'Pilih Kelas dan Mata Pelajaran terlebih dahulu.', 'info');
+                return;
+            }
+            const wantOn = Boolean(checkboxEl && checkboxEl.checked);
+            const exactKey = buildKonversiScopeKey(kelas, menu, mapel);
+            const exactCfg = (window.appData.konversiConfigs || []).find(c => String(c.configKey || '') === exactKey);
+            const inheritedCfg = !exactCfg ? findMatchingKonversiConfig(kelas, menu, mapel, false) : null;
+
+            if (wantOn && !exactCfg) {
+                if (checkboxEl) checkboxEl.checked = false;
+                window.openKonversiModal('setup');
+                return;
+            }
+
+            if (!wantOn && !exactCfg && inheritedCfg) {
+                // Jika mengikuti aturan tingkat/Semua Kelas, arahkan ke modal atau matikan scope tersebut
+                if (checkboxEl) checkboxEl.checked = true;
+                Swal.fire({
+                    icon: 'info',
+                    title: 'Aturan Tingkat Aktif',
+                    text: `Kelas ini sedang mengikuti aturan konversi "${inheritedCfg.kelas}". Buka pengaturan untuk menonaktifkan atau buat aturan khusus kelas ini.`,
+                    showCancelButton: true,
+                    confirmButtonText: 'Buka Pengaturan',
+                    cancelButtonText: 'Batal'
+                }).then(r => {
+                    if (r.isConfirmed) window.openKonversiModal('setup');
+                });
+                return;
+            }
+
+            const targetCfg = exactCfg;
+            const user = window.appData.currentUser || {};
+            if (typeof google === 'undefined' || !google.script || !google.script.run) {
+                if (targetCfg) targetCfg.aktif = wantOn;
+                renderRekapNilaiTable();
+                if (typeof window.renderRaporTable === 'function') window.renderRaporTable();
+                return;
+            }
+
+            if (wantOn) {
+                // Saat mengaktifkan kembali, buka pratinjau dulu bila mode AUTO agar guru memverifikasi dengan data terbaru
+                if (checkboxEl) checkboxEl.checked = false;
+                window.openKonversiModal('setup');
+                return;
+            }
+
+            // Mematikan (OFF) dapat langsung dilakukan dengan konfirmasi
+            Swal.fire({
+                title: 'Matikan Konversi Paralel?',
+                text: 'Seluruh nilai di Rekap Nilai, Rapor, dan Portal Siswa untuk kelas & mapel ini akan langsung kembali ke Nilai Asli.',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Kembalikan ke Nilai Asli',
+                cancelButtonText: 'Batal'
+            }).then(result => {
+                if (!result.isConfirmed) {
+                    if (checkboxEl) checkboxEl.checked = true;
+                    return;
+                }
+                Swal.fire({ title: 'Memperbarui Status...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                google.script.run
+                    .withSuccessHandler(res => {
+                        Swal.close();
+                        if (res && res.success) {
+                            if (res.data && res.data.success) {
+                                window.appData.konversiConfigs = res.data.configs || [];
+                                window.appData.konversiNilai = res.data.nilai || [];
+                                window.appData.konversiAudit = res.data.audit || [];
+                            }
+                            renderRekapNilaiTable();
+                            if (typeof window.renderRaporTable === 'function') window.renderRaporTable();
+                            Swal.fire('Berhasil', res.message || 'Konversi dimatikan.', 'success');
+                        } else {
+                            if (checkboxEl) checkboxEl.checked = true;
+                            Swal.fire('Gagal', (res && res.message) || 'Gagal mengubah status.', 'error');
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        Swal.close();
+                        if (checkboxEl) checkboxEl.checked = true;
+                        Swal.fire('Error', (err && err.message) || 'Gagal terhubung ke server.', 'error');
+                    })
+                    .toggleKonversiStatus({
+                        scopeKey: exactKey,
+                        aktif: false,
+                        actor: { nama: user.nama || user.username || 'Admin', role: user.role || 'Guru' },
+                        summaryText: `Dinonaktifkan via toggle cepat untuk ${mapel} (${kelas}${menu ? ' Menu ' + menu : ''})`
+                    });
+            });
+        };
+
+        window.switchKonversiTab = function (tabName) {
+            const tabs = ['setup', 'database', 'audit'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`konv-btn-tab-${t}`);
+                const panel = document.getElementById(`konv-tab-${t}`);
+                if (btn) btn.classList.toggle('active', t === tabName);
+                if (panel) panel.style.display = (t === tabName) ? 'block' : 'none';
+            });
+            if (tabName === 'database') renderKonversiDatabaseTable();
+            if (tabName === 'audit') renderKonversiAuditTable();
+        };
+
+        window.openKonversiModal = function (tabName) {
+            const { kelas, menu, mapel } = getActiveRekapSelection();
+            const targetTab = tabName || 'setup';
+
+            if (targetTab === 'setup' && (!kelas || !mapel)) {
+                Swal.fire('Info', 'Pilih Kelas dan Mata Pelajaran pada halaman Rekap Nilai terlebih dahulu.', 'info');
+                return;
+            }
+
+            const modal = document.getElementById('modalKonversiParalel');
+            if (!modal) return;
+            modal.classList.add('active');
+
+            if (kelas && mapel) {
+                const meta = getRekapMetaConfig(mapel);
+                const kkm = !isNaN(meta.kkm) ? Number(meta.kkm) : 75;
+                const ds = buildRekapDataset(kelas, menu, mapel, '', { skipConversion: true });
+                window.appData.activeKonversiSourceRows = (ds.rows || []).map(r => ({
+                    nis: r.nis,
+                    nama: r.nama,
+                    kelas: r.kelas,
+                    menu: r.menu,
+                    nilaiAsli: r.finalGradeNum
+                }));
+                window.appData.activeKonversiContext = { kelas, menu, mapel, kkm };
+
+                const exactKey = buildKonversiScopeKey(kelas, menu, mapel);
+                const existing = (window.appData.konversiConfigs || []).find(c => String(c.configKey || '') === exactKey) || null;
+
+                const validScores = window.appData.activeKonversiSourceRows
+                    .map(r => r.nilaiAsli)
+                    .filter(v => v !== null && v !== undefined && !isNaN(v) && v >= 0 && v <= 100);
+                const autoMin = validScores.length > 0 ? Math.min(...validScores) : '';
+                const autoMax = validScores.length > 0 ? Math.max(...validScores) : '';
+
+                document.getElementById('konv-context-banner').innerHTML = `
+                    <span><strong>Kelas:</strong> ${escapeHtml(kelas)}${menu ? ` (Menu ${escapeHtml(menu)})` : ''}</span>
+                    <span><strong>Mata Pelajaran:</strong> ${escapeHtml(mapel)}</span>
+                    <span><strong>KKM Berlaku:</strong> ${kkm}</span>
+                    <span><strong>Jumlah Santri:</strong> ${window.appData.activeKonversiSourceRows.length}</span>
+                `;
+                document.getElementById('konv-kkm-hint').textContent = `KKM Berlaku: ${kkm} (Batas bawah target minimal ${kkm})`;
+
+                const aktifEl = document.getElementById('konv-input-aktif');
+                const targetMinEl = document.getElementById('konv-target-min');
+                const targetMaxEl = document.getElementById('konv-target-max');
+                const modeEl = document.getElementById('konv-mode-asli');
+                const asliMinEl = document.getElementById('konv-asli-min');
+                const asliMaxEl = document.getElementById('konv-asli-max');
+                const roundEl = document.getElementById('konv-pembulatan');
+
+                aktifEl.checked = existing ? Boolean(existing.aktif) : true;
+                targetMinEl.value = existing && existing.targetMin !== null ? existing.targetMin : kkm;
+                targetMaxEl.value = existing && existing.targetMax !== null ? existing.targetMax : 95;
+                modeEl.value = existing && existing.modeAsli === 'MANUAL' ? 'MANUAL' : 'AUTO';
+                roundEl.value = existing && existing.pembulatan !== undefined && existing.pembulatan !== null ? String(existing.pembulatan) : '0';
+
+                if (modeEl.value === 'MANUAL' && existing) {
+                    asliMinEl.value = existing.manualAsliMin !== null && existing.manualAsliMin !== undefined ? existing.manualAsliMin : autoMin;
+                    asliMaxEl.value = existing.manualAsliMax !== null && existing.manualAsliMax !== undefined ? existing.manualAsliMax : autoMax;
+                } else {
+                    asliMinEl.value = autoMin !== '' ? roundKonversiNumber(autoMin, 2) : '';
+                    asliMaxEl.value = autoMax !== '' ? roundKonversiNumber(autoMax, 2) : '';
+                }
+
+                handleKonversiModeAsliChange(true);
+                updateKonversiPreviewLive();
+            }
+
+            window.switchKonversiTab(targetTab);
+        };
+
+        window.closeKonversiModal = function () {
+            document.getElementById('modalKonversiParalel')?.classList.remove('active');
+        };
+
+        window.handleKonversiModeAsliChange = function (skipPreview) {
+            const mode = document.getElementById('konv-mode-asli')?.value || 'AUTO';
+            const minEl = document.getElementById('konv-asli-min');
+            const maxEl = document.getElementById('konv-asli-max');
+            const isManual = mode === 'MANUAL';
+            if (minEl) minEl.readOnly = !isManual;
+            if (maxEl) maxEl.readOnly = !isManual;
+
+            if (!isManual) {
+                const src = window.appData.activeKonversiSourceRows || [];
+                const validScores = src.map(r => r.nilaiAsli).filter(v => v !== null && v !== undefined && !isNaN(v) && v >= 0 && v <= 100);
+                if (minEl) minEl.value = validScores.length > 0 ? roundKonversiNumber(Math.min(...validScores), 2) : '';
+                if (maxEl) maxEl.value = validScores.length > 0 ? roundKonversiNumber(Math.max(...validScores), 2) : '';
+            }
+            if (!skipPreview) updateKonversiPreviewLive();
+        };
+
+        window.updateKonversiPreviewLive = function () {
+            const ctxInfo = window.appData.activeKonversiContext || {};
+            const sourceRows = window.appData.activeKonversiSourceRows || [];
+            const isAktif = Boolean(document.getElementById('konv-input-aktif')?.checked);
+            const aktifLabel = document.getElementById('konv-input-aktif-label');
+            if (aktifLabel) {
+                aktifLabel.textContent = isAktif ? 'ON (Konversi Diterapkan)' : 'OFF (Kembali ke Nilai Asli)';
+                aktifLabel.style.color = isAktif ? '#10b981' : 'var(--text-muted)';
+            }
+
+            const btnTurnOff = document.getElementById('btn-konv-turn-off');
+            const btnSave = document.getElementById('btn-konv-save-apply');
+            const exactKey = buildKonversiScopeKey(ctxInfo.kelas, ctxInfo.menu, ctxInfo.mapel);
+            const existing = (window.appData.konversiConfigs || []).find(c => String(c.configKey || '') === exactKey);
+            if (btnTurnOff) btnTurnOff.style.display = (existing && existing.aktif) ? 'inline-flex' : 'none';
+            if (btnSave) {
+                btnSave.textContent = isAktif ? '💾 Terapkan & Simpan ke Database' : '💾 Simpan Status OFF (Nilai Asli)';
+            }
+
+            const result = computeKonversiParalel(sourceRows, {
+                targetMin: document.getElementById('konv-target-min')?.value,
+                targetMax: document.getElementById('konv-target-max')?.value,
+                modeAsli: document.getElementById('konv-mode-asli')?.value,
+                manualAsliMin: document.getElementById('konv-asli-min')?.value,
+                manualAsliMax: document.getElementById('konv-asli-max')?.value,
+                pembulatan: document.getElementById('konv-pembulatan')?.value,
+                kkm: ctxInfo.kkm
+            });
+            window.appData.lastKonversiPreview = result;
+
+            const formulaBox = document.getElementById('konv-formula-box');
+            const alertBox = document.getElementById('konv-guard-alert');
+            const impactBox = document.getElementById('konv-impact-cards');
+            const tbody = document.getElementById('konv-preview-tbody');
+
+            if (formulaBox) {
+                if (result.valid) {
+                    const pStr = result.faktorP.toFixed(4);
+                    const qStr = result.konstantaQ.toFixed(4);
+                    formulaBox.innerHTML = `
+                        <div><strong>Rumus Linear Aktif:</strong> <code>HASIL = (${pStr} × N) + (${qStr})</code> &bull; Dikunci ke rentang <strong>[${result.targetMin}, ${result.targetMax}]</strong></div>
+                        <div style="font-size:11.5px; color:var(--text-muted); margin-top:3px;">
+                            P = (${result.targetMax} - ${result.targetMin}) / (${roundKonversiNumber(result.asliMaxTerpakai, 2)} - ${roundKonversiNumber(result.asliMinTerpakai, 2)}) = <strong>${pStr}</strong> &bull;
+                            Q = <strong>${qStr}</strong> &bull; Pembulatan: <strong>${result.pembulatan} desimal</strong>
+                        </div>
+                    `;
+                } else {
+                    formulaBox.innerHTML = `<span style="color:#ef4444; font-weight:600;">Rumus belum dapat dihitung karena parameter/data belum memenuhi syarat pengaman.</span>`;
+                }
+            }
+
+            if (alertBox) {
+                const allMsgs = [];
+                if (result.errors.length > 0) allMsgs.push(...result.errors.map(e => `⛔ ${escapeHtml(e)}`));
+                if (result.warnings.length > 0) allMsgs.push(...result.warnings.map(w => `⚠️ ${escapeHtml(w)}`));
+                if (allMsgs.length > 0) {
+                    alertBox.style.display = 'block';
+                    alertBox.innerHTML = allMsgs.join('<br>');
+                } else {
+                    alertBox.style.display = 'none';
+                    alertBox.innerHTML = '';
+                }
+            }
+
+            if (impactBox) {
+                const fmtOpt = (v) => v !== null && v !== undefined && !isNaN(v) ? formatScoreDisplay(v) : '-';
+                impactBox.innerHTML = `
+                    <div class="konversi-impact-card">
+                        <div class="konversi-impact-label">Di Bawah KKM (&lt; ${ctxInfo.kkm ?? '-'})</div>
+                        <div class="konversi-impact-val">
+                            <span style="color:#ef4444;">${result.belowBeforeCount}</span>
+                            <span style="font-size:12px; color:var(--text-muted);">→</span>
+                            <span style="color:#10b981;">${result.valid ? result.belowAfterCount : '-'}</span>
+                            <span style="font-size:11.5px; font-weight:500;">santri</span>
+                        </div>
+                    </div>
+                    <div class="konversi-impact-card">
+                        <div class="konversi-impact-label">Rentang Nilai Asli</div>
+                        <div class="konversi-impact-val">${fmtOpt(result.lowestAsli)} – ${fmtOpt(result.highestAsli)}</div>
+                    </div>
+                    <div class="konversi-impact-card">
+                        <div class="konversi-impact-label">Rentang Setelah Konversi</div>
+                        <div class="konversi-impact-val" style="color:var(--primary-color);">${result.valid ? `${fmtOpt(result.lowestConv)} – ${fmtOpt(result.highestConv)}` : '-'}</div>
+                    </div>
+                    <div class="konversi-impact-card">
+                        <div class="konversi-impact-label">Data Valid / Kosong / Invalid</div>
+                        <div class="konversi-impact-val" style="font-size:13.5px;">${result.validCount} valid &bull; ${result.blankCount} kosong &bull; ${result.invalidCount} invalid</div>
+                    </div>
+                `;
+            }
+
+            if (tbody) {
+                if (result.rows.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-muted);">Tidak ada data siswa.</td></tr>';
+                } else {
+                    tbody.innerHTML = result.rows.map(r => {
+                        const asliTxt = r.isInvalid ? `<span style="color:#ef4444; font-weight:700;">${escapeHtml(r.rawInput)} (Invalid)</span>` : (r.nilaiAsli !== null ? formatScoreDisplay(r.nilaiAsli, 2) : '-');
+                        const mentahTxt = r.nilaiKonversiMentah !== null ? Number(r.nilaiKonversiMentah).toFixed(2) : '-';
+                        const akhirTxt = r.nilaiAkhirKonversi !== null ? formatScoreDisplay(r.nilaiAkhirKonversi, result.pembulatan) : '-';
+                        const deltaTxt = r.delta !== null ? `${r.delta >= 0 ? '+' : ''}${r.delta.toFixed(result.pembulatan > 0 ? result.pembulatan : 1)}` : '-';
+                        const kkmHtml = `${escapeHtml(r.ketSebelum)} → <strong style="color:${r.ketSesudah === 'Tuntas' ? '#10b981' : '#ef4444'};">${escapeHtml(r.ketSesudah)}</strong>`;
+                        return `
+                            <tr>
+                                <td style="text-align:center;">${r.no}</td>
+                                <td style="font-weight:600;">${escapeHtml(r.nama)}</td>
+                                <td style="text-align:center;">${escapeHtml(r.kelas)}</td>
+                                <td style="text-align:center;">${escapeHtml(r.nis || '-')}</td>
+                                <td style="text-align:center;">${asliTxt}</td>
+                                <td style="text-align:center; color:var(--text-muted);">${mentahTxt}</td>
+                                <td style="text-align:center; font-weight:700; color:var(--primary-color);">${akhirTxt}</td>
+                                <td style="text-align:center; font-size:11.5px; color:${r.delta > 0 ? '#10b981' : (r.delta < 0 ? '#f59e0b' : 'var(--text-muted)')};">${deltaTxt}</td>
+                                <td style="text-align:center; font-size:11.5px;">${kkmHtml}</td>
+                            </tr>
+                        `;
+                    }).join('');
+                }
+            }
+        };
+
+        window.saveKonversiFromModal = function (forceFlag) {
+            const ctxInfo = window.appData.activeKonversiContext || {};
+            if (!ctxInfo.kelas || !ctxInfo.mapel) return;
+
+            const turnOn = (forceFlag === false) ? false : Boolean(document.getElementById('konv-input-aktif')?.checked);
+            const preview = window.appData.lastKonversiPreview || {};
+            if (turnOn && !preview.valid) {
+                Swal.fire('Validasi Pengaman', (preview.errors || ['Parameter konversi belum valid.']).join('\n'), 'warning');
+                return;
+            }
+
+            const user = window.appData.currentUser || {};
+            const scopeKey = buildKonversiScopeKey(ctxInfo.kelas, ctxInfo.menu, ctxInfo.mapel);
+            const payload = {
+                config: {
+                    configKey: scopeKey,
+                    kelas: ctxInfo.kelas,
+                    menu: ctxInfo.menu,
+                    mapel: ctxInfo.mapel,
+                    aktif: turnOn,
+                    targetMin: preview.targetMin,
+                    targetMax: preview.targetMax,
+                    modeAsli: preview.modeAsli,
+                    manualAsliMin: preview.modeAsli === 'MANUAL' ? preview.asliMinTerpakai : '',
+                    manualAsliMax: preview.modeAsli === 'MANUAL' ? preview.asliMaxTerpakai : '',
+                    asliMinTerpakai: preview.asliMinTerpakai,
+                    asliMaxTerpakai: preview.asliMaxTerpakai,
+                    faktorP: preview.faktorP,
+                    konstantaQ: preview.konstantaQ,
+                    pembulatan: preview.pembulatan,
+                    kkmBerlaku: ctxInfo.kkm
+                },
+                rows: preview.valid ? (preview.rows || []).filter(r => !r.isInvalid) : [],
+                actor: {
+                    nama: user.nama || user.username || 'Admin',
+                    username: user.username || '',
+                    role: user.role || 'Guru'
+                },
+                actionLabel: turnOn ? 'AKTIFKAN & SIMPAN KONVERSI' : 'NONAKTIFKAN (KEMBALI ASLI)',
+                summaryText: turnOn
+                    ? `Di bawah KKM: ${preview.belowBeforeCount} -> ${preview.belowAfterCount} dari ${preview.validCount} santri (Target ${preview.targetMin}-${preview.targetMax}, P=${Number(preview.faktorP).toFixed(4)})`
+                    : `Konversi dimatikan, kembali ke nilai asli (${ctxInfo.kelas}${ctxInfo.menu ? ' Menu ' + ctxInfo.menu : ''} • ${ctxInfo.mapel})`
+            };
+
+            if (typeof google === 'undefined' || !google.script || !google.script.run) {
+                const list = window.appData.konversiConfigs || [];
+                const idx = list.findIndex(c => c.configKey === scopeKey);
+                if (idx >= 0) list[idx] = payload.config;
+                else list.push(payload.config);
+                window.appData.konversiConfigs = list;
+                closeKonversiModal();
+                renderRekapNilaiTable();
+                if (typeof window.renderRaporTable === 'function') window.renderRaporTable();
+                Swal.fire('Simulasi Lokal', payload.summaryText, 'success');
+                return;
+            }
+
+            Swal.fire({ title: 'Menyimpan ke Spreadsheet...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (res && res.success) {
+                        if (res.data && res.data.success) {
+                            window.appData.konversiConfigs = res.data.configs || [];
+                            window.appData.konversiNilai = res.data.nilai || [];
+                            window.appData.konversiAudit = res.data.audit || [];
+                        }
+                        closeKonversiModal();
+                        renderRekapNilaiTable();
+                        if (typeof window.renderRaporTable === 'function') window.renderRaporTable();
+                        Swal.fire('Berhasil!', res.message || 'Data konversi berhasil disimpan ke Spreadsheet.', 'success');
+                    } else {
+                        Swal.fire('Gagal', (res && res.message) || 'Gagal menyimpan konversi.', 'error');
+                    }
+                })
+                .withFailureHandler(err => {
+                    Swal.close();
+                    Swal.fire('Error', (err && err.message) || 'Terjadi kesalahan saat menyimpan ke Spreadsheet.', 'error');
+                })
+                .simpanKonversiParalel(payload);
+        };
+
+        window.renderKonversiDatabaseTable = function () {
+            const filterSel = document.getElementById('konv-db-filter-scope');
+            const searchVal = (document.getElementById('konv-db-search')?.value || '').toLowerCase().trim();
+            const summaryEl = document.getElementById('konv-db-summary');
+            const tbody = document.getElementById('konv-db-tbody');
+            if (!tbody) return;
+
+            const configs = window.appData.konversiConfigs || [];
+            const allRows = window.appData.konversiNilai || [];
+
+            if (filterSel) {
+                const prev = filterSel.value;
+                filterSel.innerHTML = '<option value="">Semua Kelas &amp; Mapel Tersimpan</option>';
+                configs.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c.configKey;
+                    opt.textContent = `${c.kelas}${c.menu ? ' (' + c.menu + ')' : ''} • ${c.mapel} [${c.aktif ? 'ON' : 'OFF'}]`;
+                    filterSel.appendChild(opt);
+                });
+                if (prev && configs.some(c => c.configKey === prev)) filterSel.value = prev;
+            }
+
+            const selectedScope = filterSel ? filterSel.value : '';
+            const filtered = allRows.filter(r => {
+                if (selectedScope && String(r.scopeKey || '') !== selectedScope) return false;
+                if (searchVal) {
+                    const hit = String(r.nama || '').toLowerCase().includes(searchVal) ||
+                        String(r.nis || '').toLowerCase().includes(searchVal) ||
+                        String(r.mapel || '').toLowerCase().includes(searchVal);
+                    if (!hit) return false;
+                }
+                return true;
+            });
+
+            if (summaryEl) {
+                summaryEl.textContent = `Menampilkan ${filtered.length} dari ${allRows.length} rekaman hasil konversi di sheet Konversi_Nilai.`;
+            }
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:26px; color:var(--text-muted);">Belum ada data konversi tersimpan di Spreadsheet.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = filtered.slice(0, 300).map(r => {
+                const pTxt = r.faktorP !== null && !isNaN(r.faktorP) ? Number(r.faktorP).toFixed(3) : '-';
+                const qTxt = r.konstantaQ !== null && !isNaN(r.konstantaQ) ? Number(r.konstantaQ).toFixed(2) : '-';
+                const timeTxt = r.timestamp ? new Date(r.timestamp).toLocaleString('id-ID') : '-';
+                return `
+                    <tr>
+                        <td>${escapeHtml(r.kelas)}${r.menu ? ` <span style="color:var(--text-muted);">(${escapeHtml(r.menu)})</span>` : ''}</td>
+                        <td style="font-weight:600;">${escapeHtml(r.mapel)}</td>
+                        <td>${escapeHtml(r.nis)}</td>
+                        <td style="font-weight:600;">${escapeHtml(r.nama)}</td>
+                        <td style="text-align:center;">${r.nilaiAsli !== null ? formatScoreDisplay(r.nilaiAsli, 2) : '-'}</td>
+                        <td style="text-align:center;">${r.targetMin ?? '-'}–${r.targetMax ?? '-'}</td>
+                        <td style="text-align:center; font-size:11px;">${pTxt} / ${qTxt}</td>
+                        <td style="text-align:center;">${r.nilaiKonversiMentah !== null ? Number(r.nilaiKonversiMentah).toFixed(2) : '-'}</td>
+                        <td style="text-align:center; font-weight:700; color:var(--primary-color);">${r.nilaiAkhirKonversi !== null ? formatScoreDisplay(r.nilaiAkhirKonversi, 2) : '-'}</td>
+                        <td style="text-align:center;"><span class="konversi-badge ${r.aktif ? 'konversi-badge-on' : 'konversi-badge-off'}">${r.aktif ? 'ON' : 'OFF'}</span></td>
+                        <td style="text-align:center; font-size:11px;">${escapeHtml(r.ketSebelum)} → <strong>${escapeHtml(r.ketSesudah)}</strong></td>
+                        <td style="font-size:11px; color:var(--text-muted);">${escapeHtml(r.diperbaruiOleh || '-')}<br>${escapeHtml(timeTxt)}</td>
+                    </tr>
+                `;
+            }).join('');
+        };
+
+        window.renderKonversiAuditTable = function () {
+            const tbody = document.getElementById('konv-audit-tbody');
+            if (!tbody) return;
+            const auditList = window.appData.konversiAudit || [];
+            if (auditList.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:26px; color:var(--text-muted);">Belum ada catatan audit konversi di sheet Konversi_Audit.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = auditList.map(a => {
+                const timeTxt = a.timestamp ? new Date(a.timestamp).toLocaleString('id-ID') : '-';
+                const pTxt = a.faktorP !== null && !isNaN(a.faktorP) ? Number(a.faktorP).toFixed(4) : '-';
+                const qTxt = a.konstantaQ !== null && !isNaN(a.konstantaQ) ? Number(a.konstantaQ).toFixed(3) : '-';
+                return `
+                    <tr>
+                        <td style="font-size:11px; white-space:nowrap;">${escapeHtml(timeTxt)}</td>
+                        <td><strong>${escapeHtml(a.aktor)}</strong><div style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(a.role)}</div></td>
+                        <td style="font-weight:600;">${escapeHtml(a.aksi)}</td>
+                        <td>${escapeHtml(a.kelas)}${a.menu ? ` (${escapeHtml(a.menu)})` : ''}<div style="font-size:11px; color:var(--primary-color);">${escapeHtml(a.mapel)}</div></td>
+                        <td style="text-align:center;"><span class="konversi-badge ${a.aktif ? 'konversi-badge-on' : 'konversi-badge-off'}">${a.aktif ? 'ON' : 'OFF'}</span></td>
+                        <td style="font-size:11px;">
+                            Target: <strong>${a.targetMin ?? '-'}–${a.targetMax ?? '-'}</strong> (KKM ${a.kkmBerlaku ?? '-'})<br>
+                            Asli (${escapeHtml(a.modeAsli || 'AUTO')}): ${a.asliMin ?? '-'}–${a.asliMax ?? '-'} &bull; Bulat: ${a.pembulatan ?? 0}<br>
+                            P: ${pTxt} &bull; Q: ${qTxt}
+                        </td>
+                        <td style="font-size:11.5px;">${escapeHtml(a.ringkasan || '-')}</td>
+                    </tr>
+                `;
+            }).join('');
+        };
+
         window.appData.rekapSelectedTPMap = window.appData.rekapSelectedTPMap || {};
         window.appData.rekapSelectedFormatifTPMap = window.appData.rekapSelectedFormatifTPMap || {};
 
@@ -7106,7 +8009,8 @@
             return list;
         }
 
-        function buildRekapDataset(kelas, menu, mapel, search) {
+        function buildRekapDataset(kelas, menu, mapel, search, opts) {
+            const options = opts || {};
             const tpContext = getRekapTPContext(kelas, mapel);
             const selectedTPDefs = tpContext.selectedTPDefs;
             const selectedIndices = tpContext.selectedIndices;
@@ -7114,10 +8018,75 @@
             const selectedFormatifIndices = tpContext.selectedFormatifIndices || [];
 
             const students = getFilteredRekapStudents(kelas, menu, search);
-            const rows = students.map((s, idx) => ({
-                no: idx + 1,
-                ...computeStudentRekap(s, mapel, selectedIndices, selectedFormatifIndices)
-            }));
+            const rows = students.map((s, idx) => {
+                const base = computeStudentRekap(s, mapel, selectedIndices, selectedFormatifIndices);
+                return {
+                    no: idx + 1,
+                    ...base,
+                    rawFinalGradeNum: base.finalGradeNum,
+                    convertedRawNum: null,
+                    convertedGradeNum: null,
+                    conversionDelta: null,
+                    isConverted: false
+                };
+            });
+
+            const activeCfg = (!options.skipConversion && typeof findMatchingKonversiConfig === 'function')
+                ? findMatchingKonversiConfig(kelas, menu, mapel, false)
+                : null;
+            const metaForKkm = typeof getRekapMetaConfig === 'function' ? getRekapMetaConfig(mapel) : { kkm: NaN };
+            const kkmLimit = !isNaN(metaForKkm.kkm) ? Number(metaForKkm.kkm) : null;
+            let belowBeforeCount = 0;
+            let belowAfterCount = 0;
+            let conversionActive = false;
+
+            if (kkmLimit !== null) {
+                rows.forEach(r => {
+                    if (r.rawFinalGradeNum !== null && !isNaN(r.rawFinalGradeNum) && r.rawFinalGradeNum < kkmLimit) {
+                        belowBeforeCount++;
+                    }
+                });
+            }
+
+            if (activeCfg && activeCfg.aktif) {
+                conversionActive = true;
+                rows.forEach(r => {
+                    const orig = r.rawFinalGradeNum;
+                    if (orig === null || orig === undefined || isNaN(orig) || orig < 0 || orig > 100) return;
+
+                    let convRaw = null;
+                    let convFinal = null;
+                    const saved = typeof findSavedKonversiNilaiRow === 'function'
+                        ? findSavedKonversiNilaiRow(activeCfg.configKey, r.nis, mapel)
+                        : null;
+                    if (saved && saved.aktif && saved.nilaiAkhirKonversi !== null && saved.nilaiAsli !== null && Math.abs(saved.nilaiAsli - orig) < 0.05) {
+                        convFinal = Number(saved.nilaiAkhirKonversi);
+                        convRaw = saved.nilaiKonversiMentah !== null ? Number(saved.nilaiKonversiMentah) : convFinal;
+                    } else {
+                        const applied = applyLinearConversionSingle(orig, activeCfg);
+                        if (applied) {
+                            convRaw = applied.rawConv;
+                            convFinal = applied.finalConv;
+                        }
+                    }
+
+                    if (convFinal !== null && !isNaN(convFinal)) {
+                        r.convertedRawNum = convRaw;
+                        r.convertedGradeNum = convFinal;
+                        r.finalGradeNum = convFinal;
+                        r.conversionDelta = convFinal - orig;
+                        r.isConverted = true;
+                    }
+                });
+            }
+
+            if (kkmLimit !== null) {
+                rows.forEach(r => {
+                    if (r.finalGradeNum !== null && !isNaN(r.finalGradeNum) && r.finalGradeNum < kkmLimit) {
+                        belowAfterCount++;
+                    }
+                });
+            }
 
             const formatifTpCount = selectedFormatifTPDefs.length || 1;
             const tpCount = selectedTPDefs.length || 1;
@@ -7143,6 +8112,7 @@
                 tps: selectedTPDefs.map(def => calcColAvg(r => r.tpScores[def.index])),
                 avgM: calcColAvg(r => r.avgM),
                 avgS: calcColAvg(r => r.avgS),
+                rawFinalGradeNum: calcColAvg(r => r.rawFinalGradeNum),
                 finalGradeNum: calcColAvg(r => r.finalGradeNum)
             };
 
@@ -7155,7 +8125,11 @@
                 tpContext,
                 showKelasCol,
                 showPrestasiCol,
-                classAverages
+                classAverages,
+                conversionActive,
+                conversionConfig: activeCfg,
+                belowBeforeCount,
+                belowAfterCount
             };
         }
 
@@ -7397,7 +8371,7 @@
                         ${stats.belowKkmCount > 0 ? `<button type="button" class="rekap-kkm-action-btn ${filterActive ? 'active' : ''}" onclick="toggleRekapBelowKkmFilter()">${filterActive ? 'Tampilkan Semua' : 'Lihat'}</button>` : ''}
                     </div>
                     <div class="rekap-stat-value" style="color: #ef4444;">${stats.belowKkmCount} Orang</div>
-                    <div class="rekap-stat-sub">${stats.assessedCount > 0 ? `${stats.belowPct}% dari santri dinilai` : 'Belum ada nilai akhir'}</div>
+                    <div class="rekap-stat-sub">${stats.assessedCount > 0 ? `${stats.belowPct}% dari santri dinilai` : 'Belum ada nilai akhir'}${metaInfo && metaInfo.conversionActive ? ` • Sblm Konversi: ${metaInfo.belowBeforeCount}` : ''}</div>
                 </div>
                 <div class="rekap-stat-card stat-success">
                     <div class="rekap-stat-label"><span>✅ Di Atas / Tuntas (≥ ${kkmText})</span></div>
@@ -7423,6 +8397,7 @@
             const meta = getRekapMetaConfig(mapel);
 
             if (!kelas || !mapel) {
+                if (typeof updateRekapKonversiBar === 'function') updateRekapKonversiBar(kelas, menu, mapel, meta.kkm, null);
                 if (kopPreview) kopPreview.style.display = 'none';
                 renderRekapTPControls(null);
                 renderRekapStatsSummary(null, meta.kkm);
@@ -7456,13 +8431,14 @@
             }
 
             const dataset = buildRekapDataset(kelas, menu, mapel, search);
-            const { rows, formatifTpCount, selectedFormatifTPDefs, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages } = dataset;
+            const { rows, formatifTpCount, selectedFormatifTPDefs, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages, conversionActive, conversionConfig, belowBeforeCount } = dataset;
             renderRekapTPControls(tpContext);
 
             const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
+            if (typeof updateRekapKonversiBar === 'function') updateRekapKonversiBar(kelas, menu, mapel, kkmVal, dataset);
             const rekapStats = computeRekapStats(rows, kkmVal);
             dataset.stats = rekapStats;
-            renderRekapStatsSummary(rekapStats, kkmVal, { mapel, hasCustomKkm: meta.hasCustomKkm });
+            renderRekapStatsSummary(rekapStats, kkmVal, { mapel, hasCustomKkm: meta.hasCustomKkm, conversionActive, belowBeforeCount });
 
             const displayRows = (window.appData.rekapFilterBelowKkmOnly && kkmVal !== null)
                 ? rows.filter(r => r.finalGradeNum !== null && r.finalGradeNum < kkmVal)
@@ -7491,7 +8467,7 @@
                         <th colspan="${tpCount}">Nilai Sumatif</th>
                         <th rowspan="2">Rata-rata<br>Sumatif <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.m}%)</span></th>
                         <th rowspan="2">${escapeHtml(meta.labelPSAS)}<br><span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(${meta.bobot.s}%)</span></th>
-                        <th rowspan="2" style="color: var(--primary-color);">Nilai<br>Akhir</th>
+                        ${conversionActive ? '<th rowspan="2">Nilai<br>Asli</th><th rowspan="2" style="color: #10b981;">Nilai Akhir<br><span style="font-size:10.5px; font-weight:500;">(Konversi ON)</span></th>' : '<th rowspan="2" style="color: var(--primary-color);">Nilai<br>Akhir</th>'}
                         <th rowspan="2">Deskripsi Capaian<br>Tertinggi</th>
                         <th rowspan="2">Deskripsi Capaian<br>Terendah</th>
                     </tr>
@@ -7499,7 +8475,7 @@
                 `;
             }
 
-            const totalCols = 9 + formatifTpCount + tpCount + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
+            const totalCols = (conversionActive ? 10 : 9) + formatifTpCount + tpCount + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
 
             if (displayRows.length === 0) {
                 if (tfoot) tfoot.innerHTML = '';
@@ -7545,7 +8521,12 @@
                 });
                 flat['Rata-rata Sumatif'] = formatScoreDisplay(r.avgM);
                 flat[meta.labelPSAS] = formatScoreDisplay(r.avgS);
-                flat['Nilai Akhir'] = formatScoreDisplay(r.finalGradeNum);
+                if (conversionActive) {
+                    flat['Nilai Asli'] = formatScoreDisplay(r.rawFinalGradeNum);
+                    flat['Nilai Akhir (Konversi)'] = formatScoreDisplay(r.finalGradeNum, conversionConfig ? conversionConfig.pembulatan : 0);
+                } else {
+                    flat['Nilai Akhir'] = formatScoreDisplay(r.finalGradeNum);
+                }
                 flat['Status KKM'] = (kkmVal !== null && r.finalGradeNum !== null)
                     ? (r.finalGradeNum < kkmVal ? 'Di Bawah KKM' : 'Tuntas')
                     : '-';
@@ -7586,6 +8567,15 @@
                 const finalStyle = belowKkmFinal ? '' : 'color: var(--primary-color);';
                 const rowClass = belowKkmFinal ? 'rekap-row-below-kkm' : '';
                 const belowBadge = belowKkmFinal ? `<div><span class="badge-below-kkm">⚠ Di Bawah KKM</span></div>` : '';
+                const roundDig = conversionConfig ? conversionConfig.pembulatan : 0;
+                const belowRawKkm = (kkmVal !== null && r.rawFinalGradeNum !== null && r.rawFinalGradeNum < kkmVal);
+                const deltaStr = (conversionActive && r.conversionDelta !== null && !isNaN(r.conversionDelta))
+                    ? `<div style="font-size:10px; font-weight:600; color:${r.conversionDelta > 0 ? '#10b981' : (r.conversionDelta < 0 ? '#f59e0b' : 'var(--text-muted)')};">${r.conversionDelta >= 0 ? '+' : ''}${r.conversionDelta.toFixed(roundDig > 0 ? roundDig : 1)}</div>`
+                    : '';
+                const finalCellsHtml = conversionActive
+                    ? `<td class="rekap-col-score ${belowRawKkm ? 'rekap-below-kkm' : ''}">${r.rawFinalGradeNum !== null ? formatScoreDisplay(r.rawFinalGradeNum) : '-'}</td>
+                       <td class="${finalClass} rekap-col-konv" style="${belowKkmFinal ? '' : 'color: #10b981;'}">${r.finalGradeNum !== null ? formatScoreDisplay(r.finalGradeNum, roundDig) : '0'}${deltaStr}</td>`
+                    : `<td class="${finalClass}" style="${finalStyle}">${r.finalGradeNum !== null ? formatScoreDisplay(r.finalGradeNum) : '0'}</td>`;
 
                 html += `
                 <tr class="${rowClass}">
@@ -7599,7 +8589,7 @@
                     ${tpCells}
                     <td class="rekap-col-score ${belowKkmM ? 'rekap-below-kkm' : ''}">${formatScoreDisplay(r.avgM)}</td>
                     <td class="rekap-col-score ${belowKkmS ? 'rekap-below-kkm' : ''}">${formatScoreDisplay(r.avgS)}</td>
-                    <td class="${finalClass}" style="${finalStyle}">${r.finalGradeNum !== null ? formatScoreDisplay(r.finalGradeNum) : '0'}</td>
+                    ${finalCellsHtml}
                     <td class="rekap-col-desc">${escapeHtml(r.descTinggi || '-')}</td>
                     <td class="rekap-col-desc">${escapeHtml(r.descRendah || '-')}</td>
                 </tr>`;
@@ -7619,7 +8609,7 @@
                         ${tpAvgCells}
                         <td class="rekap-col-score">${formatScoreDisplay(classAverages.avgM)}</td>
                         <td class="rekap-col-score">${formatScoreDisplay(classAverages.avgS)}</td>
-                        <td class="rekap-col-score" style="color: var(--primary-color);">${formatScoreDisplay(classAverages.finalGradeNum)}</td>
+                        ${conversionActive ? `<td class="rekap-col-score">${formatScoreDisplay(classAverages.rawFinalGradeNum)}</td><td class="rekap-col-score" style="color: #10b981;">${formatScoreDisplay(classAverages.finalGradeNum, conversionConfig ? conversionConfig.pembulatan : 0)}</td>` : `<td class="rekap-col-score" style="color: var(--primary-color);">${formatScoreDisplay(classAverages.finalGradeNum)}</td>`}
                         <td colspan="2"></td>
                     </tr>
                 `;
@@ -7743,6 +8733,8 @@
 
         function writeRekapSheetExcelJS(workbook, sheetTitle, sheetKelasLabel, mapel, meta, dataset) {
             const { rows, tpCount, showKelasCol, showPrestasiCol } = dataset;
+            const convOn = Boolean(dataset.conversionActive && dataset.conversionConfig);
+            const convCfg = dataset.conversionConfig || null;
             const selectedFormatifTPDefs = Array.isArray(dataset.selectedFormatifTPDefs) && dataset.selectedFormatifTPDefs.length > 0
                 ? dataset.selectedFormatifTPDefs
                 : [{ index: 0, label: 'TP 1', desc: '', atp: null }];
@@ -7774,6 +8766,7 @@
             c += tpCount;
             const colAvgSumatif = c++;
             const colPSAS = c++;
+            const colNilaiAsli = convOn ? c++ : null;
             const colNilaiAkhir = c++;
             const colDescTinggi = c++;
             const colDescRendah = c++;
@@ -7791,7 +8784,8 @@
             for (let j = colTpStart; j <= colTpEnd; j++) widths[j - 1] = 8;
             widths[colAvgSumatif - 1] = 14;
             widths[colPSAS - 1] = 12;
-            widths[colNilaiAkhir - 1] = 13;
+            if (colNilaiAsli) widths[colNilaiAsli - 1] = 13;
+            widths[colNilaiAkhir - 1] = convOn ? 16 : 13;
             widths[colDescTinggi - 1] = 42;
             widths[colDescRendah - 1] = 42;
             widths.forEach((w, idx) => { ws.getColumn(idx + 1).width = w; });
@@ -7884,7 +8878,8 @@
             }
             mergeAndStyleHeader(8, colAvgSumatif, 9, colAvgSumatif, `Rata-rata\nSumatif (${meta.bobot.m}%)`);
             mergeAndStyleHeader(8, colPSAS, 9, colPSAS, `${meta.labelPSAS}\n(${meta.bobot.s}%)`);
-            mergeAndStyleHeader(8, colNilaiAkhir, 9, colNilaiAkhir, 'Nilai Akhir');
+            if (colNilaiAsli) mergeAndStyleHeader(8, colNilaiAsli, 9, colNilaiAsli, 'Nilai Asli');
+            mergeAndStyleHeader(8, colNilaiAkhir, 9, colNilaiAkhir, convOn ? 'Nilai Akhir\n(Konversi)' : 'Nilai Akhir');
             mergeAndStyleHeader(8, colDescTinggi, 9, colDescTinggi, 'Deskripsi Capaian Tertinggi');
             mergeAndStyleHeader(8, colDescRendah, 9, colDescRendah, 'Deskripsi Capaian Terendah');
             ws.getRow(8).height = 24;
@@ -7944,10 +8939,28 @@
                 const weightedSum = `(IF(ISNUMBER(${fL}${rowNum}),${fL}${rowNum}*${bF},0)+IF(ISNUMBER(${avgML}${rowNum}),${avgML}${rowNum}*${bM},0)+IF(ISNUMBER(${psasL}${rowNum}),${psasL}${rowNum}*${bS},0))`;
                 const validWeightExpr = `(IF(ISNUMBER(${fL}${rowNum}),${bF},0)+IF(ISNUMBER(${avgML}${rowNum}),${bM},0)+IF(ISNUMBER(${psasL}${rowNum}),${bS},0))`;
                 const finalFormula = `IF(${validWeightExpr}>0,${weightedSum}/${validWeightExpr},"")`;
-                row.getCell(colNilaiAkhir).value = {
-                    formula: finalFormula,
-                    result: r.finalGradeNum !== null ? Number(r.finalGradeNum.toFixed(2)) : ''
-                };
+                if (convOn && colNilaiAsli && convCfg) {
+                    row.getCell(colNilaiAsli).value = {
+                        formula: finalFormula,
+                        result: r.rawFinalGradeNum !== null && r.rawFinalGradeNum !== undefined ? Number(r.rawFinalGradeNum.toFixed(2)) : ''
+                    };
+                    const asliL = excelColLetter(colNilaiAsli);
+                    const pNum = Number(convCfg.faktorP);
+                    const qNum = Number(convCfg.konstantaQ);
+                    const tMinNum = Number(convCfg.targetMin);
+                    const tMaxNum = Number(convCfg.targetMax);
+                    const rDigits = Math.max(0, Math.min(2, parseInt(convCfg.pembulatan, 10) || 0));
+                    const convFormula = `IF(${asliL}${rowNum}="","",ROUND(MIN(${tMaxNum},MAX(${tMinNum},(${pNum}*${asliL}${rowNum})+(${qNum}))),${rDigits}))`;
+                    row.getCell(colNilaiAkhir).value = {
+                        formula: convFormula,
+                        result: r.finalGradeNum !== null && r.finalGradeNum !== undefined ? Number(r.finalGradeNum.toFixed(rDigits)) : ''
+                    };
+                } else {
+                    row.getCell(colNilaiAkhir).value = {
+                        formula: finalFormula,
+                        result: r.finalGradeNum !== null ? Number(r.finalGradeNum.toFixed(2)) : ''
+                    };
+                }
 
                 row.getCell(colDescTinggi).value = r.descTinggi || '';
                 row.getCell(colDescRendah).value = r.descRendah || '';
@@ -7964,8 +8977,8 @@
                     } else {
                         cell.alignment = { horizontal: 'center', vertical: 'middle' };
                     }
-                    if (cc === colAvgFormatif || cc === colAvgSumatif || cc === colPSAS || cc === colNilaiAkhir) {
-                        cell.numFmt = '0.0';
+                    if (cc === colAvgFormatif || cc === colAvgSumatif || cc === colPSAS || cc === colNilaiAsli || cc === colNilaiAkhir) {
+                        cell.numFmt = (convOn && cc === colNilaiAkhir && convCfg && Number(convCfg.pembulatan) === 0) ? '0' : '0.0';
                     }
                 }
                 if (kkmVal !== null) {
@@ -8008,7 +9021,9 @@
                 for (let j = colFormatifTpStart; j <= colFormatifTpEnd; j++) numericCols.push(j);
                 numericCols.push(colAvgFormatif);
                 for (let j = colTpStart; j <= colTpEnd; j++) numericCols.push(j);
-                numericCols.push(colAvgSumatif, colPSAS, colNilaiAkhir);
+                numericCols.push(colAvgSumatif, colPSAS);
+                if (colNilaiAsli) numericCols.push(colNilaiAsli);
+                numericCols.push(colNilaiAkhir);
 
                 const avgMap = {};
                 const fAvgs = dataset.classAverages.formatifTps || [];
@@ -8017,6 +9032,7 @@
                 for (let j = 0; j < tpCount; j++) avgMap[colTpStart + j] = dataset.classAverages.tps[j];
                 avgMap[colAvgSumatif] = dataset.classAverages.avgM;
                 avgMap[colPSAS] = dataset.classAverages.avgS;
+                if (colNilaiAsli) avgMap[colNilaiAsli] = dataset.classAverages.rawFinalGradeNum;
                 avgMap[colNilaiAkhir] = dataset.classAverages.finalGradeNum;
 
                 numericCols.forEach(cc => {
@@ -8046,9 +9062,15 @@
                         ['KKM Berlaku', kkmShow],
                         ['Nilai Tertinggi', statsObj.highestVal !== null ? `${formatScoreDisplay(statsObj.highestVal)} (${(statsObj.highestNames || []).join(', ')})` : '-'],
                         ['Nilai Terendah', statsObj.lowestVal !== null ? `${formatScoreDisplay(statsObj.lowestVal)} (${(statsObj.lowestNames || []).join(', ')})` : '-'],
-                        [`Santri Di Bawah KKM (< ${kkmShow})`, `${statsObj.belowKkmCount} Orang`],
+                        [`Santri Di Bawah KKM (< ${kkmShow})`, `${statsObj.belowKkmCount} Orang${convOn ? ` (Sebelum Konversi: ${dataset.belowBeforeCount || 0} Orang)` : ''}`],
                         [`Santri Di Atas / Memenuhi KKM (≥ ${kkmShow})`, `${statsObj.aboveKkmCount} Orang${statsObj.ungradedCount > 0 ? ` (${statsObj.ungradedCount} belum dinilai)` : ''}`]
                     ];
+                    if (convOn && convCfg) {
+                        statRowsData.push([
+                            'Konversi Paralel Nilai',
+                            `ON • Target ${convCfg.targetMin}–${convCfg.targetMax} • P=${Number(convCfg.faktorP).toFixed(4)} • Q=${Number(convCfg.konstantaQ).toFixed(4)} • Pembulatan ${convCfg.pembulatan} desimal`
+                        ]);
+                    }
                     ws.getCell(nextBlockRow, 1).value = 'KESIMPULAN STATISTIK & KETUNTASAN KKM';
                     ws.getCell(nextBlockRow, 1).font = { name: 'Calibri', size: 10, bold: true };
                     statRowsData.forEach(pair => {
@@ -9326,19 +10348,23 @@
         paginatedData.forEach((s, i) => {
             const nis = s.nis;
             const nama = s.nama;
-            const finalGrade = calculateNilaiAkhir(nis, mapel);
-            const finalNum = parseFloat(finalGrade);
+            const gradeInfo = typeof window.resolveStudentRaporGrade === 'function'
+                ? window.resolveStudentRaporGrade(s, mapel)
+                : { finalText: calculateNilaiAkhir(nis, mapel), finalNum: parseFloat(calculateNilaiAkhir(nis, mapel)), converted: false, rawText: '' };
+            const finalGrade = gradeInfo.finalText;
+            const finalNum = gradeInfo.finalNum;
             const isBelowKkm = !isNaN(finalNum) && finalNum > 0 && finalNum < kkmRapor;
 
             const savedNarasi = window.appData.narasiCache && window.appData.narasiCache[nis] ? window.appData.narasiCache[nis] : { tertinggi: '', terendah: '' };
             const kelasSub = showRaporKelas ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
+            const convSubRapor = gradeInfo.converted ? `<div style="font-size:10.5px; font-weight:500; color:var(--text-muted);">Konversi ON (Asli: ${gradeInfo.rawText})</div>` : '';
             const kkmBadgeRapor = isBelowKkm ? `<div><span class="badge-below-kkm">Di Bawah KKM</span></div>` : '';
 
             html += `
                 <tr data-nis="${nis}" class="${isBelowKkm ? 'rekap-row-below-kkm' : ''}">
                     <td style="text-align:center;"><input type="checkbox" class="rapor-checkbox" value="${nis}"></td>
                     <td style="font-weight: 500;">${nama}${kelasSub}</td>
-                    <td style="text-align: center; font-weight: bold; color: ${isBelowKkm ? '#ef4444' : 'var(--primary-color)'};">${finalGrade}${kkmBadgeRapor}</td>
+                    <td style="text-align: center; font-weight: bold; color: ${isBelowKkm ? '#ef4444' : 'var(--primary-color)'};">${finalGrade}${convSubRapor}${kkmBadgeRapor}</td>
                     <td><textarea class="catatan-input narasi-tinggi" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.tertinggi || ''}</textarea></td>
                     <td><textarea class="catatan-input narasi-rendah" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.terendah || ''}</textarea></td>
                 </tr>
@@ -9447,12 +10473,53 @@
         window.renderRaporTable();
     });
 
-    function calculateNilaiAkhir(nis, mapel) {
-        if (typeof window.computeStudentRekap === 'function') {
-            const res = window.computeStudentRekap({ nis }, mapel);
-            return res.finalGradeNum !== null ? res.finalGradeNum.toFixed(1) : '0';
+    function resolveStudentRaporGrade(siswaObj, mapel) {
+        if (typeof window.computeStudentRekap !== 'function') {
+            return { rawNum: 0, rawText: '0', finalNum: 0, finalText: '0', converted: false, config: null };
         }
-        return '0';
+        const sObj = typeof siswaObj === 'object' && siswaObj ? siswaObj : { nis: siswaObj };
+        const res = window.computeStudentRekap(sObj, mapel);
+        const rawNum = res.finalGradeNum;
+        const rawText = rawNum !== null && rawNum !== undefined && !isNaN(rawNum) ? Number(rawNum).toFixed(1) : '0';
+        if (rawNum === null || rawNum === undefined || isNaN(rawNum)) {
+            return { rawNum: null, rawText: '0', finalNum: 0, finalText: '0', converted: false, config: null };
+        }
+
+        const studentMatch = (!sObj.kelas && Array.isArray(window.appData.siswa))
+            ? (window.appData.siswa.find(st => String(st.nis).trim() === String(sObj.nis).trim()) || sObj)
+            : sObj;
+        const cfg = typeof findMatchingKonversiConfig === 'function'
+            ? findMatchingKonversiConfig(studentMatch.kelas || '', studentMatch.menu || '', mapel, false)
+            : null;
+        if (cfg && cfg.aktif) {
+            const saved = typeof findSavedKonversiNilaiRow === 'function'
+                ? findSavedKonversiNilaiRow(cfg.configKey, studentMatch.nis, mapel)
+                : null;
+            let convFinal = null;
+            if (saved && saved.aktif && saved.nilaiAkhirKonversi !== null && saved.nilaiAsli !== null && Math.abs(saved.nilaiAsli - rawNum) < 0.05) {
+                convFinal = Number(saved.nilaiAkhirKonversi);
+            } else if (typeof applyLinearConversionSingle === 'function') {
+                const applied = applyLinearConversionSingle(rawNum, cfg);
+                if (applied) convFinal = applied.finalConv;
+            }
+            if (convFinal !== null && !isNaN(convFinal)) {
+                const digits = Math.max(0, Math.min(2, parseInt(cfg.pembulatan, 10) || 0));
+                return {
+                    rawNum,
+                    rawText,
+                    finalNum: convFinal,
+                    finalText: formatScoreDisplay(convFinal, digits),
+                    converted: true,
+                    config: cfg
+                };
+            }
+        }
+        return { rawNum, rawText, finalNum: rawNum, finalText: rawText, converted: false, config: null };
+    }
+    window.resolveStudentRaporGrade = resolveStudentRaporGrade;
+
+    function calculateNilaiAkhir(nis, mapel) {
+        return resolveStudentRaporGrade({ nis }, mapel).finalText;
     }
 
     window.generateNarasiBulk = function () {
