@@ -1141,6 +1141,11 @@
                                 <span class="icon">⚙️</span>
                                 Atur Bobot Nilai
                             </button>
+                            <button class="btn-secondary" id="btn-admin-atur-kkm" onclick="openAdminKKMModal()"
+                                style="display:none; align-items:center; gap:6px;">
+                                <span class="icon">🎯</span>
+                                Atur KKM
+                            </button>
                             <button class="btn-secondary" id="btn-tampilkan-rekap-nilai"
                                 style="display:flex; align-items:center; gap:6px; background-color: var(--secondary-color); color: white; border: none;">
                                 <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1259,6 +1264,8 @@
                         </div>
                         <div id="rekap-tp-checkboxes" class="rekap-tp-checkboxes"></div>
                     </div>
+
+                    <div id="rekap-stats-summary" class="rekap-stats-summary" style="display: none; margin-bottom: 16px;"></div>
 
                     <div class="jurnal-card">
                         <div class="table-responsive">
@@ -1693,7 +1700,7 @@
                                 </div>
                                 <div class="form-group">
                                     <label>KKM / KKTP</label>
-                                    <input type="number" id="setting-KKM" min="0" max="100" placeholder="76">
+                                    <input type="number" id="setting-KKM" min="0" max="100" step="any" placeholder="75">
                                 </div>
                                 <div class="form-group">
                                     <label>Label Nama Peserta Didik</label>

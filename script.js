@@ -483,17 +483,20 @@
 
             document.body.classList.remove('student-portal-mode');
 
-            // 2. Kontrol visibilitas menu Pengaturan Admin
+            // 2. Kontrol visibilitas menu Pengaturan Admin & tombol Atur KKM
             const navSectionPengaturan = document.getElementById('nav-section-pengaturan');
             const navItemPengaturan = document.getElementById('nav-item-pengaturan');
+            const btnAdminKkm = document.getElementById('btn-admin-atur-kkm');
 
             if (isAdmin) {
                 if (navSectionPengaturan) navSectionPengaturan.style.display = 'block';
                 if (navItemPengaturan) navItemPengaturan.style.display = 'flex';
+                if (btnAdminKkm) btnAdminKkm.style.display = 'inline-flex';
             } else {
-                // Guru: Sembunyikan seluruh fitur/menu Pengaturan Admin
+                // Guru: Sembunyikan seluruh fitur/menu Pengaturan Admin & Atur KKM
                 if (navSectionPengaturan) navSectionPengaturan.style.display = 'none';
                 if (navItemPengaturan) navItemPengaturan.style.display = 'none';
+                if (btnAdminKkm) btnAdminKkm.style.display = 'none';
             }
 
             const activeView = document.querySelector('.view-section.active');
@@ -5629,7 +5632,11 @@
                         count++;
                     }
                 });
-                const initialRata = count > 0 ? (sum / count).toFixed(1) : '0.0';
+                const initialRataNum = count > 0 ? (sum / count) : null;
+                const initialRata = initialRataNum !== null ? initialRataNum.toFixed(1) : '0.0';
+                const pSet = window.appData.pengaturan || {};
+                const kkmBuku = (pSet['KKM'] !== undefined && pSet['KKM'] !== '' && !isNaN(parseFloat(pSet['KKM']))) ? parseFloat(pSet['KKM']) : 75;
+                const isRataBelowKkm = initialRataNum !== null && initialRataNum < kkmBuku;
 
                 const kelasSub = isAggregateKelasSelection(kelas)
                     ? ` • ${escapeHtml(s.kelas || '')}${s.menu ? ' (' + escapeHtml(s.menu) + ')' : ''}`
@@ -5644,7 +5651,7 @@
                     </td>
                     ${scoreInputs}
                     <td style="text-align: center; vertical-align: middle;">
-                        <span class="rata-rata-badge" style="font-weight: 700; color: var(--primary-color);">${initialRata}</span>
+                        <span class="rata-rata-badge" style="font-weight: 700; color: ${isRataBelowKkm ? '#ef4444' : 'var(--primary-color)'};">${initialRata}</span>
                     </td>
                 </tr>
                 `;
@@ -5683,9 +5690,15 @@
                         }
                     });
 
-                    const rata = totalFilled > 0 ? (sum / totalFilled).toFixed(1) : '0.0';
+                    const rataNum = totalFilled > 0 ? (sum / totalFilled) : null;
+                    const rata = rataNum !== null ? rataNum.toFixed(1) : '0.0';
                     const badge = tr.querySelector('.rata-rata-badge');
-                    if (badge) badge.textContent = rata;
+                    if (badge) {
+                        badge.textContent = rata;
+                        const pSet = window.appData.pengaturan || {};
+                        const kkmLive = (pSet['KKM'] !== undefined && pSet['KKM'] !== '' && !isNaN(parseFloat(pSet['KKM']))) ? parseFloat(pSet['KKM']) : 75;
+                        badge.style.color = (rataNum !== null && rataNum < kkmLive) ? '#ef4444' : 'var(--primary-color)';
+                    }
                 });
             });
 
@@ -5877,6 +5890,15 @@
                     }
                 });
 
+                const kkmRaw = dataPengaturan['KKM'];
+                if (kkmRaw !== undefined && String(kkmRaw).trim() !== '') {
+                    const kkmNum = parseFloat(kkmRaw);
+                    if (isNaN(kkmNum) || kkmNum < 0 || kkmNum > 100) {
+                        Swal.fire('Peringatan', 'Nilai KKM / KKTP harus berada di antara 0 sampai 100.', 'warning');
+                        return;
+                    }
+                }
+
                 // Validasi bobot jika diisi di Pengaturan
                 const bfRaw = dataPengaturan['Bobot Formatif'];
                 const bmRaw = dataPengaturan['Bobot Sumatif Materi'];
@@ -5900,6 +5922,13 @@
                         btnSimpanPengaturan.innerHTML = oldText;
                         btnSimpanPengaturan.disabled = false;
                         if (res.success) {
+                            window.appData.pengaturan = window.appData.pengaturan || {};
+                            Object.assign(window.appData.pengaturan, dataPengaturan);
+                            if (typeof updateDashboardStats === 'function') updateDashboardStats();
+                            if (typeof renderRekapNilaiTable === 'function') renderRekapNilaiTable();
+                            if (typeof window.renderRaporTable === 'function') window.renderRaporTable();
+                            const activeNKelas = document.getElementById('nilai-kelas')?.value;
+                            if (activeNKelas && typeof renderNilaiStudents === 'function') renderNilaiStudents(activeNKelas);
                             Swal.fire({ title: 'Berhasil', text: 'Pengaturan berhasil disimpan!', icon: 'success', timer: 1500, showConfirmButton: false });
                             loadPengaturan(); // update UI
                         } else {
@@ -7010,6 +7039,198 @@
             };
         }
 
+        window.openAdminKKMModal = function () {
+            const role = String(window.appData.currentUser?.role || '').toLowerCase();
+            if (role !== 'admin') {
+                Swal.fire('Akses Terbatas', 'Pengaturan KKM hanya dapat diubah oleh Administrator.', 'warning');
+                return;
+            }
+            const curKkm = (window.appData.pengaturan && window.appData.pengaturan['KKM'] !== undefined && window.appData.pengaturan['KKM'] !== '')
+                ? window.appData.pengaturan['KKM']
+                : '75';
+
+            Swal.fire({
+                title: 'Atur Nilai KKM / KKTP',
+                html: '<p style="font-size:13px; color:#64748b; margin-bottom:8px;">Santri dengan nilai di bawah batas KKM akan otomatis ditandai merah pada Rekap Nilai, Rapor, dan Excel.</p>',
+                input: 'number',
+                inputValue: curKkm,
+                inputAttributes: { min: 0, max: 100, step: 'any' },
+                showCancelButton: true,
+                confirmButtonText: 'Simpan KKM',
+                cancelButtonText: 'Batal',
+                inputValidator: (value) => {
+                    const num = parseFloat(value);
+                    if (value === '' || isNaN(num) || num < 0 || num > 100) {
+                        return 'Masukkan angka KKM yang valid antara 0 sampai 100.';
+                    }
+                    return null;
+                }
+            }).then((result) => {
+                if (!result.isConfirmed) return;
+                const newKkmStr = String(parseFloat(result.value));
+                const applyKkmLocally = () => {
+                    window.appData.pengaturan = window.appData.pengaturan || {};
+                    window.appData.pengaturan['KKM'] = newKkmStr;
+                    const settingInput = document.getElementById('setting-KKM');
+                    if (settingInput) settingInput.value = newKkmStr;
+                    if (typeof updateDashboardStats === 'function') updateDashboardStats();
+                    renderRekapNilaiTable();
+                    if (typeof window.renderRaporTable === 'function') window.renderRaporTable();
+                    const activeNKelas = document.getElementById('nilai-kelas')?.value;
+                    if (activeNKelas && typeof renderNilaiStudents === 'function') renderNilaiStudents(activeNKelas);
+                };
+
+                if (typeof google !== 'undefined' && google.script) {
+                    Swal.fire({ title: 'Menyimpan KKM...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            Swal.close();
+                            if (res && res.success) {
+                                applyKkmLocally();
+                                Swal.fire({ icon: 'success', title: 'Berhasil!', text: `KKM berhasil diatur menjadi ${newKkmStr}.`, timer: 1500, showConfirmButton: false });
+                            } else {
+                                Swal.fire('Gagal', (res && res.message) || 'Gagal menyimpan KKM.', 'error');
+                            }
+                        })
+                        .withFailureHandler(() => {
+                            Swal.close();
+                            Swal.fire('Error', 'Gagal menghubungi server.', 'error');
+                        })
+                        .simpanPengaturan({ 'KKM': newKkmStr });
+                } else {
+                    applyKkmLocally();
+                }
+            });
+        };
+
+        window.toggleRekapBelowKkmFilter = function () {
+            window.appData.rekapFilterBelowKkmOnly = !window.appData.rekapFilterBelowKkmOnly;
+            window.appData.rekapNilaiPage = 1;
+            renderRekapNilaiTable();
+        };
+
+        function computeRekapStats(rows, kkmVal) {
+            const assessed = (rows || []).filter(r => r.finalGradeNum !== null && r.finalGradeNum !== undefined && !isNaN(r.finalGradeNum));
+            const totalStudents = (rows || []).length;
+            const assessedCount = assessed.length;
+            const ungradedCount = totalStudents - assessedCount;
+
+            if (assessedCount === 0) {
+                return {
+                    totalStudents,
+                    assessedCount: 0,
+                    ungradedCount,
+                    highestVal: null,
+                    highestNames: [],
+                    lowestVal: null,
+                    lowestNames: [],
+                    belowKkmCount: 0,
+                    aboveKkmCount: 0,
+                    belowPct: 0,
+                    abovePct: 0
+                };
+            }
+
+            let highestVal = -Infinity;
+            let lowestVal = Infinity;
+            assessed.forEach(r => {
+                if (r.finalGradeNum > highestVal) highestVal = r.finalGradeNum;
+                if (r.finalGradeNum < lowestVal) lowestVal = r.finalGradeNum;
+            });
+
+            const eps = 0.001;
+            const highestNames = assessed.filter(r => Math.abs(r.finalGradeNum - highestVal) < eps).map(r => r.nama);
+            const lowestNames = assessed.filter(r => Math.abs(r.finalGradeNum - lowestVal) < eps).map(r => r.nama);
+
+            let belowKkmCount = 0;
+            let aboveKkmCount = 0;
+            if (kkmVal !== null && !isNaN(kkmVal)) {
+                assessed.forEach(r => {
+                    if (r.finalGradeNum < kkmVal) belowKkmCount++;
+                    else aboveKkmCount++;
+                });
+            } else {
+                aboveKkmCount = assessedCount;
+            }
+
+            return {
+                totalStudents,
+                assessedCount,
+                ungradedCount,
+                highestVal,
+                highestNames,
+                lowestVal,
+                lowestNames,
+                belowKkmCount,
+                aboveKkmCount,
+                belowPct: Math.round((belowKkmCount / assessedCount) * 100),
+                abovePct: Math.round((aboveKkmCount / assessedCount) * 100)
+            };
+        }
+
+        function formatStatNamesSummary(names) {
+            if (!Array.isArray(names) || names.length === 0) return '-';
+            if (names.length === 1) return names[0];
+            if (names.length === 2) return `${names[0]}, ${names[1]}`;
+            return `${names[0]} (+${names.length - 1} lainnya)`;
+        }
+
+        function renderRekapStatsSummary(stats, kkmVal) {
+            const container = document.getElementById('rekap-stats-summary');
+            if (!container) return;
+
+            if (!stats || stats.totalStudents === 0) {
+                container.style.display = 'none';
+                container.innerHTML = '';
+                return;
+            }
+
+            const isAdmin = String(window.appData.currentUser?.role || '').toLowerCase() === 'admin';
+            const kkmText = (kkmVal !== null && !isNaN(kkmVal)) ? formatScoreDisplay(kkmVal) : '-';
+            const highText = stats.highestVal !== null ? formatScoreDisplay(stats.highestVal) : '-';
+            const lowText = stats.lowestVal !== null ? formatScoreDisplay(stats.lowestVal) : '-';
+            const highNames = escapeHtml(formatStatNamesSummary(stats.highestNames));
+            const lowNames = escapeHtml(formatStatNamesSummary(stats.lowestNames));
+            const highTitle = escapeHtml((stats.highestNames || []).join(', '));
+            const lowTitle = escapeHtml((stats.lowestNames || []).join(', '));
+            const filterActive = Boolean(window.appData.rekapFilterBelowKkmOnly);
+
+            container.style.display = 'grid';
+            container.innerHTML = `
+                <div class="rekap-stat-card">
+                    <div class="rekap-stat-label">
+                        <span>🎯 KKM Berlaku</span>
+                        ${isAdmin ? `<button type="button" class="rekap-kkm-action-btn" onclick="openAdminKKMModal()">Ubah</button>` : ''}
+                    </div>
+                    <div class="rekap-stat-value">${kkmText}</div>
+                    <div class="rekap-stat-sub">Dinilai: ${stats.assessedCount} / ${stats.totalStudents} santri</div>
+                </div>
+                <div class="rekap-stat-card stat-top" title="${highTitle}">
+                    <div class="rekap-stat-label"><span>🏆 Nilai Tertinggi</span></div>
+                    <div class="rekap-stat-value" style="color: #0284c7;">${highText}</div>
+                    <div class="rekap-stat-sub">${highNames}</div>
+                </div>
+                <div class="rekap-stat-card" title="${lowTitle}">
+                    <div class="rekap-stat-label"><span>📉 Nilai Terendah</span></div>
+                    <div class="rekap-stat-value">${lowText}</div>
+                    <div class="rekap-stat-sub">${lowNames}</div>
+                </div>
+                <div class="rekap-stat-card stat-danger">
+                    <div class="rekap-stat-label">
+                        <span>⚠️ Di Bawah KKM (&lt; ${kkmText})</span>
+                        ${stats.belowKkmCount > 0 ? `<button type="button" class="rekap-kkm-action-btn ${filterActive ? 'active' : ''}" onclick="toggleRekapBelowKkmFilter()">${filterActive ? 'Tampilkan Semua' : 'Lihat'}</button>` : ''}
+                    </div>
+                    <div class="rekap-stat-value" style="color: #ef4444;">${stats.belowKkmCount} Orang</div>
+                    <div class="rekap-stat-sub">${stats.assessedCount > 0 ? `${stats.belowPct}% dari santri dinilai` : 'Belum ada nilai akhir'}</div>
+                </div>
+                <div class="rekap-stat-card stat-success">
+                    <div class="rekap-stat-label"><span>✅ Di Atas / Tuntas (≥ ${kkmText})</span></div>
+                    <div class="rekap-stat-value" style="color: #10b981;">${stats.aboveKkmCount} Orang</div>
+                    <div class="rekap-stat-sub">${stats.assessedCount > 0 ? `${stats.abovePct}% tuntas` : 'Belum ada nilai akhir'}${stats.ungradedCount > 0 ? ` • ${stats.ungradedCount} belum dinilai` : ''}</div>
+                </div>
+            `;
+        }
+
         function renderRekapNilaiTable() {
             const thead = document.getElementById('rekap-nilai-thead');
             const tbody = document.getElementById('rekap-nilai-tbody');
@@ -7028,6 +7249,7 @@
             if (!kelas || !mapel) {
                 if (kopPreview) kopPreview.style.display = 'none';
                 renderRekapTPControls(null);
+                renderRekapStatsSummary(null, meta.kkm);
                 if (tfoot) tfoot.innerHTML = '';
                 tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:32px; color:var(--text-muted);">Silakan pilih Kelas dan Mata Pelajaran terlebih dahulu.</td></tr>';
                 window.appData.currentRekapNilai = [];
@@ -7060,6 +7282,15 @@
             const dataset = buildRekapDataset(kelas, menu, mapel, search);
             const { rows, formatifTpCount, selectedFormatifTPDefs, tpCount, selectedTPDefs, tpContext, showKelasCol, showPrestasiCol, classAverages } = dataset;
             renderRekapTPControls(tpContext);
+
+            const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
+            const rekapStats = computeRekapStats(rows, kkmVal);
+            dataset.stats = rekapStats;
+            renderRekapStatsSummary(rekapStats, kkmVal);
+
+            const displayRows = (window.appData.rekapFilterBelowKkmOnly && kkmVal !== null)
+                ? rows.filter(r => r.finalGradeNum !== null && r.finalGradeNum < kkmVal)
+                : rows;
 
             const renderTpHeaderCell = (def) => {
                 const tip = def.desc
@@ -7094,11 +7325,16 @@
 
             const totalCols = 9 + formatifTpCount + tpCount + (showKelasCol ? 1 : 0) + (showPrestasiCol ? 1 : 0);
 
-            if (rows.length === 0) {
+            if (displayRows.length === 0) {
                 if (tfoot) tfoot.innerHTML = '';
-                tbody.innerHTML = `<tr><td colspan="${totalCols}" style="text-align:center; padding:32px; color:var(--text-muted);">Tidak ada data siswa ditemukan.</td></tr>`;
-                window.appData.currentRekapNilai = [];
-                window.appData.currentRekapExport = null;
+                const emptyMsg = (rows.length > 0 && window.appData.rekapFilterBelowKkmOnly)
+                    ? `Tidak ada santri dengan nilai di bawah KKM (${kkmVal}). <button type="button" class="btn-secondary" style="margin-left:8px; padding:4px 10px; font-size:12px;" onclick="toggleRekapBelowKkmFilter()">Tampilkan Semua Santri</button>`
+                    : 'Tidak ada data siswa ditemukan.';
+                tbody.innerHTML = `<tr><td colspan="${totalCols}" style="text-align:center; padding:32px; color:var(--text-muted);">${emptyMsg}</td></tr>`;
+                if (rows.length === 0) {
+                    window.appData.currentRekapNilai = [];
+                    window.appData.currentRekapExport = null;
+                }
                 if (document.getElementById('rekap-nilai-info')) {
                     document.getElementById('rekap-nilai-info').innerText = 'Menampilkan 0-0 dari 0 data';
                     document.getElementById('rekap-nilai-pages').innerText = 'Halaman 1 dari 1';
@@ -7108,7 +7344,7 @@
                 return;
             }
 
-            const totalSiswa = rows.length;
+            const totalSiswa = displayRows.length;
             const totalPages = Math.ceil(totalSiswa / window.appData.rekapNilaiPerPage) || 1;
             if (window.appData.rekapNilaiPage > totalPages) window.appData.rekapNilaiPage = totalPages;
             if (window.appData.rekapNilaiPage < 1) window.appData.rekapNilaiPage = 1;
@@ -7134,6 +7370,9 @@
                 flat['Rata-rata Sumatif'] = formatScoreDisplay(r.avgM);
                 flat[meta.labelPSAS] = formatScoreDisplay(r.avgS);
                 flat['Nilai Akhir'] = formatScoreDisplay(r.finalGradeNum);
+                flat['Status KKM'] = (kkmVal !== null && r.finalGradeNum !== null)
+                    ? (r.finalGradeNum < kkmVal ? 'Di Bawah KKM' : 'Tuntas')
+                    : '-';
                 flat['Deskripsi Capaian Tertinggi'] = r.descTinggi;
                 flat['Deskripsi Capaian Terendah'] = r.descRendah;
                 return flat;
@@ -7149,9 +7388,8 @@
             };
 
             let html = '';
-            const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
 
-            rows.slice(startIndex, endIndex).forEach(r => {
+            displayRows.slice(startIndex, endIndex).forEach(r => {
                 const formatifTpCells = selectedFormatifTPDefs.map(def => {
                     const v = r.formatifTpScores[def.index];
                     const cls = (kkmVal !== null && v !== null && v < kkmVal) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
@@ -7164,22 +7402,27 @@
                     return `<td class="${cls}">${formatScoreDisplay(v)}</td>`;
                 }).join('');
 
+                const belowKkmF = (kkmVal !== null && r.avgF !== null && r.avgF < kkmVal);
+                const belowKkmM = (kkmVal !== null && r.avgM !== null && r.avgM < kkmVal);
+                const belowKkmS = (kkmVal !== null && r.avgS !== null && r.avgS < kkmVal);
                 const belowKkmFinal = (kkmVal !== null && r.finalGradeNum !== null && r.finalGradeNum < kkmVal);
                 const finalClass = belowKkmFinal ? 'rekap-col-score rekap-below-kkm' : 'rekap-col-score';
                 const finalStyle = belowKkmFinal ? '' : 'color: var(--primary-color);';
+                const rowClass = belowKkmFinal ? 'rekap-row-below-kkm' : '';
+                const belowBadge = belowKkmFinal ? `<div><span class="badge-below-kkm">⚠ Di Bawah KKM</span></div>` : '';
 
                 html += `
-                <tr>
+                <tr class="${rowClass}">
                     <td style="text-align:center;">${r.no}</td>
-                    <td class="rekap-col-nama">${escapeHtml(r.nama)}</td>
+                    <td class="rekap-col-nama">${escapeHtml(r.nama)}${belowBadge}</td>
                     ${showKelasCol ? `<td style="text-align:center; white-space:nowrap;">${escapeHtml(r.kelas)}</td>` : ''}
                     <td style="text-align:center;">${escapeHtml(r.nis || '-')}</td>
                     ${showPrestasiCol ? `<td class="rekap-col-prestasi">${escapeHtml(r.prestasi || '-')}</td>` : ''}
                     ${formatifTpCells}
-                    <td class="rekap-col-score">${formatScoreDisplay(r.avgF)}</td>
+                    <td class="rekap-col-score ${belowKkmF ? 'rekap-below-kkm' : ''}">${formatScoreDisplay(r.avgF)}</td>
                     ${tpCells}
-                    <td class="rekap-col-score">${formatScoreDisplay(r.avgM)}</td>
-                    <td class="rekap-col-score">${formatScoreDisplay(r.avgS)}</td>
+                    <td class="rekap-col-score ${belowKkmM ? 'rekap-below-kkm' : ''}">${formatScoreDisplay(r.avgM)}</td>
+                    <td class="rekap-col-score ${belowKkmS ? 'rekap-below-kkm' : ''}">${formatScoreDisplay(r.avgS)}</td>
                     <td class="${finalClass}" style="${finalStyle}">${r.finalGradeNum !== null ? formatScoreDisplay(r.finalGradeNum) : '0'}</td>
                     <td class="rekap-col-desc">${escapeHtml(r.descTinggi || '-')}</td>
                     <td class="rekap-col-desc">${escapeHtml(r.descRendah || '-')}</td>
@@ -7533,6 +7776,9 @@
                 row.getCell(colDescTinggi).value = r.descTinggi || '';
                 row.getCell(colDescRendah).value = r.descRendah || '';
 
+                const isRowBelowKkm = (kkmVal !== null && r.finalGradeNum !== null && r.finalGradeNum < kkmVal);
+                const redFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+
                 for (let cc = 1; cc <= totalCols; cc++) {
                     const cell = row.getCell(cc);
                     cell.border = thinBorder;
@@ -7546,14 +7792,31 @@
                         cell.numFmt = '0.0';
                     }
                 }
+                if (kkmVal !== null) {
+                    const checkRedCell = (cc, numVal) => {
+                        if (numVal !== null && numVal !== undefined && !isNaN(numVal) && Number(numVal) < kkmVal) {
+                            row.getCell(cc).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFDC2626' } };
+                        }
+                    };
+                    for (let j = 0; j < selectedFormatifTPDefs.length; j++) {
+                        checkRedCell(colFormatifTpStart + j, r.formatifTpScores ? r.formatifTpScores[selectedFormatifTPDefs[j].index] : null);
+                    }
+                    checkRedCell(colAvgFormatif, r.avgF);
+                    for (let j = 0; j < selectedTPDefs.length; j++) {
+                        checkRedCell(colTpStart + j, r.tpScores[selectedTPDefs[j].index]);
+                    }
+                    checkRedCell(colAvgSumatif, r.avgM);
+                    checkRedCell(colPSAS, r.avgS);
+                }
                 row.getCell(colNilaiAkhir).font = {
                     name: 'Calibri',
                     size: 10,
                     bold: true,
-                    color: (kkmVal !== null && r.finalGradeNum !== null && r.finalGradeNum < kkmVal)
-                        ? { argb: 'FFDC2626' }
-                        : { argb: 'FF0F172A' }
+                    color: isRowBelowKkm ? { argb: 'FFDC2626' } : { argb: 'FF0F172A' }
                 };
+                if (isRowBelowKkm) {
+                    row.getCell(colNilaiAkhir).fill = redFill;
+                }
             });
 
             // Baris Footer: NILAI RATA-RATA KELAS
@@ -7598,9 +7861,35 @@
                 }
                 ws.getRow(footerRowNum).height = 22;
 
+                // Blok Kesimpulan Statistik KKM
+                const statsObj = dataset.stats || (typeof computeRekapStats === 'function' ? computeRekapStats(rows, kkmVal) : null);
+                let nextBlockRow = footerRowNum + 2;
+                if (statsObj) {
+                    const kkmShow = kkmVal !== null ? formatScoreDisplay(kkmVal) : '-';
+                    const statRowsData = [
+                        ['KKM Berlaku', kkmShow],
+                        ['Nilai Tertinggi', statsObj.highestVal !== null ? `${formatScoreDisplay(statsObj.highestVal)} (${(statsObj.highestNames || []).join(', ')})` : '-'],
+                        ['Nilai Terendah', statsObj.lowestVal !== null ? `${formatScoreDisplay(statsObj.lowestVal)} (${(statsObj.lowestNames || []).join(', ')})` : '-'],
+                        [`Santri Di Bawah KKM (< ${kkmShow})`, `${statsObj.belowKkmCount} Orang`],
+                        [`Santri Di Atas / Memenuhi KKM (≥ ${kkmShow})`, `${statsObj.aboveKkmCount} Orang${statsObj.ungradedCount > 0 ? ` (${statsObj.ungradedCount} belum dinilai)` : ''}`]
+                    ];
+                    ws.getCell(nextBlockRow, 1).value = 'KESIMPULAN STATISTIK & KETUNTASAN KKM';
+                    ws.getCell(nextBlockRow, 1).font = { name: 'Calibri', size: 10, bold: true };
+                    statRowsData.forEach(pair => {
+                        nextBlockRow++;
+                        ws.mergeCells(nextBlockRow, 1, nextBlockRow, 2);
+                        ws.getCell(nextBlockRow, 1).value = pair[0];
+                        ws.getCell(nextBlockRow, 1).font = { name: 'Calibri', size: 9.5, bold: true };
+                        ws.mergeCells(nextBlockRow, 3, nextBlockRow, Math.min(totalCols, 6));
+                        ws.getCell(nextBlockRow, 3).value = pair[1];
+                        ws.getCell(nextBlockRow, 3).font = { name: 'Calibri', size: 9.5 };
+                    });
+                    nextBlockRow += 2;
+                }
+
                 const tpWithDesc = selectedTPDefs.filter(d => d.desc || d.atp);
                 if (tpWithDesc.length > 0) {
-                    let legRow = footerRowNum + 2;
+                    let legRow = nextBlockRow;
                     ws.getCell(legRow, 1).value = 'KETERANGAN TUJUAN PEMBELAJARAN (TP)';
                     ws.getCell(legRow, 1).font = { name: 'Calibri', size: 10, bold: true };
                     tpWithDesc.forEach(d => {
@@ -8854,19 +9143,24 @@
 
         let html = '';
         const showRaporKelas = typeof window.isAggregateKelasSelection === 'function' && window.isAggregateKelasSelection(kelas);
+        const pRapor = window.appData.pengaturan || {};
+        const kkmRapor = (pRapor['KKM'] !== undefined && pRapor['KKM'] !== '' && !isNaN(parseFloat(pRapor['KKM']))) ? parseFloat(pRapor['KKM']) : 75;
         paginatedData.forEach((s, i) => {
             const nis = s.nis;
             const nama = s.nama;
             const finalGrade = calculateNilaiAkhir(nis, mapel);
+            const finalNum = parseFloat(finalGrade);
+            const isBelowKkm = !isNaN(finalNum) && finalNum > 0 && finalNum < kkmRapor;
 
             const savedNarasi = window.appData.narasiCache && window.appData.narasiCache[nis] ? window.appData.narasiCache[nis] : { tertinggi: '', terendah: '' };
             const kelasSub = showRaporKelas ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
+            const kkmBadgeRapor = isBelowKkm ? `<div><span class="badge-below-kkm">Di Bawah KKM</span></div>` : '';
 
             html += `
-                <tr data-nis="${nis}">
+                <tr data-nis="${nis}" class="${isBelowKkm ? 'rekap-row-below-kkm' : ''}">
                     <td style="text-align:center;"><input type="checkbox" class="rapor-checkbox" value="${nis}"></td>
                     <td style="font-weight: 500;">${nama}${kelasSub}</td>
-                    <td style="text-align: center; font-weight: bold; color: var(--primary-color);">${finalGrade}</td>
+                    <td style="text-align: center; font-weight: bold; color: ${isBelowKkm ? '#ef4444' : 'var(--primary-color)'};">${finalGrade}${kkmBadgeRapor}</td>
                     <td><textarea class="catatan-input narasi-tinggi" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.tertinggi || ''}</textarea></td>
                     <td><textarea class="catatan-input narasi-rendah" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.terendah || ''}</textarea></td>
                 </tr>
