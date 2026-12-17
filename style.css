@@ -1177,6 +1177,7 @@
     }
 
     #perencanaan-cp .card-header .btn-secondary {
+        flex: 0 0 auto;
         width: auto;
         flex-shrink: 0;
     }
@@ -3621,4 +3622,35 @@
 
     .btn-excel-online:hover {
         filter: brightness(1.08);
+    }
+
+    .atp-edit-group-list {
+        max-height: 380px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding-right: 4px;
+    }
+
+    .atp-edit-group-row {
+        padding: 12px;
+        border-radius: 10px;
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .atp-edit-group-grid {
+        display: grid;
+        grid-template-columns: 110px 1fr 110px;
+        gap: 8px;
+    }
+
+    @media (max-width: 600px) {
+        .atp-edit-group-grid {
+            grid-template-columns: 1fr;
+        }
     }

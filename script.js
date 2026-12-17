@@ -1377,7 +1377,9 @@
                 }
             });
 
-            groups.forEach(group => {
+            window.appData.atpGroups = groups;
+
+            groups.forEach((group, groupIdx) => {
                 const items = group.items;
                 const card = document.createElement('div');
                 const isMulti = items.length > 1;
@@ -1432,7 +1434,9 @@
                     <div class="atp-card-header">
                         <h4>${escapeHtml(headerTitle)}</h4>
                         <div class="atp-card-actions">
-                            <a href="${escapeHtml(actionLink)}" target="_blank" rel="noopener" class="btn-icon" title="Download File Word Modul"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg></a>
+                            ${group.linkFile ? `<a href="${escapeHtml(actionLink)}" target="_blank" rel="noopener" class="btn-icon" title="Download File Word Modul"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg></a>` : ''}
+                            <button class="btn-icon btn-edit" onclick="openEditATPGroup(${groupIdx})" title="Edit Seluruh TP &amp; File Kartu Ini"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg></button>
+                            <button class="btn-icon btn-delete" onclick="konfirmasiHapusATPGroup(${groupIdx})" title="Hapus Seluruh Kartu (${items.length} TP)"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
                         </div>
                     </div>
                     ${previewHTML}
@@ -2527,6 +2531,194 @@
                         renderGridATP();
                         Swal.fire('Terhapus!', 'Data ATP berhasil dihapus secara lokal.', 'success');
                     }
+                }
+            });
+        };
+
+        window.openEditATPGroup = function (groupIdx) {
+            const groups = window.appData.atpGroups || [];
+            const group = groups[groupIdx];
+            if (!group || !group.items || group.items.length === 0) return;
+
+            window.appData.editingATPGroupIdx = groupIdx;
+            const titleEl = document.getElementById('modalEditATPGroupTitle');
+            const listEl = document.getElementById('editGroupAtpItems');
+            const fileEl = document.getElementById('editGroupAtpFile');
+            if (fileEl) fileEl.value = '';
+            if (titleEl) {
+                titleEl.textContent = `Edit Kartu Modul ATP (${group.items[0].kode} – ${group.items[group.items.length - 1].kode} • ${group.items.length} TP)`;
+            }
+            if (listEl) {
+                listEl.innerHTML = group.items.map((atp, idx) => `
+                    <div class="atp-edit-group-row" data-old-kode="${escapeHtml(atp.kode)}">
+                        <div class="atp-edit-group-grid">
+                            <div class="form-group" style="margin:0;">
+                                <label style="font-size:11.5px;">Kode</label>
+                                <input type="text" class="edit-grp-kode" value="${escapeHtml(atp.kode)}" required style="padding:8px;">
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label style="font-size:11.5px;">Materi Pokok</label>
+                                <input type="text" class="edit-grp-materi" value="${escapeHtml(atp.materi || '')}" required style="padding:8px;">
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label style="font-size:11.5px;">Alokasi Waktu</label>
+                                <input type="text" class="edit-grp-waktu" value="${escapeHtml(atp.waktu || '')}" required style="padding:8px;">
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label style="font-size:11.5px;">Tujuan Pembelajaran (TP ${idx + 1})</label>
+                            <textarea class="edit-grp-tp" rows="2" required style="width:100%; padding:8px; border:1px solid var(--border-color); border-radius:8px; font-family:inherit; font-size:13px; resize:vertical;">${escapeHtml(atp.tp || '')}</textarea>
+                        </div>
+                    </div>
+                `).join('');
+            }
+            document.getElementById('modalEditATPGroup')?.classList.add('active');
+        };
+
+        window.closeModalEditATPGroup = function () {
+            document.getElementById('modalEditATPGroup')?.classList.remove('active');
+        };
+
+        function callGasAsync(fnName, ...args) {
+            return new Promise((resolve, reject) => {
+                if (typeof google === 'undefined' || !google.script) {
+                    reject(new Error('GAS tidak tersedia.'));
+                    return;
+                }
+                const runner = google.script.run
+                    .withSuccessHandler(resolve)
+                    .withFailureHandler(reject);
+                runner[fnName](...args);
+            });
+        }
+
+        window.simpanEditATPGroup = async function () {
+            const rows = Array.from(document.querySelectorAll('#editGroupAtpItems .atp-edit-group-row'));
+            if (rows.length === 0) return;
+
+            const updates = [];
+            for (const row of rows) {
+                const oldKode = row.getAttribute('data-old-kode') || '';
+                const kode = row.querySelector('.edit-grp-kode')?.value.trim() || '';
+                const materi = row.querySelector('.edit-grp-materi')?.value.trim() || '';
+                const waktu = row.querySelector('.edit-grp-waktu')?.value.trim() || '';
+                const tp = row.querySelector('.edit-grp-tp')?.value.trim() || '';
+                if (!kode || !materi || !waktu || !tp) {
+                    Swal.fire('Perhatian', 'Semua kolom Kode, Materi Pokok, Alokasi Waktu, dan TP wajib diisi.', 'warning');
+                    return;
+                }
+                updates.push({ oldKode, kode, tp, materi, waktu });
+            }
+
+            const fileInput = document.getElementById('editGroupAtpFile');
+            const file = fileInput && fileInput.files && fileInput.files[0];
+            if (file && file.size > 5 * 1024 * 1024) {
+                Swal.fire('Perhatian', 'Ukuran file tidak boleh lebih dari 5MB.', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('btnSimpanEditATPGroup');
+            const origText = btn ? btn.textContent : '';
+            if (btn) { btn.textContent = 'Menyimpan Perubahan...'; btn.disabled = true; }
+
+            try {
+                const filePayload = file ? await prepareATPFilePayload(file) : null;
+                if (typeof google !== 'undefined' && google.script) {
+                    let batchDone = false;
+                    try {
+                        const res = await callGasAsync('editATPGroup', updates, filePayload);
+                        if (res && res.success) batchDone = true;
+                        else if (res && res.message && !String(res.message).includes('tidak dikenali')) {
+                            throw new Error(res.message);
+                        }
+                    } catch (err) {
+                        if (!String(err && err.message || err).includes('tidak dikenali')) throw err;
+                    }
+
+                    if (!batchDone) {
+                        // Fallback ke editATP satu per satu jika Code.gs versi baru belum di-deploy
+                        let sharedLink = undefined;
+                        for (let i = 0; i < updates.length; i++) {
+                            const u = updates[i];
+                            const payload = { kode: u.kode, tp: u.tp, materi: u.materi, waktu: u.waktu };
+                            if (i === 0 && filePayload) {
+                                payload.fileData = filePayload.fileData;
+                                payload.fileName = filePayload.fileName;
+                                payload.mimeType = filePayload.mimeType;
+                            } else if (sharedLink !== undefined) {
+                                payload.linkFile = sharedLink;
+                            }
+                            const r = await callGasAsync('editATP', u.oldKode, payload);
+                            if (!r || !r.success) throw new Error((r && r.message) || `Gagal memperbarui ${u.oldKode}`);
+                        }
+                    }
+
+                    window.closeModalEditATPGroup();
+                    loadDataATP();
+                    Swal.fire({ icon: 'success', title: 'Berhasil!', text: `${updates.length} TP pada kartu berhasil diperbarui.`, timer: 1600, showConfirmButton: false });
+                } else {
+                    window.closeModalEditATPGroup();
+                    renderGridATP();
+                }
+            } catch (err) {
+                Swal.fire('Gagal', err.message || 'Gagal memperbarui kartu ATP.', 'error');
+            } finally {
+                if (btn) { btn.textContent = origText; btn.disabled = false; }
+            }
+        };
+
+        window.konfirmasiHapusATPGroup = function (groupIdx) {
+            const groups = window.appData.atpGroups || [];
+            const group = groups[groupIdx];
+            if (!group || !group.items || group.items.length === 0) return;
+
+            const kodes = group.items.map(a => String(a.kode || '').trim()).filter(Boolean);
+            Swal.fire({
+                title: `Hapus Seluruh Kartu (${kodes.length} TP)?`,
+                html: `<p style="font-size:13.5px; margin-bottom:6px;">Semua TP dalam kartu ini akan dihapus dari daftar ATP:</p>` +
+                    `<code style="font-size:12px;">${escapeHtml(kodes.join(', '))}</code>`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#3085d6',
+                confirmButtonText: `Ya, Hapus Semua (${kodes.length} TP)`,
+                cancelButtonText: 'Batal'
+            }).then(async (result) => {
+                if (!result.isConfirmed) return;
+                if (typeof google === 'undefined' || !google.script) {
+                    const setK = new Set(kodes);
+                    window.appData.atp = window.appData.atp.filter(a => !setK.has(String(a.kode || '').trim()));
+                    renderGridATP();
+                    if (typeof updateDashboardStats === 'function') updateDashboardStats();
+                    Swal.fire('Terhapus!', 'Kartu ATP berhasil dihapus secara lokal.', 'success');
+                    return;
+                }
+
+                Swal.fire({ title: 'Menghapus Kartu...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                try {
+                    let deletedOk = false;
+                    try {
+                        const res = await callGasAsync('hapusATPBulk', kodes, group.linkFile || '');
+                        if (res && res.success) deletedOk = true;
+                        else if (res && res.message && !String(res.message).includes('tidak dikenali')) {
+                            throw new Error(res.message);
+                        }
+                    } catch (err) {
+                        if (!String(err && err.message || err).includes('tidak dikenali')) throw err;
+                    }
+
+                    if (!deletedOk) {
+                        // Fallback jika Code.gs belum di-deploy versi baru
+                        for (let i = 0; i < kodes.length; i++) {
+                            const r = await callGasAsync('hapusATP', kodes[i]);
+                            if (!r || !r.success) throw new Error((r && r.message) || `Gagal menghapus ${kodes[i]}`);
+                        }
+                    }
+
+                    loadDataATP();
+                    Swal.fire('Terhapus!', `Seluruh ${kodes.length} TP dalam kartu berhasil dihapus.`, 'success');
+                } catch (err) {
+                    Swal.fire('Gagal', err.message || 'Gagal menghapus kartu ATP.', 'error');
                 }
             });
         };

@@ -3507,6 +3507,30 @@
         </div>
     </div>
 
+    <!-- Modal Edit Seluruh Kartu / Modul ATP -->
+    <div class="modal-overlay" id="modalEditATPGroup">
+        <div class="modal-container" style="max-width: 740px;">
+            <div class="modal-header">
+                <h3 id="modalEditATPGroupTitle">Edit Kartu Modul ATP</h3>
+                <button class="modal-close" onclick="closeModalEditATPGroup()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group full-width" style="margin-bottom: 14px; padding: 12px; border-radius: 10px; background: var(--muted-bg); border: 1px solid var(--border-color);">
+                    <label style="font-size: 12.5px;">Ganti File Modul Ajar untuk Kartu Ini (Opsional)</label>
+                    <input type="file" id="editGroupAtpFile" accept=".pdf, .doc, .docx" style="padding: 8px; border: 1px dashed var(--border-color); border-radius: 8px; width: 100%;">
+                    <small style="color: var(--text-muted); font-size: 11.5px; display: block; margin-top: 4px;">
+                        Biarkan kosong jika tidak ingin mengganti file yang sudah terlampir.
+                    </small>
+                </div>
+                <div id="editGroupAtpItems" class="atp-edit-group-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeModalEditATPGroup()">Batal</button>
+                <button class="btn-primary" id="btnSimpanEditATPGroup" onclick="simpanEditATPGroup()">💾 Simpan Semua Perubahan</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal Pengaturan Bobot Nilai -->
     <div class="modal-overlay" id="modalBobot">
         <div class="modal-container" style="max-width: 400px;">
