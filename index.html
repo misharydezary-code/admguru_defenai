@@ -34,12 +34,24 @@
 
 <body>
     <script>
-        // Inline script to prevent theme flickering on load
+        // Inline script to prevent theme and login flickering on load
         (function () {
-            const savedTheme = localStorage.getItem('admguru-theme');
-            if (savedTheme === 'light') {
-                document.body.classList.add('light-mode');
-            }
+            try {
+                const savedTheme = localStorage.getItem('admguru-theme');
+                if (savedTheme === 'light') {
+                    document.body.classList.add('light-mode');
+                }
+                const rawSession = localStorage.getItem('admguru-auth-session');
+                if (rawSession) {
+                    const sess = JSON.parse(rawSession);
+                    if (sess && sess.user && (!sess.expiresAt || Date.now() < sess.expiresAt)) {
+                        document.body.classList.add('session-restoring');
+                        if (sess.mode === 'student') {
+                            document.body.classList.add('student-portal-mode');
+                        }
+                    }
+                }
+            } catch (_e) {}
         })();
     </script>
 

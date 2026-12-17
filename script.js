@@ -10,6 +10,62 @@
     }
     window.escapeHtml = escapeHtml;
 
+    const AUTH_SESSION_KEY = 'admguru-auth-session';
+    const ACTIVE_VIEW_KEY = 'admguru-active-view';
+    const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
+
+    function readSavedAuthSession() {
+        try {
+            const raw = localStorage.getItem(AUTH_SESSION_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.user) return null;
+            if (parsed.expiresAt && Date.now() > parsed.expiresAt) {
+                localStorage.removeItem(AUTH_SESSION_KEY);
+                return null;
+            }
+            return parsed;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    function saveAuthSession(payload) {
+        try {
+            const data = {
+                mode: payload.mode || 'staff',
+                user: payload.user,
+                portalData: payload.portalData || null,
+                studentCreds: payload.studentCreds || null,
+                expiresAt: Date.now() + SESSION_TTL_MS
+            };
+            localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(data));
+        } catch (_e) {}
+    }
+
+    function clearSavedAuthSession() {
+        try {
+            localStorage.removeItem(AUTH_SESSION_KEY);
+            localStorage.removeItem(ACTIVE_VIEW_KEY);
+        } catch (_e) {}
+        document.body.classList.remove('session-restoring');
+    }
+
+    function saveActiveView(targetId) {
+        if (!targetId || targetId === 'portal-siswa') return;
+        try {
+            localStorage.setItem(ACTIVE_VIEW_KEY, String(targetId));
+        } catch (_e) {}
+    }
+
+    function readSavedActiveView() {
+        try {
+            return localStorage.getItem(ACTIVE_VIEW_KEY) || '';
+        } catch (_e) {
+            return '';
+        }
+    }
+
     // Theme logic
     function toggleTheme() {
         const body = document.body;
@@ -341,13 +397,24 @@
                         if (isStudentMode || String(window.appData.currentUser.role || '').toLowerCase() === 'siswa') {
                             window.appData.studentPortal = res.portalData || null;
                             window.appData.studentCreds = { nama: user, nisn: pass, kelas: kelasVal, menu: menuVal };
+                            saveAuthSession({
+                                mode: 'student',
+                                user: window.appData.currentUser,
+                                portalData: window.appData.studentPortal,
+                                studentCreds: window.appData.studentCreds
+                            });
                             window.renderStudentPortalView();
                         } else {
+                            saveAuthSession({
+                                mode: 'staff',
+                                user: window.appData.currentUser
+                            });
                             // Muat data sekolah hanya setelah Admin/Guru berhasil login
                             initApp();
                         }
 
                         setTimeout(() => {
+                            document.body.classList.remove('session-restoring');
                             loginWrapper.style.display = 'none';
                             mainApp.style.display = 'flex';
                             if (!isStudentMode && typeof window.fetchDataAnalitik === 'function') {
@@ -438,6 +505,50 @@
             }
         };
 
+        function performClientLogout() {
+            const lw = document.getElementById('login-wrapper');
+            const ma = document.getElementById('main-app');
+            clearSavedAuthSession();
+            if (lw && ma) {
+                document.body.classList.remove('student-portal-mode');
+                ma.style.display = 'none';
+                lw.style.display = 'flex';
+                lw.classList.remove('hidden');
+
+                const userInput = document.getElementById('login-username');
+                const passInput = document.getElementById('login-password');
+                const toggleBtn = document.getElementById('btn-toggle-login-pass');
+                const kelasSelect = document.getElementById('login-student-kelas');
+                const menuSelect = document.getElementById('login-student-menu');
+                const namaSelect = document.getElementById('login-student-nama');
+                if (userInput) userInput.value = '';
+                if (passInput) {
+                    passInput.value = '';
+                    passInput.type = 'password';
+                }
+                if (toggleBtn) {
+                    toggleBtn.textContent = '👁️';
+                    toggleBtn.title = 'Tampilkan Password';
+                }
+                if (kelasSelect) kelasSelect.value = '';
+                if (menuSelect) menuSelect.value = '';
+                if (namaSelect) namaSelect.value = '';
+
+                window.appData.currentUser = null;
+                window.appData.studentPortal = null;
+                window.appData.studentCreds = null;
+                window.appData.studentDirectory = null;
+                window.appData.siswa = [];
+                window.appData.nilaiData = [];
+                window.appData.currentScores = {};
+                window.appData.narasiCache = {};
+
+                if (window.appData.loginMode === 'student') {
+                    window.setLoginMode('student');
+                }
+            }
+        }
+
         // Global logout function
         window.logout = function () {
             Swal.fire({
@@ -451,47 +562,7 @@
                 cancelButtonText: 'Batal'
             }).then((result) => {
                 if (result.isConfirmed) {
-                    const loginWrapper = document.getElementById('login-wrapper');
-                    const mainApp = document.getElementById('main-app');
-
-                    if (loginWrapper && mainApp) {
-                        document.body.classList.remove('student-portal-mode');
-                        mainApp.style.display = 'none';
-                        loginWrapper.style.display = 'flex';
-                        loginWrapper.classList.remove('hidden');
-
-                        const userInput = document.getElementById('login-username');
-                        const passInput = document.getElementById('login-password');
-                        const toggleBtn = document.getElementById('btn-toggle-login-pass');
-                        const kelasSelect = document.getElementById('login-student-kelas');
-                        const menuSelect = document.getElementById('login-student-menu');
-                        const namaSelect = document.getElementById('login-student-nama');
-                        if (userInput) userInput.value = '';
-                        if (passInput) {
-                            passInput.value = '';
-                            passInput.type = 'password';
-                        }
-                        if (toggleBtn) {
-                            toggleBtn.textContent = '👁️';
-                            toggleBtn.title = 'Tampilkan Password';
-                        }
-                        if (kelasSelect) kelasSelect.value = '';
-                        if (menuSelect) menuSelect.value = '';
-                        if (namaSelect) namaSelect.value = '';
-
-                        window.appData.currentUser = null;
-                        window.appData.studentPortal = null;
-                        window.appData.studentCreds = null;
-                        window.appData.studentDirectory = null;
-                        window.appData.siswa = [];
-                        window.appData.nilaiData = [];
-                        window.appData.currentScores = {};
-                        window.appData.narasiCache = {};
-
-                        if (window.appData.loginMode === 'student') {
-                            window.setLoginMode('student');
-                        }
-                    }
+                    performClientLogout();
                 }
             });
         };
@@ -547,6 +618,7 @@
                 const targetSection = document.getElementById(targetId);
                 if (targetSection) {
                     targetSection.classList.add('active');
+                    saveActiveView(targetId);
 
                     if (targetId === 'analitik-progress') {
                         if (typeof initAnalitikFilters === 'function') {
@@ -590,6 +662,77 @@
                 }
             });
         });
+
+        // 1B. RESTORE SESSION SAAT HALAMAN DI-REFRESH
+        (function restoreSessionOnReload() {
+            const sess = readSavedAuthSession();
+            if (!sess || !loginWrapper || !mainApp) {
+                clearSavedAuthSession();
+                return;
+            }
+
+            window.appData.currentUser = sess.user;
+            loginWrapper.classList.add('hidden');
+            loginWrapper.style.display = 'none';
+            mainApp.style.display = 'flex';
+            document.body.classList.remove('session-restoring');
+
+            applyUserRoleAccess(sess.user);
+
+            const isStudentSess = sess.mode === 'student' || String(sess.user.role || '').toLowerCase() === 'siswa';
+            if (isStudentSess) {
+                window.appData.studentPortal = sess.portalData || null;
+                window.appData.studentCreds = sess.studentCreds || null;
+                if (window.appData.studentPortal) {
+                    window.renderStudentPortalView();
+                }
+                if (typeof google !== 'undefined' && google.script && sess.studentCreds && sess.studentCreds.nama && sess.studentCreds.nisn) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            if (res && res.success) {
+                                window.appData.currentUser = res.user;
+                                window.appData.studentPortal = res.portalData;
+                                saveAuthSession({
+                                    mode: 'student',
+                                    user: res.user,
+                                    portalData: res.portalData,
+                                    studentCreds: sess.studentCreds
+                                });
+                                window.renderStudentPortalView();
+                            } else if (res && res.success === false) {
+                                performClientLogout();
+                                if (res.message) Swal.fire('Sesi Berakhir', res.message, 'info');
+                            }
+                        })
+                        .withFailureHandler(() => {})
+                        .verifyStudentLogin(sess.studentCreds.nama, sess.studentCreds.nisn, sess.studentCreds.kelas || '', sess.studentCreds.menu || '');
+                }
+            } else {
+                const savedView = readSavedActiveView();
+                const isAdmin = String(sess.user.role || '').toLowerCase() === 'admin';
+                if (savedView && savedView !== 'portal-siswa' && (savedView !== 'pengaturan' || isAdmin)) {
+                    const savedSection = document.getElementById(savedView);
+                    const savedNav = document.querySelector(`.nav-item[data-target="${savedView}"]`);
+                    if (savedSection && savedNav) {
+                        navItems.forEach(nav => nav.classList.remove('active'));
+                        savedNav.classList.add('active');
+                        viewSections.forEach(sec => sec.classList.remove('active'));
+                        savedSection.classList.add('active');
+                        if (savedView === 'guru-wali' && typeof initGuruWaliView === 'function') {
+                            initGuruWaliView();
+                        } else if (savedView === 'pengaturan' && typeof loadUserData === 'function') {
+                            loadUserData();
+                        } else if (savedView === 'analitik-progress' && typeof initAnalitikFilters === 'function') {
+                            setTimeout(() => initAnalitikFilters(), 250);
+                        }
+                    }
+                }
+                initApp();
+                if (typeof window.fetchDataAnalitik === 'function') {
+                    window.fetchDataAnalitik(true);
+                }
+            }
+        })();
 
         // Pagination Event Listeners
         const btnPrev = document.getElementById('datasiswa-prev');
@@ -5858,6 +6001,12 @@
                     if (res && res.success) {
                         window.appData.currentUser = res.user;
                         window.appData.studentPortal = res.portalData;
+                        saveAuthSession({
+                            mode: 'student',
+                            user: res.user,
+                            portalData: res.portalData,
+                            studentCreds: creds
+                        });
                         window.renderStudentPortalView();
                         Swal.fire({ icon: 'success', title: 'Diperbarui', timer: 1200, showConfirmButton: false });
                     } else {

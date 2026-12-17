@@ -3700,3 +3700,11 @@
         color: #818cf8;
         border: 1px solid rgba(129, 140, 248, 0.35);
     }
+
+    body.session-restoring #login-wrapper {
+        display: none !important;
+    }
+
+    body.session-restoring #main-app {
+        display: flex !important;
+    }
