@@ -3225,6 +3225,17 @@
             return [];
         }
 
+        function compareStudentNames(a, b) {
+            const na = String((a && (a.nama !== undefined ? a.nama : a['Nama Siswa'])) || '').trim();
+            const nb = String((b && (b.nama !== undefined ? b.nama : b['Nama Siswa'])) || '').trim();
+            const cmp = na.localeCompare(nb, 'id', { sensitivity: 'base' });
+            if (cmp !== 0) return cmp;
+            const ka = String((a && (a.kelas !== undefined ? a.kelas : a['Kelas'])) || '').trim();
+            const kb = String((b && (b.kelas !== undefined ? b.kelas : b['Kelas'])) || '').trim();
+            return ka.localeCompare(kb, 'id', { sensitivity: 'base' });
+        }
+        window.compareStudentNames = compareStudentNames;
+
         function normalizeKelasKey(val) {
             return String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
         }
@@ -3503,6 +3514,7 @@
                 }
             });
 
+            parsedSiswa.sort(compareStudentNames);
             window.appData.siswa = parsedSiswa;
             // Urutkan kelas secara alfabetis
             window.appData.kelasList = Array.from(uniqueKelas).sort();
@@ -5319,8 +5331,10 @@
         // ==========================================
 
         function getSiswaByKelas(kelas) {
-            if (!kelas) return (window.appData.siswa || []).slice();
-            return (window.appData.siswa || []).filter(s => matchesKelasFilter(s.kelas, kelas));
+            const base = !kelas
+                ? (window.appData.siswa || []).slice()
+                : (window.appData.siswa || []).filter(s => matchesKelasFilter(s.kelas, kelas));
+            return base.sort(compareStudentNames);
         }
         window.getSiswaByKelas = getSiswaByKelas;
 
@@ -6400,7 +6414,7 @@
 
             // Jika data diberikan (dari fetch baru), update appData dan reset halaman
             if (data) {
-                window.appData.currentRekap = data;
+                window.appData.currentRekap = data.slice().sort(compareStudentNames);
                 window.appData.rekapPage = 1;
             }
 
@@ -6939,14 +6953,7 @@
                     String(s.nis || '').toLowerCase().includes(search)
                 );
             }
-            const multiClass = (!kelas || isAggregateKelasSelection(kelas) || Boolean(menu));
-            list.sort((a, b) => {
-                if (multiClass) {
-                    const cmpK = String(a.kelas || '').localeCompare(String(b.kelas || ''));
-                    if (cmpK !== 0) return cmpK;
-                }
-                return String(a.nama || '').localeCompare(String(b.nama || ''));
-            });
+            list.sort(compareStudentNames);
             return list;
         }
 
@@ -10040,6 +10047,12 @@
             }
             return true;
         });
+
+        if (sheetName !== 'Wali_Jurnal_Kelompok') {
+            filtered.sort((a, b) => (typeof window.compareStudentNames === 'function'
+                ? window.compareStudentNames(a, b)
+                : String(a['Nama Siswa'] || '').localeCompare(String(b['Nama Siswa'] || ''), 'id')));
+        }
 
         const countEl = countElId ? document.getElementById(countElId) : null;
         if (countEl) {
