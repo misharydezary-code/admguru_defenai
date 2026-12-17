@@ -1104,6 +1104,9 @@
                 window.setLoginMode('staff');
             }
 
+            if (typeof window.renderSettingsKKMMapelGrid === 'function') {
+                window.renderSettingsKKMMapelGrid();
+            }
             if (typeof window.syncBobotInputsUI === 'function') {
                 window.syncBobotInputsUI();
             }
@@ -1316,6 +1319,9 @@
 
             if (typeof populateAtpMapelAndFaseSelects === 'function') {
                 populateAtpMapelAndFaseSelects();
+            }
+            if (typeof window.renderSettingsKKMMapelGrid === 'function') {
+                window.renderSettingsKKMMapelGrid();
             }
 
             // Set default ke Bahasa Indonesia jika ada
@@ -3556,18 +3562,39 @@
             const siswaList = window.appData.siswa || [];
             const atpList = window.appData.atp || [];
             const nilaiList = window.appData.nilaiData || [];
-            const kkmVal = p['KKM'] !== undefined && p['KKM'] !== '' && !isNaN(parseFloat(p['KKM'])) ? parseFloat(p['KKM']) : 75;
             const bobot = typeof getBobotConfig === 'function' ? getBobotConfig() : { f: 30, m: 40, s: 30 };
+
+            // Dropdown Mapel Dashboard & Hitung KKM efektif
+            const mapelSelect = document.getElementById('dash-mapel-select');
+            const uniqueMapels = Array.from(new Set(nilaiList.map(d => String(d.mapel || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id'));
+            if (mapelSelect) {
+                const prevVal = mapelSelect.value;
+                mapelSelect.innerHTML = '<option value="">Semua Mata Pelajaran</option>';
+                uniqueMapels.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.textContent = m;
+                    mapelSelect.appendChild(opt);
+                });
+                if (prevVal && uniqueMapels.includes(prevVal)) {
+                    mapelSelect.value = prevVal;
+                }
+            }
+            const selectedMapel = mapelSelect ? mapelSelect.value : '';
+            const kkmVal = typeof window.getKKMForMapel === 'function'
+                ? window.getKKMForMapel(selectedMapel)
+                : (p['KKM'] !== undefined && p['KKM'] !== '' && !isNaN(parseFloat(p['KKM'])) ? parseFloat(p['KKM']) : 75);
 
             // 1. System Badges
             const badgesEl = document.getElementById('dash-system-badges');
             if (badgesEl) {
                 const loginSiswaStatus = String(p['Login Siswa Aktif'] || 'Nonaktif').trim();
                 const isStudentOn = ['aktif', 'true', 'ya', '1'].includes(loginSiswaStatus.toLowerCase());
+                const kkmLabelText = selectedMapel ? `🎯 KKM ${escapeHtml(selectedMapel)}: ${kkmVal}` : `🎯 KKM Default: ${kkmVal}`;
                 badgesEl.innerHTML = `
                     <span class="dash-sys-pill">📅 ${escapeHtml(p['Semester'] || '1 / Ganjil')}</span>
                     <span class="dash-sys-pill">🗓️ ${escapeHtml(p['Tahun Pelajaran'] || '2026-2027')}</span>
-                    <span class="dash-sys-pill">🎯 KKM: ${kkmVal}</span>
+                    <span class="dash-sys-pill">${kkmLabelText}</span>
                     <span class="dash-sys-pill">⚖️ Bobot: ${bobot.f}% / ${bobot.m}% / ${bobot.s}%</span>
                     <span class="dash-sys-pill">🎓 Login Siswa: <strong style="color:${isStudentOn ? '#10b981' : '#94a3b8'};">${isStudentOn ? 'Aktif' : 'Nonaktif'}</strong></span>
                 `;
@@ -3657,23 +3684,7 @@
                 }
             }
 
-            // 4. Dropdown Mapel Dashboard & Hitung Rekap Nilai per Kelas
-            const mapelSelect = document.getElementById('dash-mapel-select');
-            const uniqueMapels = Array.from(new Set(nilaiList.map(d => String(d.mapel || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id'));
-            if (mapelSelect) {
-                const prevVal = mapelSelect.value;
-                mapelSelect.innerHTML = '<option value="">Semua Mata Pelajaran</option>';
-                uniqueMapels.forEach(m => {
-                    const opt = document.createElement('option');
-                    opt.value = m;
-                    opt.textContent = m;
-                    mapelSelect.appendChild(opt);
-                });
-                if (prevVal && uniqueMapels.includes(prevVal)) {
-                    mapelSelect.value = prevVal;
-                }
-            }
-            const selectedMapel = mapelSelect ? mapelSelect.value : '';
+            // 4. Rekap Nilai per Kelas (mengikuti KKM masing-masing mapel)
             const targetMapels = selectedMapel ? [selectedMapel] : uniqueMapels;
 
             const classSummaryRows = [];
@@ -3695,7 +3706,7 @@
 
                 if (typeof computeStudentRekap === 'function' && targetMapels.length > 0) {
                     classStudents.forEach(stu => {
-                        let stuFinalSum = 0, stuFinalCnt = 0;
+                        let stuFinalSum = 0, stuFinalCnt = 0, stuKkmSum = 0;
                         targetMapels.forEach(mp => {
                             const r = computeStudentRekap(stu, mp);
                             if (r.avgF !== null) { sumF += r.avgF; cntF++; }
@@ -3703,14 +3714,16 @@
                             if (r.avgS !== null) { sumS += r.avgS; cntS++; }
                             if (r.finalGradeNum !== null) {
                                 stuFinalSum += r.finalGradeNum;
+                                stuKkmSum += (typeof window.getKKMForMapel === 'function' ? window.getKKMForMapel(mp) : kkmVal);
                                 stuFinalCnt++;
                             }
                         });
                         if (stuFinalCnt > 0) {
                             const stuFinal = stuFinalSum / stuFinalCnt;
+                            const stuEffKkm = stuKkmSum / stuFinalCnt;
                             sumFinal += stuFinal;
                             cntFinal++;
-                            if (stuFinal >= kkmVal) tuntasCount++;
+                            if (stuFinal >= stuEffKkm) tuntasCount++;
                         }
                     });
                 }
@@ -5634,8 +5647,10 @@
                 });
                 const initialRataNum = count > 0 ? (sum / count) : null;
                 const initialRata = initialRataNum !== null ? initialRataNum.toFixed(1) : '0.0';
-                const pSet = window.appData.pengaturan || {};
-                const kkmBuku = (pSet['KKM'] !== undefined && pSet['KKM'] !== '' && !isNaN(parseFloat(pSet['KKM']))) ? parseFloat(pSet['KKM']) : 75;
+                const activeMapelBuku = document.getElementById('nilai-mapel')?.value || '';
+                const kkmBuku = typeof window.getKKMForMapel === 'function'
+                    ? window.getKKMForMapel(activeMapelBuku)
+                    : 75;
                 const isRataBelowKkm = initialRataNum !== null && initialRataNum < kkmBuku;
 
                 const kelasSub = isAggregateKelasSelection(kelas)
@@ -5695,8 +5710,10 @@
                     const badge = tr.querySelector('.rata-rata-badge');
                     if (badge) {
                         badge.textContent = rata;
-                        const pSet = window.appData.pengaturan || {};
-                        const kkmLive = (pSet['KKM'] !== undefined && pSet['KKM'] !== '' && !isNaN(parseFloat(pSet['KKM']))) ? parseFloat(pSet['KKM']) : 75;
+                        const activeMapelLive = document.getElementById('nilai-mapel')?.value || '';
+                        const kkmLive = typeof window.getKKMForMapel === 'function'
+                            ? window.getKKMForMapel(activeMapelLive)
+                            : 75;
                         badge.style.color = (rataNum !== null && rataNum < kkmLive) ? '#ef4444' : 'var(--primary-color)';
                     }
                 });
@@ -5894,10 +5911,29 @@
                 if (kkmRaw !== undefined && String(kkmRaw).trim() !== '') {
                     const kkmNum = parseFloat(kkmRaw);
                     if (isNaN(kkmNum) || kkmNum < 0 || kkmNum > 100) {
-                        Swal.fire('Peringatan', 'Nilai KKM / KKTP harus berada di antara 0 sampai 100.', 'warning');
+                        Swal.fire('Peringatan', 'Nilai KKM / KKTP Default harus berada di antara 0 sampai 100.', 'warning');
                         return;
                     }
                 }
+
+                // Kumpulkan KKM per Mata Pelajaran (jika diisi)
+                const kkmMapObj = {};
+                const kkmInputs = document.querySelectorAll('#setting-kkm-mapel-grid .setting-kkm-mapel-input');
+                for (let idx = 0; idx < kkmInputs.length; idx++) {
+                    const inp = kkmInputs[idx];
+                    const mapelName = inp.getAttribute('data-mapel') || '';
+                    const valStr = String(inp.value || '').trim();
+                    if (valStr !== '' && mapelName) {
+                        const num = parseFloat(valStr);
+                        if (isNaN(num) || num < 0 || num > 100) {
+                            Swal.fire('Peringatan', `Nilai KKM untuk "${mapelName}" harus berada di antara 0 sampai 100.`, 'warning');
+                            inp.focus();
+                            return;
+                        }
+                        kkmMapObj[mapelName] = num;
+                    }
+                }
+                dataPengaturan['KKM Mapel'] = JSON.stringify(kkmMapObj);
 
                 // Validasi bobot jika diisi di Pengaturan
                 const bfRaw = dataPengaturan['Bobot Formatif'];
@@ -5974,12 +6010,14 @@
                     ${user.prestasi ? `<span>&bull;</span><span><strong>Prestasi:</strong> ${escapeHtml(user.prestasi)}</span>` : ''}
                 `;
             }
-            const kkmVal = settings['KKM'] !== undefined && settings['KKM'] !== '' ? parseFloat(settings['KKM']) : 75;
+            const kkmVal = typeof window.getKKMForMapel === 'function'
+                ? window.getKKMForMapel('', settings)
+                : (settings['KKM'] !== undefined && settings['KKM'] !== '' ? parseFloat(settings['KKM']) : 75);
             if (rightEl) {
                 rightEl.innerHTML = `
                     <div><strong>Semester:</strong> ${escapeHtml(settings['Semester'] || '1 / Ganjil')}</div>
                     <div><strong>Tahun Pelajaran:</strong> ${escapeHtml(settings['Tahun Pelajaran'] || '2026-2027')}</div>
-                    <div><strong>KKM / KKTP:</strong> ${isNaN(kkmVal) ? '-' : kkmVal}</div>
+                    <div><strong>KKM Default:</strong> ${isNaN(kkmVal) ? '-' : kkmVal}</div>
                 `;
             }
 
@@ -6055,7 +6093,11 @@
                     finalNum = vw > 0 ? (((avgF || 0) * bF + (avgM || 0) * bM + (avgS || 0) * bS) / vw) : 0;
                 }
 
-                return { no: idx + 1, mapel: mapelName, avgF, tpScores, maxTp, avgM, avgS, finalNum };
+                const mapelKkm = typeof window.getKKMForMapel === 'function'
+                    ? window.getKKMForMapel(mapelName, settings)
+                    : kkmVal;
+
+                return { no: idx + 1, mapel: mapelName, kkm: mapelKkm, avgF, tpScores, maxTp, avgM, avgS, finalNum };
             });
 
             let maxTpGlobal = 5;
@@ -6091,6 +6133,7 @@
                 } else {
                     const detailMap = portal.detailAsesmen || {};
                     tbody.innerHTML = mapelRows.map(r => {
+                        const rowKkm = (r.kkm !== undefined && r.kkm !== null && !isNaN(r.kkm)) ? r.kkm : kkmVal;
                         const tpCells = showRincianTP
                             ? Array.from({ length: maxTpGlobal }, (_, j) => {
                                 const val = r.tpScores[j];
@@ -6098,12 +6141,12 @@
                                 const detTip = detList.length > 0
                                     ? detList.map(d => `${d.tipe}: ${d.nilai ?? '-'}`).join(' | ')
                                     : '';
-                                const cls = (!isNaN(kkmVal) && val !== null && val < kkmVal) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
+                                const cls = (!isNaN(rowKkm) && val !== null && val < rowKkm) ? 'rekap-col-tp rekap-below-kkm' : 'rekap-col-tp';
                                 return `<td class="${cls}" title="${escapeHtml(detTip)}">${fmt(val)}${detList.length > 1 ? `<div style="font-size:10px; color:var(--text-muted);">${detList.length} tipe</div>` : ''}</td>`;
                             }).join('')
                             : '';
 
-                        const isBelow = (!isNaN(kkmVal) && r.finalNum !== null && r.finalNum < kkmVal);
+                        const isBelow = (!isNaN(rowKkm) && r.finalNum !== null && r.finalNum < rowKkm);
                         const statusHtml = r.finalNum === null
                             ? '<span style="color:var(--text-muted);">-</span>'
                             : (isBelow
@@ -6113,7 +6156,7 @@
                         return `
                             <tr>
                                 <td style="text-align:center;">${r.no}</td>
-                                <td style="font-weight:600;">${escapeHtml(r.mapel)}</td>
+                                <td style="font-weight:600;">${escapeHtml(r.mapel)}<div style="font-size:11px; font-weight:400; color:var(--text-muted);">KKM: ${isNaN(rowKkm) ? '-' : rowKkm}</div></td>
                                 <td class="rekap-col-score">${fmt(r.avgF)}</td>
                                 ${tpCells}
                                 <td class="rekap-col-score">${fmt(r.avgM)}</td>
@@ -6127,13 +6170,16 @@
             }
 
             // KPIs
-            const validFinals = mapelRows.map(r => r.finalNum).filter(v => v !== null && !isNaN(v));
-            const overallAvg = validFinals.length > 0 ? validFinals.reduce((a, b) => a + b, 0) / validFinals.length : null;
-            const passedCount = validFinals.filter(v => isNaN(kkmVal) || v >= kkmVal).length;
+            const validRows = mapelRows.filter(r => r.finalNum !== null && !isNaN(r.finalNum));
+            const overallAvg = validRows.length > 0 ? validRows.reduce((a, b) => a + b.finalNum, 0) / validRows.length : null;
+            const passedCount = validRows.filter(r => {
+                const rowKkm = (r.kkm !== undefined && r.kkm !== null && !isNaN(r.kkm)) ? r.kkm : kkmVal;
+                return isNaN(rowKkm) || r.finalNum >= rowKkm;
+            }).length;
             if (document.getElementById('student-kpi-mapel')) document.getElementById('student-kpi-mapel').textContent = mapelList.length;
             if (document.getElementById('student-kpi-rata')) document.getElementById('student-kpi-rata').textContent = overallAvg !== null ? overallAvg.toFixed(1) : '-';
             if (document.getElementById('student-kpi-kkm')) {
-                document.getElementById('student-kpi-kkm').textContent = validFinals.length > 0 ? `${passedCount} / ${validFinals.length} Tuntas` : '-';
+                document.getElementById('student-kpi-kkm').textContent = validRows.length > 0 ? `${passedCount} / ${validRows.length} Tuntas` : '-';
             }
 
             // Narasi Card
@@ -6593,6 +6639,78 @@
         }
         window.getBobotConfig = getBobotConfig;
 
+        function parseKKMMapObj(raw) {
+            if (!raw) return {};
+            if (typeof raw === 'object' && !Array.isArray(raw)) return { ...raw };
+            try {
+                const parsed = JSON.parse(String(raw));
+                return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+            } catch (_e) {
+                return {};
+            }
+        }
+
+        function getKKMMap(settingsObj) {
+            const p = settingsObj || window.appData.pengaturan || {};
+            return parseKKMMapObj(p['KKM Mapel']);
+        }
+        window.getKKMMap = getKKMMap;
+
+        function findCustomKKMEntry(mapel, settingsObj) {
+            const target = String(mapel || '').trim().toLowerCase();
+            if (!target) return null;
+            const kkmMap = getKKMMap(settingsObj);
+            for (const key in kkmMap) {
+                if (String(key || '').trim().toLowerCase() === target) {
+                    const num = parseFloat(kkmMap[key]);
+                    if (!isNaN(num) && num >= 0 && num <= 100) {
+                        return { key, value: num };
+                    }
+                }
+            }
+            return null;
+        }
+
+        function getKKMForMapel(mapel, settingsObj) {
+            const p = settingsObj || window.appData.pengaturan || {};
+            const defRaw = p['KKM'];
+            const defParsed = (defRaw !== undefined && defRaw !== '' && !isNaN(parseFloat(defRaw))) ? parseFloat(defRaw) : 75;
+            const entry = findCustomKKMEntry(mapel, p);
+            return entry ? entry.value : defParsed;
+        }
+        window.getKKMForMapel = getKKMForMapel;
+
+        window.renderSettingsKKMMapelGrid = function () {
+            const grid = document.getElementById('setting-kkm-mapel-grid');
+            if (!grid) return;
+            const kkmMap = getKKMMap();
+            const mapelSet = new Map();
+            const addMapel = (m) => {
+                const clean = String(m || '').trim();
+                if (clean && !mapelSet.has(clean.toLowerCase())) mapelSet.set(clean.toLowerCase(), clean);
+            };
+            Object.keys(window.appData.parsedCP || {}).forEach(addMapel);
+            (window.appData.nilaiData || []).forEach(d => addMapel(d.mapel));
+            Object.keys(kkmMap).forEach(addMapel);
+
+            const mapels = Array.from(mapelSet.values()).sort((a, b) => a.localeCompare(b, 'id'));
+            if (mapels.length === 0) {
+                grid.innerHTML = '<div style="font-size:12px; color:var(--text-muted);">Daftar mata pelajaran belum dimuat.</div>';
+                return;
+            }
+            const defKkm = getKKMForMapel('');
+            grid.innerHTML = mapels.map(m => {
+                const custom = findCustomKKMEntry(m);
+                const valAttr = custom ? `value="${escapeHtml(String(custom.value))}"` : '';
+                return `
+                    <div style="display:flex; flex-direction:column; gap:4px; padding:8px 10px; border:1px solid var(--border-color); border-radius:8px; background:var(--muted-bg);">
+                        <span style="font-size:12px; font-weight:600; color:var(--text-main);" title="${escapeHtml(m)}">${escapeHtml(m)}</span>
+                        <input type="number" class="setting-kkm-mapel-input" data-mapel="${escapeHtml(m)}" min="0" max="100" step="any" placeholder="Default (${defKkm})" ${valAttr} style="padding:6px 8px; font-size:12.5px;">
+                    </div>
+                `;
+            }).join('');
+        };
+
         function isSameNisValue(nisA, nisB) {
             const a = String(nisA === null || nisA === undefined ? '' : nisA).trim();
             const b = String(nisB === null || nisB === undefined ? '' : nisB).trim();
@@ -6941,9 +7059,10 @@
         }
         window.computeStudentRekap = computeStudentRekap;
 
-        function getRekapMetaConfig() {
+        function getRekapMetaConfig(mapel) {
             const p = window.appData.pengaturan || {};
             const bobot = getBobotConfig();
+            const customEntry = findCustomKKMEntry(mapel, p);
             return {
                 kopInstansi: p['Kop Instansi'] || '',
                 namaSekolah: p['Nama Sekolah'] || 'Nama Sekolah',
@@ -6951,7 +7070,8 @@
                 telpSekolah: p['Telp Sekolah'] || '',
                 semester: p['Semester'] || '1 / Ganjil',
                 tahunPelajaran: p['Tahun Pelajaran'] || '2026-2027',
-                kkm: p['KKM'] !== undefined && p['KKM'] !== '' ? parseFloat(p['KKM']) : 75,
+                kkm: getKKMForMapel(mapel, p),
+                hasCustomKkm: Boolean(customEntry),
                 labelNama: p['Label Nama Siswa'] || 'Nama Santri',
                 labelPSAS: p['Label Sumatif Semester'] || 'PSAS',
                 bobot
@@ -7045,34 +7165,84 @@
                 Swal.fire('Akses Terbatas', 'Pengaturan KKM hanya dapat diubah oleh Administrator.', 'warning');
                 return;
             }
-            const curKkm = (window.appData.pengaturan && window.appData.pengaturan['KKM'] !== undefined && window.appData.pengaturan['KKM'] !== '')
-                ? window.appData.pengaturan['KKM']
-                : '75';
+            const activeMapel = (document.getElementById('rekap-nilai-mapel')?.value || '').trim();
+            const curDefaultKkm = getKKMForMapel('');
+            const curCustom = activeMapel ? findCustomKKMEntry(activeMapel) : null;
+
+            const htmlBody = activeMapel
+                ? `
+                    <div style="text-align:left; display:flex; flex-direction:column; gap:10px;">
+                        <p style="font-size:12.5px; color:#64748b; margin:0;">Anda dapat memberi nilai KKM khusus untuk <b>${escapeHtml(activeMapel)}</b> yang berbeda dari mapel lain.</p>
+                        <div>
+                            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">KKM Khusus: ${escapeHtml(activeMapel)}</label>
+                            <input type="number" id="swal-kkm-mapel" class="swal2-input" style="margin:0; width:100%;" min="0" max="100" step="any" placeholder="Kosongkan agar ikut Default (${curDefaultKkm})" value="${curCustom ? curCustom.value : ''}">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">KKM Default (Untuk Mapel Lain)</label>
+                            <input type="number" id="swal-kkm-default" class="swal2-input" style="margin:0; width:100%;" min="0" max="100" step="any" value="${curDefaultKkm}">
+                        </div>
+                    </div>`
+                : `
+                    <div style="text-align:left; display:flex; flex-direction:column; gap:10px;">
+                        <p style="font-size:12.5px; color:#64748b; margin:0;">Pilih Mata Pelajaran di filter Rekap Nilai terlebih dahulu jika ingin mengatur KKM khusus per mapel, atau atur KKM Default di bawah.</p>
+                        <div>
+                            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">KKM Default (Umum)</label>
+                            <input type="number" id="swal-kkm-default" class="swal2-input" style="margin:0; width:100%;" min="0" max="100" step="any" value="${curDefaultKkm}">
+                        </div>
+                    </div>`;
 
             Swal.fire({
                 title: 'Atur Nilai KKM / KKTP',
-                html: '<p style="font-size:13px; color:#64748b; margin-bottom:8px;">Santri dengan nilai di bawah batas KKM akan otomatis ditandai merah pada Rekap Nilai, Rapor, dan Excel.</p>',
-                input: 'number',
-                inputValue: curKkm,
-                inputAttributes: { min: 0, max: 100, step: 'any' },
+                html: htmlBody,
                 showCancelButton: true,
                 confirmButtonText: 'Simpan KKM',
                 cancelButtonText: 'Batal',
-                inputValidator: (value) => {
-                    const num = parseFloat(value);
-                    if (value === '' || isNaN(num) || num < 0 || num > 100) {
-                        return 'Masukkan angka KKM yang valid antara 0 sampai 100.';
+                preConfirm: () => {
+                    const defRaw = document.getElementById('swal-kkm-default')?.value ?? '';
+                    const defNum = parseFloat(defRaw);
+                    if (defRaw === '' || isNaN(defNum) || defNum < 0 || defNum > 100) {
+                        Swal.showValidationMessage('KKM Default harus angka valid antara 0 sampai 100.');
+                        return false;
                     }
-                    return null;
+                    let mapelVal = null;
+                    if (activeMapel) {
+                        const mRaw = String(document.getElementById('swal-kkm-mapel')?.value ?? '').trim();
+                        if (mRaw !== '') {
+                            const mNum = parseFloat(mRaw);
+                            if (isNaN(mNum) || mNum < 0 || mNum > 100) {
+                                Swal.showValidationMessage(`KKM untuk "${activeMapel}" harus angka antara 0 sampai 100.`);
+                                return false;
+                            }
+                            mapelVal = mNum;
+                        }
+                    }
+                    return { defNum, mapelVal };
                 }
             }).then((result) => {
-                if (!result.isConfirmed) return;
-                const newKkmStr = String(parseFloat(result.value));
+                if (!result.isConfirmed || !result.value) return;
+                const { defNum, mapelVal } = result.value;
+                const nextKkmMap = getKKMMap();
+                if (activeMapel) {
+                    // Hapus key lama case-insensitive sebelum menulis key kanonik
+                    Object.keys(nextKkmMap).forEach(k => {
+                        if (String(k || '').trim().toLowerCase() === activeMapel.toLowerCase()) delete nextKkmMap[k];
+                    });
+                    if (mapelVal !== null) {
+                        nextKkmMap[activeMapel] = mapelVal;
+                    }
+                }
+                const payload = {
+                    'KKM': String(defNum),
+                    'KKM Mapel': JSON.stringify(nextKkmMap)
+                };
+
                 const applyKkmLocally = () => {
                     window.appData.pengaturan = window.appData.pengaturan || {};
-                    window.appData.pengaturan['KKM'] = newKkmStr;
+                    window.appData.pengaturan['KKM'] = payload['KKM'];
+                    window.appData.pengaturan['KKM Mapel'] = payload['KKM Mapel'];
                     const settingInput = document.getElementById('setting-KKM');
-                    if (settingInput) settingInput.value = newKkmStr;
+                    if (settingInput) settingInput.value = payload['KKM'];
+                    if (typeof window.renderSettingsKKMMapelGrid === 'function') window.renderSettingsKKMMapelGrid();
                     if (typeof updateDashboardStats === 'function') updateDashboardStats();
                     renderRekapNilaiTable();
                     if (typeof window.renderRaporTable === 'function') window.renderRaporTable();
@@ -7087,7 +7257,10 @@
                             Swal.close();
                             if (res && res.success) {
                                 applyKkmLocally();
-                                Swal.fire({ icon: 'success', title: 'Berhasil!', text: `KKM berhasil diatur menjadi ${newKkmStr}.`, timer: 1500, showConfirmButton: false });
+                                const infoMsg = (activeMapel && mapelVal !== null)
+                                    ? `KKM ${activeMapel} diatur menjadi ${mapelVal} (Default: ${defNum}).`
+                                    : `KKM Default diatur menjadi ${defNum}.`;
+                                Swal.fire({ icon: 'success', title: 'Berhasil!', text: infoMsg, timer: 1600, showConfirmButton: false });
                             } else {
                                 Swal.fire('Gagal', (res && res.message) || 'Gagal menyimpan KKM.', 'error');
                             }
@@ -7096,7 +7269,7 @@
                             Swal.close();
                             Swal.fire('Error', 'Gagal menghubungi server.', 'error');
                         })
-                        .simpanPengaturan({ 'KKM': newKkmStr });
+                        .simpanPengaturan(payload);
                 } else {
                     applyKkmLocally();
                 }
@@ -7175,7 +7348,7 @@
             return `${names[0]} (+${names.length - 1} lainnya)`;
         }
 
-        function renderRekapStatsSummary(stats, kkmVal) {
+        function renderRekapStatsSummary(stats, kkmVal, metaInfo) {
             const container = document.getElementById('rekap-stats-summary');
             if (!container) return;
 
@@ -7187,6 +7360,9 @@
 
             const isAdmin = String(window.appData.currentUser?.role || '').toLowerCase() === 'admin';
             const kkmText = (kkmVal !== null && !isNaN(kkmVal)) ? formatScoreDisplay(kkmVal) : '-';
+            const kkmScopeBadge = metaInfo && metaInfo.hasCustomKkm
+                ? `<span style="font-size:10.5px; color:var(--primary-color); font-weight:600;">(Khusus ${escapeHtml(metaInfo.mapel || 'Mapel')})</span>`
+                : `<span style="font-size:10.5px; color:var(--text-muted);">(Default)</span>`;
             const highText = stats.highestVal !== null ? formatScoreDisplay(stats.highestVal) : '-';
             const lowText = stats.lowestVal !== null ? formatScoreDisplay(stats.lowestVal) : '-';
             const highNames = escapeHtml(formatStatNamesSummary(stats.highestNames));
@@ -7202,7 +7378,7 @@
                         <span>🎯 KKM Berlaku</span>
                         ${isAdmin ? `<button type="button" class="rekap-kkm-action-btn" onclick="openAdminKKMModal()">Ubah</button>` : ''}
                     </div>
-                    <div class="rekap-stat-value">${kkmText}</div>
+                    <div class="rekap-stat-value">${kkmText} ${kkmScopeBadge}</div>
                     <div class="rekap-stat-sub">Dinilai: ${stats.assessedCount} / ${stats.totalStudents} santri</div>
                 </div>
                 <div class="rekap-stat-card stat-top" title="${highTitle}">
@@ -7244,7 +7420,7 @@
             const search = document.getElementById('rekap-nilai-search')?.value.toLowerCase().trim();
 
             updateLabelBobot();
-            const meta = getRekapMetaConfig();
+            const meta = getRekapMetaConfig(mapel);
 
             if (!kelas || !mapel) {
                 if (kopPreview) kopPreview.style.display = 'none';
@@ -7286,7 +7462,7 @@
             const kkmVal = isNaN(meta.kkm) ? null : meta.kkm;
             const rekapStats = computeRekapStats(rows, kkmVal);
             dataset.stats = rekapStats;
-            renderRekapStatsSummary(rekapStats, kkmVal);
+            renderRekapStatsSummary(rekapStats, kkmVal, { mapel, hasCustomKkm: meta.hasCustomKkm });
 
             const displayRows = (window.appData.rekapFilterBelowKkmOnly && kkmVal !== null)
                 ? rows.filter(r => r.finalGradeNum !== null && r.finalGradeNum < kkmVal)
@@ -9144,7 +9320,9 @@
         let html = '';
         const showRaporKelas = typeof window.isAggregateKelasSelection === 'function' && window.isAggregateKelasSelection(kelas);
         const pRapor = window.appData.pengaturan || {};
-        const kkmRapor = (pRapor['KKM'] !== undefined && pRapor['KKM'] !== '' && !isNaN(parseFloat(pRapor['KKM']))) ? parseFloat(pRapor['KKM']) : 75;
+        const kkmRapor = typeof window.getKKMForMapel === 'function'
+            ? window.getKKMForMapel(mapel, pRapor)
+            : ((pRapor['KKM'] !== undefined && pRapor['KKM'] !== '' && !isNaN(parseFloat(pRapor['KKM']))) ? parseFloat(pRapor['KKM']) : 75);
         paginatedData.forEach((s, i) => {
             const nis = s.nis;
             const nama = s.nama;

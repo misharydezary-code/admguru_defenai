@@ -1699,7 +1699,7 @@
                                     <input type="text" id="setting-Tahun Pelajaran" placeholder="2026-2027">
                                 </div>
                                 <div class="form-group">
-                                    <label>KKM / KKTP</label>
+                                    <label>KKM / KKTP Default (Umum)</label>
                                     <input type="number" id="setting-KKM" min="0" max="100" step="any" placeholder="75">
                                 </div>
                                 <div class="form-group">
@@ -1716,6 +1716,12 @@
                                         <option value="PSAT">PSAT</option>
                                         <option value="Sumatif Semester">Sumatif Semester</option>
                                     </select>
+                                </div>
+
+                                <div class="form-group full-width" id="setting-kkm-mapel-section">
+                                    <label>KKM Khusus per Mata Pelajaran (Opsional)</label>
+                                    <div id="setting-kkm-mapel-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px; margin-top: 6px;"></div>
+                                    <small style="display:block; margin-top:6px; color:var(--text-light); font-size:12px;">Kosongkan kotak suatu mata pelajaran jika ingin mengikuti nilai KKM Default.</small>
                                 </div>
 
                                 <div class="form-group">
