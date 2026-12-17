@@ -4590,49 +4590,59 @@
         window.appData.atpPickerContext = 'buku-nilai';
         window.appData.atpPickerSelectedCodes = new Set();
 
-        function populateATPPickerFilterOptions() {
+        function populateATPPickerFaseOptions() {
             const list = window.appData.atp || [];
-
-            const selMapel = document.getElementById('atpPickerMapel');
-            if (selMapel) {
-                const mapelCounts = {};
-                list.forEach(a => {
-                    const m = String(a.mapel || '').trim();
-                    if (m) mapelCounts[m] = (mapelCounts[m] || 0) + 1;
-                });
-                const allMapels = Array.from(new Set([...getAvailableMapelList(), ...Object.keys(mapelCounts)])).sort((a, b) => a.localeCompare(b, 'id'));
-                selMapel.innerHTML = `<option value="">Semua Mapel (${list.length} TP)</option>`;
-                allMapels.forEach(m => {
-                    const cnt = mapelCounts[m] || 0;
-                    const opt = document.createElement('option');
-                    opt.value = m;
-                    opt.textContent = cnt > 0 ? `${m} (${cnt})` : m;
-                    selMapel.appendChild(opt);
-                });
-            }
-
             const selFase = document.getElementById('atpPickerFase');
-            if (selFase) {
-                const fases = getAvailableFaseFilterList();
-                selFase.innerHTML = `<option value="">Semua Fase / Kelas</option>`;
-                fases.forEach(f => {
-                    const opt = document.createElement('option');
-                    opt.value = f;
-                    opt.textContent = f;
-                    selFase.appendChild(opt);
-                });
-            }
+            if (!selFase) return;
 
+            const pickerMapel = (document.getElementById('atpPickerMapel')?.value || '').trim().toLowerCase();
+            const mapelScoped = pickerMapel
+                ? list.filter(a => String(a.mapel || '').trim().toLowerCase() === pickerMapel)
+                : list;
+
+            const prevFase = selFase.value;
+            const fases = getAvailableFaseFilterList();
+            selFase.innerHTML = `<option value="">Semua Fase / Kelas (${mapelScoped.length} TP)</option>`;
+
+            fases.forEach(f => {
+                const cnt = mapelScoped.filter(a => matchesAtpFaseFilter(a.fase, f)).length;
+                if (pickerMapel && cnt === 0) return;
+                const opt = document.createElement('option');
+                opt.value = f;
+                opt.textContent = cnt > 0 ? `${f} (${cnt})` : f;
+                selFase.appendChild(opt);
+            });
+
+            if (prevFase && Array.from(selFase.options).some(o => o.value === prevFase)) {
+                selFase.value = prevFase;
+            } else {
+                selFase.value = '';
+            }
+        }
+
+        function populateATPPickerMateriOptions() {
+            const list = window.appData.atp || [];
             const sel = document.getElementById('atpPickerMateri');
             if (!sel) return;
-            sel.innerHTML = `<option value="">Semua Materi / ATP (${list.length} TP)</option>`;
 
-            // Kelompok berdasarkan prefix Kode (misal 11.x, 10.x)
+            const pickerMapel = (document.getElementById('atpPickerMapel')?.value || '').trim().toLowerCase();
+            const pickerFase = (document.getElementById('atpPickerFase')?.value || '').trim();
+            const prevVal = sel.value;
+
+            const scopedList = list.filter(a => {
+                if (pickerMapel && String(a.mapel || '').trim().toLowerCase() !== pickerMapel) return false;
+                if (pickerFase && !matchesAtpFaseFilter(a.fase, pickerFase)) return false;
+                return true;
+            });
+
+            sel.innerHTML = `<option value="">Semua Materi / ATP (${scopedList.length} TP)</option>`;
+
+            // Kelompok berdasarkan prefix Kode (misal 11.x, 10.x) hanya dari item yang sesuai filter Mapel & Fase
             const prefixGroups = {};
             const rootMateriGroups = {};
             const exactMateriCounts = {};
 
-            list.forEach(a => {
+            scopedList.forEach(a => {
                 const kodeStr = String(a.kode || '').trim();
                 const pm = kodeStr.match(/^(\d+)\.\d+$/);
                 if (pm) {
@@ -4671,7 +4681,49 @@
                 opt.textContent = `${mat} (${exactMateriCounts[mat]})`;
                 sel.appendChild(opt);
             });
+
+            if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) {
+                sel.value = prevVal;
+            } else {
+                sel.value = '';
+            }
         }
+
+        function populateATPPickerFilterOptions() {
+            const list = window.appData.atp || [];
+
+            const selMapel = document.getElementById('atpPickerMapel');
+            if (selMapel) {
+                const mapelCounts = {};
+                list.forEach(a => {
+                    const m = String(a.mapel || '').trim();
+                    if (m) mapelCounts[m] = (mapelCounts[m] || 0) + 1;
+                });
+                const allMapels = Array.from(new Set([...getAvailableMapelList(), ...Object.keys(mapelCounts)])).sort((a, b) => a.localeCompare(b, 'id'));
+                selMapel.innerHTML = `<option value="">Semua Mapel (${list.length} TP)</option>`;
+                allMapels.forEach(m => {
+                    const cnt = mapelCounts[m] || 0;
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.textContent = cnt > 0 ? `${m} (${cnt})` : m;
+                    selMapel.appendChild(opt);
+                });
+            }
+
+            populateATPPickerFaseOptions();
+            populateATPPickerMateriOptions();
+        }
+
+        window.handleATPPickerMapelChange = function () {
+            populateATPPickerFaseOptions();
+            populateATPPickerMateriOptions();
+            window.renderATPPickerList();
+        };
+
+        window.handleATPPickerFaseChange = function () {
+            populateATPPickerMateriOptions();
+            window.renderATPPickerList();
+        };
 
         function getFilteredATPPickerItems() {
             const list = window.appData.atp || [];
@@ -4809,10 +4861,20 @@
 
             if (window.appData.atpPickerContext !== 'jurnal') {
                 const activeMapel = (document.getElementById('nilai-mapel')?.value || '').trim();
+                const activeKelas = (document.getElementById('nilai-kelas')?.value || '').trim();
                 const pickerMapelSel = document.getElementById('atpPickerMapel');
+                const pickerFaseSel = document.getElementById('atpPickerFase');
                 if (activeMapel && pickerMapelSel && (window.appData.atp || []).some(a => String(a.mapel || '').trim().toLowerCase() === activeMapel.toLowerCase())) {
                     setSelectValueEnsuringOption(pickerMapelSel, activeMapel);
                 }
+                populateATPPickerFaseOptions();
+                if (activeKelas && pickerFaseSel && typeof normalizeFaseOption === 'function') {
+                    const guessedFase = normalizeFaseOption(activeKelas, true);
+                    if (guessedFase && Array.from(pickerFaseSel.options).some(o => o.value === guessedFase)) {
+                        pickerFaseSel.value = guessedFase;
+                    }
+                }
+                populateATPPickerMateriOptions();
             }
 
             if (window.appData.atpPickerContext === 'jurnal') {
