@@ -3072,6 +3072,21 @@
             return [];
         }
 
+        function normalizeKelasKey(val) {
+            return String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        }
+
+        function isSameAsesmenCategory(a, b) {
+            const norm = (v) => {
+                const c = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                if (c.includes('bab') || c.includes('lingkupmateri')) return 'sumatif_bab';
+                if (c.includes('semester') || c === 'psas' || c === 'sas' || c === 'pas' || c === 'pat') return 'sumatif_semester';
+                if (c.includes('formatif')) return 'formatif';
+                return c;
+            };
+            return norm(a) === norm(b);
+        }
+
         function buildNilaiSignature(list) {
             if (!Array.isArray(list) || list.length === 0) return '0';
             return list.map(d => {
@@ -3118,9 +3133,9 @@
 
             const existing = Array.isArray(window.appData.nilaiData) ? window.appData.nilaiData : [];
             const kept = existing.filter(d => !(
-                String(d.kelas || '').trim() === k &&
-                String(d.mapel || '').trim() === m &&
-                String(d.asesmen || '').trim() === a
+                normalizeKelasKey(d.kelas) === normalizeKelasKey(k) &&
+                String(d.mapel || '').trim().toLowerCase() === m.toLowerCase() &&
+                isSameAsesmenCategory(d.asesmen, a)
             ));
 
             const nowIso = new Date().toISOString();
@@ -4852,11 +4867,15 @@
             const arraySiswa = [];
             const studentNames = {};
             let hasValidData = false;
+            let skippedEmptyNis = 0;
             const hasAnyDetailConfig = (window.appData.currentTPAssessments || []).some(arr => Array.isArray(arr) && arr.length > 0);
 
             siswaList.forEach(s => {
                 const nis = String(s.nis || '').trim();
-                if (!nis) return;
+                if (!nis) {
+                    skippedEmptyNis++;
+                    return;
+                }
                 const nama = s.nama || '';
                 studentNames[nis] = nama;
 
@@ -4882,7 +4901,10 @@
             });
 
             if (arraySiswa.length === 0) {
-                Swal.fire('Peringatan', 'Tidak ada daftar siswa untuk disimpan.', 'warning');
+                const msg = skippedEmptyNis > 0
+                    ? 'Siswa pada kelas ini belum memiliki NIS di Data Siswa. Harap lengkapi NIS terlebih dahulu agar nilai dapat disimpan.'
+                    : 'Tidak ada daftar siswa untuk disimpan.';
+                Swal.fire('Peringatan', msg, 'warning');
                 return;
             }
 
@@ -5062,7 +5084,8 @@
 
         function getSiswaByKelas(kelas) {
             if (!kelas) return window.appData.siswa;
-            return window.appData.siswa.filter(s => s.kelas === kelas);
+            const targetKey = normalizeKelasKey(kelas);
+            return (window.appData.siswa || []).filter(s => normalizeKelasKey(s.kelas) === targetKey);
         }
 
         // 0. Render untuk Data Siswa
@@ -5448,23 +5471,27 @@
             window.appData.currentDetailScores = {};
 
             if (window.appData.nilaiData && window.appData.nilaiData.length > 0) {
+                const kelasKey = normalizeKelasKey(kelas);
+                const mapelKey = String(mapel || '').trim().toLowerCase();
+
                 // Find all rows matching the criteria
                 const matches = window.appData.nilaiData.filter(d =>
-                    (d.kelas || '').trim() === (kelas || '').trim() &&
-                    (d.mapel || '').trim() === (mapel || '').trim() &&
-                    (d.asesmen || '').trim() === (asesmen || '').trim()
+                    normalizeKelasKey(d.kelas) === kelasKey &&
+                    String(d.mapel || '').trim().toLowerCase() === mapelKey &&
+                    isSameAsesmenCategory(d.asesmen, asesmen)
                 );
+
+                const parseDescStr = (str) => str.split(' | ').map(p => {
+                    const splitPoint = p.indexOf(': ');
+                    return splitPoint > -1 ? p.substring(splitPoint + 2) : p;
+                });
 
                 if (matches.length > 0) {
                     // Ambil deskripsi TP dari baris terakhir (paling baru)
                     const lastMatch = matches[matches.length - 1];
                     const deskripsiStr = lastMatch.deskripsiTP || '';
                     if (deskripsiStr) {
-                        const parts = deskripsiStr.split(' | ');
-                        const newTps = parts.map(p => {
-                            const splitPoint = p.indexOf(': ');
-                            return splitPoint > -1 ? p.substring(splitPoint + 2) : p;
-                        });
+                        const newTps = parseDescStr(deskripsiStr);
                         window.appData.currentTPs = newTps.length > 0 ? newTps : [''];
                     }
 
@@ -5475,8 +5502,22 @@
 
                     console.log("Synced UI with data from backend!");
                 } else {
-                    // No data found, reset to 1 empty TP
-                    window.appData.currentTPs = [''];
+                    // Kelas baru belum punya nilai untuk mapel/asesmen ini: warisi daftar TP dari kelas/asesmen lain untuk mapel yang sama
+                    const sameMapelAses = window.appData.nilaiData.filter(d =>
+                        String(d.mapel || '').trim().toLowerCase() === mapelKey &&
+                        isSameAsesmenCategory(d.asesmen, asesmen) &&
+                        String(d.deskripsiTP || '').trim() !== ''
+                    );
+                    const sameMapelAny = sameMapelAses.length > 0 ? sameMapelAses : window.appData.nilaiData.filter(d =>
+                        String(d.mapel || '').trim().toLowerCase() === mapelKey &&
+                        String(d.deskripsiTP || '').trim() !== ''
+                    );
+                    if (sameMapelAny.length > 0) {
+                        const inherited = parseDescStr(sameMapelAny[sameMapelAny.length - 1].deskripsiTP || '');
+                        window.appData.currentTPs = inherited.length > 0 ? inherited : [''];
+                    } else {
+                        window.appData.currentTPs = [''];
+                    }
                 }
             } else {
                 window.appData.currentTPs = [''];
@@ -6277,7 +6318,7 @@
             (window.appData.nilaiData || []).forEach(d => {
                 const dMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                 if (dMapel !== cleanMapel) return;
-                if (cleanKelas && cleanKelas !== 'Semua Kelas' && String(d.kelas || '').trim() !== cleanKelas) return;
+                if (cleanKelas && cleanKelas !== 'Semua Kelas' && normalizeKelasKey(d.kelas) !== normalizeKelasKey(cleanKelas)) return;
 
                 const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                 if (ases.includes('bab') || ases.includes('lingkupmateri')) {
@@ -6460,7 +6501,7 @@
                             sumF += avg; countF++;
                         } else if (isSumatifBab) {
                             sumM += avg; countM++;
-                        } else if (ases.includes('semester')) {
+                        } else if (ases.includes('semester') || ases === 'psas' || ases === 'sas' || ases === 'pas' || ases === 'pat') {
                             sumS += avg; countS++;
                         }
                     }
