@@ -899,7 +899,7 @@
                 'Link Logo', 'Link Background Image', 'Judul Aplikasi', 'Sub Judul Aplikasi',
                 'Nama Sekolah', 'Alamat Sekolah', 'Kop Instansi', 'Telp Sekolah',
                 'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
-                'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
+                'ID Folder Drive', 'Storage Provider', 'Semester', 'Tahun Pelajaran', 'KKM',
                 'Label Nama Siswa', 'Label Sumatif Semester',
                 'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                 'Login Siswa Aktif', 'Password Login Siswa',
@@ -926,6 +926,9 @@
 
             if (typeof window.syncBobotInputsUI === 'function') {
                 window.syncBobotInputsUI();
+            }
+            if (typeof window.toggleStorageProviderUI === 'function') {
+                window.toggleStorageProviderUI();
             }
             if (typeof updateDashboardStats === 'function') {
                 updateDashboardStats();
@@ -1170,12 +1173,20 @@
         }
 
         window.openDriveStorageFolder = function () {
-            const rawFolder = String((window.appData.pengaturan && window.appData.pengaturan['ID Folder Drive']) || '').trim();
+            const p = window.appData.pengaturan || {};
+            const provider = String(p['Storage Provider'] || 'Google Drive').trim().toLowerCase();
+            if (provider.includes('onedrive')) {
+                const odFolderUrl = String(p['OneDrive Folder URL'] || '').trim();
+                window.open(odFolderUrl || 'https://onedrive.live.com/', '_blank', 'noopener');
+                return;
+            }
+
+            const rawFolder = String(p['ID Folder Drive'] || '').trim();
             if (!rawFolder) {
                 Swal.fire({
                     icon: 'info',
-                    title: 'Folder Drive Belum Diatur',
-                    text: 'Isi ID Folder Drive terlebih dahulu di menu Pengaturan Admin agar tombol ini bisa langsung membuka folder penyimpanan Anda.'
+                    title: 'Folder Penyimpanan Belum Diatur',
+                    text: 'Isi ID Folder Google Drive atau hubungkan Microsoft OneDrive terlebih dahulu di menu Pengaturan Admin.'
                 });
                 return;
             }
@@ -1186,18 +1197,56 @@
             window.open(folderUrl, '_blank', 'noopener');
         };
 
+        window.downloadOneDriveFile = function (itemId, fallbackWebUrl, fileName) {
+            if (!itemId || typeof google === 'undefined' || !google.script) {
+                if (fallbackWebUrl) window.open(fallbackWebUrl, '_blank', 'noopener');
+                return;
+            }
+            Swal.fire({ title: 'Menyiapkan Unduhan...', text: fileName || 'Mengambil file dari OneDrive', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (res && res.success && res.downloadUrl) {
+                        const a = document.createElement('a');
+                        a.href = res.downloadUrl;
+                        if (res.name || fileName) a.download = res.name || fileName;
+                        a.target = '_blank';
+                        a.rel = 'noopener';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                    } else if (fallbackWebUrl) {
+                        window.open(fallbackWebUrl, '_blank', 'noopener');
+                    } else {
+                        Swal.fire('Gagal', (res && res.message) || 'Gagal mengunduh file dari OneDrive.', 'error');
+                    }
+                })
+                .withFailureHandler(() => {
+                    Swal.close();
+                    if (fallbackWebUrl) window.open(fallbackWebUrl, '_blank', 'noopener');
+                })
+                .getOneDriveDownloadUrl(itemId);
+        };
+
         function parseDriveFileMeta(linkFile) {
             const raw = String(linkFile || '').trim();
-            if (!raw) return { fileId: '', fileName: '', ext: '', downloadUrl: '', previewUrl: '', viewUrl: '' };
+            if (!raw) return { provider: '', fileId: '', odId: '', fileName: '', ext: '', downloadUrl: '', previewUrl: '', viewUrl: '', isOneDrive: false };
 
             let fileName = '';
-            const hashMatch = raw.match(/#name=([^&]+)/i);
+            const hashMatch = raw.match(/[#&]name=([^&]+)/i);
             if (hashMatch && hashMatch[1]) {
                 try { fileName = decodeURIComponent(hashMatch[1]); } catch (_e) { fileName = hashMatch[1]; }
             }
 
+            let odId = '';
+            const odMatch = raw.match(/[#&]odid=([^&]+)/i);
+            if (odMatch && odMatch[1]) {
+                try { odId = decodeURIComponent(odMatch[1]); } catch (_e) { odId = odMatch[1]; }
+            }
+
             const baseNoHash = raw.split('#')[0];
-            const idMatch = baseNoHash.match(/\/d\/([a-zA-Z0-9_-]+)/) || baseNoHash.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            const isOneDrive = Boolean(odId) || /(1drv\.ms|onedrive\.live\.com|sharepoint\.com)/i.test(baseNoHash);
+            const idMatch = !isOneDrive ? (baseNoHash.match(/\/d\/([a-zA-Z0-9_-]+)/) || baseNoHash.match(/[?&]id=([a-zA-Z0-9_-]+)/)) : null;
             const fileId = idMatch ? idMatch[1] : '';
 
             let ext = '';
@@ -1210,10 +1259,32 @@
                 ext = 'docx';
             } else if (/\.doc(\?|$)/i.test(baseNoHash)) {
                 ext = 'doc';
+            } else if (/\.xlsx(\?|$)/i.test(baseNoHash)) {
+                ext = 'xlsx';
+            }
+
+            if (isOneDrive) {
+                const dlFallback = baseNoHash.includes('sharepoint.com')
+                    ? (baseNoHash + (baseNoHash.includes('?') ? '&download=1' : '?download=1'))
+                    : baseNoHash;
+                return {
+                    provider: 'onedrive',
+                    isOneDrive: true,
+                    fileId: '',
+                    odId: odId,
+                    fileName: fileName,
+                    ext: ext,
+                    downloadUrl: dlFallback,
+                    previewUrl: baseNoHash,
+                    viewUrl: baseNoHash
+                };
             }
 
             return {
+                provider: 'gdrive',
+                isOneDrive: false,
                 fileId: fileId,
+                odId: '',
                 fileName: fileName,
                 ext: ext,
                 downloadUrl: fileId ? `https://drive.google.com/uc?export=download&id=${fileId}` : baseNoHash,
@@ -1227,12 +1298,36 @@
                 return `<div class="atp-card-preview"><div class="atp-no-file"><svg width="40" height="40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>Tidak ada file</div></div>`;
             }
             const meta = parseDriveFileMeta(linkFile);
-            if (meta.ext === 'pdf') {
+            if (!meta.isOneDrive && meta.ext === 'pdf') {
                 return `<div class="atp-card-preview"><iframe src="${escapeHtml(meta.previewUrl)}" loading="lazy"></iframe></div>`;
             }
 
             const dispName = meta.fileName || fallbackLabel || 'Dokumen Modul Ajar (Word)';
             const isDocx = meta.ext === 'docx';
+
+            if (meta.isOneDrive) {
+                const onlineBtnText = meta.ext === 'pdf' ? '🌐 Buka PDF (OneDrive)' : '🌐 Buka di Word Online';
+                const dlBtnHtml = meta.odId
+                    ? `<button type="button" class="btn-word-download" onclick="downloadOneDriveFile('${escapeHtml(meta.odId)}', '${escapeHtml(meta.viewUrl)}', '${escapeHtml(dispName)}')">📥 Download .docx</button>`
+                    : `<a href="${escapeHtml(meta.downloadUrl)}" target="_blank" rel="noopener" class="btn-word-download">📥 Download</a>`;
+                return `
+                    <div class="atp-word-file-box">
+                        <div class="atp-word-file-info">
+                            <span class="atp-word-icon">☁️</span>
+                            <div style="min-width:0; flex:1;">
+                                <div class="atp-word-filename" title="${escapeHtml(dispName)}">${escapeHtml(dispName)}</div>
+                                <div class="atp-word-sub">Tersimpan di Microsoft OneDrive • Buka di Word Online atau Download .docx</div>
+                            </div>
+                        </div>
+                        <div class="atp-word-file-actions">
+                            <a href="${escapeHtml(meta.viewUrl)}" target="_blank" rel="noopener" class="btn-word-online">${onlineBtnText}</a>
+                            ${dlBtnHtml}
+                            <button type="button" class="btn-word-drive" onclick="openDriveStorageFolder()" title="Buka folder OneDrive">📁</button>
+                        </div>
+                    </div>
+                `;
+            }
+
             const btnText = isDocx ? '📥 Download .docx (MS Word)' : '📥 Download File Word (MS Word)';
             const hasFolderId = Boolean(window.appData.pengaturan && String(window.appData.pengaturan['ID Folder Drive'] || '').trim());
             const folderBtnHtml = hasFolderId
@@ -1272,7 +1367,7 @@
             window.appData.atp.forEach(atp => {
                 const rawLink = String(atp.linkFile || '').trim();
                 const meta = parseDriveFileMeta(rawLink);
-                const groupKey = rawLink ? (meta.fileId ? 'drive:' + meta.fileId : 'url:' + rawLink) : '';
+                const groupKey = rawLink ? (meta.odId ? 'od:' + meta.odId : (meta.fileId ? 'drive:' + meta.fileId : 'url:' + rawLink)) : '';
                 if (groupKey && groupMap[groupKey]) {
                     groupMap[groupKey].items.push(atp);
                 } else {
@@ -1827,20 +1922,285 @@
             handleATPFileAutoParse(f);
         });
 
-        async function wrapHtmlWordAsDocxBase64(htmlText) {
+        async function convertHtmlWordToNativeDocxBase64(htmlText) {
             if (typeof JSZip === 'undefined') {
                 throw new Error('Library JSZip belum dimuat untuk konversi .docx.');
             }
             const cleanHtml = String(htmlText || '').replace(/^\uFEFF/, '');
+            const dom = new DOMParser().parseFromString(cleanHtml, 'text/html');
             const zip = new JSZip();
+
+            const escXml = (s) => String(s || '')
+                .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&apos;');
+
+            const mediaEntries = []; // { rId, fileName, ext, mime, base64 }
+            const usedExts = new Set();
+
+            const registerDataImage = (src) => {
+                const m = String(src || '').match(/^data:image\/(png|jpeg|jpg|gif);base64,(.+)$/i);
+                if (!m) return null;
+                let ext = m[1].toLowerCase();
+                if (ext === 'jpeg') ext = 'jpg';
+                const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+                usedExts.add(ext);
+                const idx = mediaEntries.length + 1;
+                const rId = `rIdImg${idx}`;
+                const fileName = `image${idx}.${ext}`;
+                mediaEntries.push({ rId, fileName, ext, mime, base64: m[2].replace(/\s+/g, '') });
+                zip.file(`word/media/${fileName}`, m[2].replace(/\s+/g, ''), { base64: true });
+                return { rId, idx };
+            };
+
+            const buildImageRunXml = (imgInfo) => {
+                const cx = 4200000; // ~11.6 cm
+                const cy = 2400000;
+                return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
+                    `<wp:extent cx="${cx}" cy="${cy}"/>` +
+                    `<wp:docPr id="${imgInfo.idx}" name="Picture ${imgInfo.idx}"/>` +
+                    `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+                    `<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+                    `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+                    `<pic:nvPicPr><pic:cNvPr id="${imgInfo.idx}" name="Picture ${imgInfo.idx}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+                    `<pic:blipFill><a:blip r:embed="${imgInfo.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+                    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+                    `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+            };
+
+            const collectInlineRuns = (node, state) => {
+                const runs = [];
+                if (!node) return runs;
+                if (node.nodeType === 3) {
+                    const txt = String(node.nodeValue || '').replace(/\s+/g, ' ');
+                    if (txt && !(txt === ' ' && state.skipSpace)) {
+                        const rPrParts = [];
+                        if (state.bold) rPrParts.push('<w:b/>');
+                        if (state.italic) rPrParts.push('<w:i/>');
+                        if (state.underline) rPrParts.push('<w:u w:val="single"/>');
+                        if (state.color) rPrParts.push(`<w:color w:val="${state.color}"/>`);
+                        if (state.sz) rPrParts.push(`<w:sz w:val="${state.sz}"/><w:szCs w:val="${state.sz}"/>`);
+                        const rPr = rPrParts.length ? `<w:rPr>${rPrParts.join('')}</w:rPr>` : '';
+                        runs.push(`<w:r>${rPr}<w:t xml:space="preserve">${escXml(txt)}</w:t></w:r>`);
+                    }
+                    return runs;
+                }
+                if (node.nodeType !== 1) return runs;
+                const tag = String(node.tagName || '').toUpperCase();
+                if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'HEAD') return runs;
+                if (tag === 'BR') {
+                    runs.push('<w:r><w:br/></w:r>');
+                    return runs;
+                }
+                if (tag === 'IMG') {
+                    const info = registerDataImage(node.getAttribute('src'));
+                    if (info) runs.push(buildImageRunXml(info));
+                    return runs;
+                }
+                const nextState = {
+                    bold: state.bold || tag === 'STRONG' || tag === 'B' || tag === 'TH',
+                    italic: state.italic || tag === 'EM' || tag === 'I',
+                    underline: state.underline || tag === 'U',
+                    color: state.color,
+                    sz: state.sz,
+                    skipSpace: false
+                };
+                Array.from(node.childNodes || []).forEach(ch => {
+                    runs.push(...collectInlineRuns(ch, nextState));
+                });
+                return runs;
+            };
+
+            const buildParagraphXml = (nodeOrText, opts = {}) => {
+                const pPrParts = [];
+                if (opts.style) pPrParts.push(`<w:pStyle w:val="${opts.style}"/>`);
+                if (opts.keepNext) pPrParts.push('<w:keepNext/>');
+                if (opts.indentLeft) pPrParts.push(`<w:ind w:left="${opts.indentLeft}"${opts.hanging ? ` w:hanging="${opts.hanging}"` : ''}/>`);
+                if (opts.spacingBefore !== undefined || opts.spacingAfter !== undefined) {
+                    pPrParts.push(`<w:spacing${opts.spacingBefore !== undefined ? ` w:before="${opts.spacingBefore}"` : ''}${opts.spacingAfter !== undefined ? ` w:after="${opts.spacingAfter}"` : ''}/>`);
+                }
+                if (opts.jc) pPrParts.push(`<w:jc w:val="${opts.jc}"/>`);
+                const pPr = pPrParts.length ? `<w:pPr>${pPrParts.join('')}</w:pPr>` : '';
+
+                let runs = [];
+                if (typeof nodeOrText === 'string') {
+                    if (nodeOrText) {
+                        runs.push(`<w:r><w:t xml:space="preserve">${escXml(nodeOrText)}</w:t></w:r>`);
+                    }
+                } else {
+                    if (opts.prefixText) {
+                        runs.push(`<w:r>${opts.prefixBold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${escXml(opts.prefixText)}</w:t></w:r>`);
+                    }
+                    runs.push(...collectInlineRuns(nodeOrText, { bold: !!opts.bold, italic: false, underline: false, color: opts.color || '', sz: opts.sz || '' }));
+                }
+                return `<w:p>${pPr}${runs.join('')}</w:p>`;
+            };
+
+            const buildTableXml = (tblNode) => {
+                const trNodes = Array.from(tblNode.querySelectorAll(':scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr'));
+                if (trNodes.length === 0) return '';
+
+                let maxCols = 0;
+                trNodes.forEach(tr => {
+                    let spanSum = 0;
+                    Array.from(tr.children || []).forEach(c => {
+                        if (c.tagName === 'TD' || c.tagName === 'TH') {
+                            spanSum += parseInt(c.getAttribute('colspan') || '1', 10) || 1;
+                        }
+                    });
+                    if (spanSum > maxCols) maxCols = spanSum;
+                });
+                if (maxCols <= 0) return '';
+
+                const usableWidth = 9638; // A4 minus 2cm margins
+                const colWidth = Math.max(600, Math.floor(usableWidth / maxCols));
+                const gridCols = Array.from({ length: maxCols }, () => `<w:gridCol w:w="${colWidth}"/>`).join('');
+
+                const rowsXml = trNodes.map((tr, rIdx) => {
+                    const cells = Array.from(tr.children || []).filter(c => c.tagName === 'TD' || c.tagName === 'TH');
+                    if (cells.length === 0) return '';
+                    const isHeaderRow = rIdx === 0 || cells.every(c => c.tagName === 'TH') || tr.parentElement?.tagName === 'THEAD';
+
+                    const cellsXml = cells.map(cell => {
+                        const isTh = cell.tagName === 'TH' || isHeaderRow;
+                        const span = parseInt(cell.getAttribute('colspan') || '1', 10) || 1;
+                        const tcW = colWidth * span;
+                        const tcPrParts = [`<w:tcW w:w="${tcW}" w:type="dxa"/>`];
+                        if (span > 1) tcPrParts.push(`<w:gridSpan w:val="${span}"/>`);
+                        if (isTh) tcPrParts.push('<w:shd w:val="clear" w:color="auto" w:fill="E0F2FE"/>');
+                        tcPrParts.push('<w:vAlign w:val="top"/>');
+
+                        const cellBlocks = [];
+                        const childEls = Array.from(cell.children || []).filter(ch => ['P', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'DIV'].includes(ch.tagName));
+                        if (childEls.length > 0 && !cell.querySelector('table')) {
+                            childEls.forEach(ch => {
+                                if (ch.tagName === 'UL' || ch.tagName === 'OL') {
+                                    Array.from(ch.children || []).forEach((li, liIdx) => {
+                                        if (li.tagName === 'LI') {
+                                            cellBlocks.push(buildParagraphXml(li, {
+                                                prefixText: ch.tagName === 'OL' ? `${liIdx + 1}. ` : '• ',
+                                                indentLeft: 280,
+                                                hanging: 180,
+                                                spacingBefore: 20,
+                                                spacingAfter: 30,
+                                                sz: '19'
+                                            }));
+                                        }
+                                    });
+                                } else {
+                                    const pXml = buildParagraphXml(ch, { bold: isTh, spacingBefore: 20, spacingAfter: 30, sz: '19' });
+                                    if (pXml) cellBlocks.push(pXml);
+                                }
+                            });
+                        } else {
+                            cellBlocks.push(buildParagraphXml(cell, { bold: isTh, spacingBefore: 20, spacingAfter: 30, sz: '19' }));
+                        }
+                        if (cellBlocks.length === 0) cellBlocks.push('<w:p/>');
+                        return `<w:tc><w:tcPr>${tcPrParts.join('')}</w:tcPr>${cellBlocks.join('')}</w:tc>`;
+                    }).join('');
+
+                    return `<w:tr>${isHeaderRow ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${cellsXml}</w:tr>`;
+                }).join('');
+
+                return `<w:tbl><w:tblPr>` +
+                    `<w:tblW w:w="${usableWidth}" w:type="dxa"/>` +
+                    `<w:tblBorders>` +
+                    `<w:top w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+                    `<w:left w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+                    `<w:bottom w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+                    `<w:right w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+                    `<w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+                    `<w:insideV w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+                    `</w:tblBorders>` +
+                    `<w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>` +
+                    `</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rowsXml}</w:tbl>` +
+                    `<w:p><w:pPr><w:spacing w:before="0" w:after="100"/></w:pPr></w:p>`;
+            };
+
+            const bodyBlocks = [];
+            const BLOCK_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'UL', 'OL', 'TABLE', 'BLOCKQUOTE', 'PRE', 'HR']);
+
+            const walkBody = (container) => {
+                if (!container) return;
+                Array.from(container.childNodes || []).forEach(node => {
+                    if (node.nodeType === 3) {
+                        const txt = String(node.nodeValue || '').trim();
+                        if (txt) bodyBlocks.push(buildParagraphXml(txt, { spacingAfter: 80 }));
+                        return;
+                    }
+                    if (node.nodeType !== 1) return;
+                    const tag = String(node.tagName || '').toUpperCase();
+                    if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'HEAD' || tag === 'NOSCRIPT') return;
+
+                    if (tag === 'H1') {
+                        bodyBlocks.push(buildParagraphXml(node, { style: 'Heading1', keepNext: true, spacingBefore: 220, spacingAfter: 100 }));
+                    } else if (tag === 'H2') {
+                        bodyBlocks.push(buildParagraphXml(node, { style: 'Heading2', keepNext: true, spacingBefore: 180, spacingAfter: 80 }));
+                    } else if (tag === 'H3') {
+                        bodyBlocks.push(buildParagraphXml(node, { style: 'Heading3', keepNext: true, spacingBefore: 140, spacingAfter: 60 }));
+                    } else if (tag === 'H4' || tag === 'H5' || tag === 'H6') {
+                        bodyBlocks.push(buildParagraphXml(node, { style: 'Heading4', keepNext: true, spacingBefore: 100, spacingAfter: 50 }));
+                    } else if (tag === 'TABLE') {
+                        const tXml = buildTableXml(node);
+                        if (tXml) bodyBlocks.push(tXml);
+                    } else if (tag === 'UL' || tag === 'OL') {
+                        let liNum = 0;
+                        Array.from(node.children || []).forEach(li => {
+                            if (li.tagName === 'LI') {
+                                liNum++;
+                                bodyBlocks.push(buildParagraphXml(li, {
+                                    prefixText: tag === 'OL' ? `${liNum}. ` : '• ',
+                                    prefixBold: tag === 'OL',
+                                    indentLeft: 420,
+                                    hanging: 220,
+                                    spacingBefore: 20,
+                                    spacingAfter: 60
+                                }));
+                            }
+                        });
+                    } else if (tag === 'P' || tag === 'BLOCKQUOTE' || tag === 'PRE') {
+                        bodyBlocks.push(buildParagraphXml(node, { spacingBefore: 40, spacingAfter: 100, indentLeft: tag === 'BLOCKQUOTE' ? 400 : 0 }));
+                    } else if (tag === 'IMG') {
+                        const info = registerDataImage(node.getAttribute('src'));
+                        if (info) bodyBlocks.push(`<w:p>${buildImageRunXml(info)}</w:p>`);
+                    } else if (tag === 'HR') {
+                        bodyBlocks.push('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>');
+                    } else {
+                        // Container (DIV, SECTION, ARTICLE, MAIN, SPAN, dll.): pecah jika punya child block
+                        const hasChildBlock = Array.from(node.children || []).some(c =>
+                            BLOCK_TAGS.has(String(c.tagName || '').toUpperCase()) ||
+                            ['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER'].includes(String(c.tagName || '').toUpperCase())
+                        );
+                        if (hasChildBlock) {
+                            walkBody(node);
+                        } else if (String(node.textContent || '').trim() || node.querySelector('img')) {
+                            bodyBlocks.push(buildParagraphXml(node, { spacingBefore: 30, spacingAfter: 80 }));
+                        }
+                    }
+                });
+            };
+
+            walkBody(dom.body);
+            if (bodyBlocks.length === 0) {
+                bodyBlocks.push(buildParagraphXml('Dokumen Modul Ajar', {}));
+            }
+
+            const extDefaults = Array.from(usedExts).map(ext => {
+                const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+                return `<Default Extension="${ext}" ContentType="${mime}"/>`;
+            }).join('');
 
             zip.file('[Content_Types].xml',
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
                 '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
                 '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
                 '<Default Extension="xml" ContentType="application/xml"/>' +
-                '<Default Extension="html" ContentType="text/html"/>' +
+                extDefaults +
                 '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+                '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
                 '</Types>'
             );
 
@@ -1851,25 +2211,39 @@
                 '</Relationships>'
             );
 
+            const mediaRels = mediaEntries.map(m =>
+                `<Relationship Id="${m.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${m.fileName}"/>`
+            ).join('');
+
             zip.file('word/_rels/document.xml.rels',
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-                '<Relationship Id="rIdAltChunk1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" Target="afchunk.html"/>' +
+                '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+                mediaRels +
                 '</Relationships>'
+            );
+
+            zip.file('word/styles.xml',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+                '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults>' +
+                '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+                '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:color w:val="0F172A"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>' +
+                '<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:color w:val="1D4ED8"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>' +
+                '<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:color w:val="1E40AF"/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr></w:style>' +
+                '<w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:color w:val="334155"/><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr></w:style>' +
+                '</w:styles>'
             );
 
             zip.file('word/document.xml',
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
                 '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
                 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-                '<w:body>' +
-                '<w:altChunk r:id="rIdAltChunk1"/>' +
+                `<w:body>${bodyBlocks.join('')}` +
                 '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>' +
                 '</w:body>' +
                 '</w:document>'
             );
-
-            zip.file('word/afchunk.html', cleanHtml);
 
             return await zip.generateAsync({
                 type: 'base64',
@@ -1877,6 +2251,7 @@
                 compressionOptions: { level: 6 }
             });
         }
+        const wrapHtmlWordAsDocxBase64 = convertHtmlWordToNativeDocxBase64;
 
         async function prepareATPFilePayload(file) {
             if (!file) return null;
@@ -2317,7 +2692,7 @@
 
                 const rawLink = String(a.linkFile || '').trim();
                 const meta = typeof parseDriveFileMeta === 'function' ? parseDriveFileMeta(rawLink) : { fileId: '' };
-                const key = rawLink ? (meta.fileId ? 'drive:' + meta.fileId : 'url:' + rawLink) : ('tp:' + a.kode);
+                const key = rawLink ? (meta.odId ? 'od:' + meta.odId : (meta.fileId ? 'drive:' + meta.fileId : 'url:' + rawLink)) : ('tp:' + a.kode);
                 if (modulGroupMap[key]) {
                     modulGroupMap[key].items.push(a);
                 } else {
@@ -2341,7 +2716,9 @@
                         const kodeLabel = g.items.length > 1 ? `${first.kode} – ${last.kode}` : first.kode;
                         const titleLabel = (g.meta && g.meta.fileName) ? g.meta.fileName : (first.materi || 'Modul ATP');
                         const actionHtml = g.linkFile
-                            ? `<a href="${escapeHtml((g.meta && g.meta.downloadUrl) || g.linkFile)}" target="_blank" rel="noopener" class="tp-atp-badge" style="text-decoration:none; white-space:nowrap;">📥 Word</a>`
+                            ? (g.meta && g.meta.isOneDrive
+                                ? `<a href="${escapeHtml(g.meta.viewUrl || g.linkFile)}" target="_blank" rel="noopener" class="tp-atp-badge" style="text-decoration:none; white-space:nowrap;">🌐 Word Online</a>`
+                                : `<a href="${escapeHtml((g.meta && g.meta.downloadUrl) || g.linkFile)}" target="_blank" rel="noopener" class="tp-atp-badge" style="text-decoration:none; white-space:nowrap;">📥 Word</a>`)
                             : `<span class="tp-atp-materi-tag">Tanpa file</span>`;
                         return `
                             <div class="dash-modul-row">
@@ -4453,7 +4830,7 @@
                     'Link Logo', 'Link Background Image', 'Judul Aplikasi', 'Sub Judul Aplikasi',
                     'Nama Sekolah', 'Alamat Sekolah', 'Kop Instansi', 'Telp Sekolah',
                     'Nama Guru', 'Nama Kepala Sekolah', 'Link TTD Guru', 'Link TTD Kepala Sekolah',
-                    'ID Folder Drive', 'Semester', 'Tahun Pelajaran', 'KKM',
+                    'ID Folder Drive', 'Storage Provider', 'Semester', 'Tahun Pelajaran', 'KKM',
                     'Label Nama Siswa', 'Label Sumatif Semester',
                     'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                     'Login Siswa Aktif', 'Password Login Siswa',
@@ -6091,6 +6468,41 @@
             };
         }
 
+        function buildRekapExcelWorkbook(exp) {
+            const { kelas, menu, mapel, search, meta, dataset } = exp;
+            const wb = new ExcelJS.Workbook();
+            wb.creator = 'SMART Teacher (AdmGuru)';
+            wb.created = new Date();
+
+            if (kelas === 'Semua Kelas' && !menu && !search) {
+                const kelasList = Array.from(new Set((window.appData.siswa || []).map(s => s.kelas).filter(Boolean))).sort();
+                kelasList.forEach(k => {
+                    const dsKelas = buildRekapDataset(k, '', mapel, '');
+                    if (dsKelas.rows.length > 0) {
+                        writeRekapSheetExcelJS(wb, k, k, mapel, meta, dsKelas);
+                    }
+                });
+                if (wb.worksheets.length === 0) {
+                    writeRekapSheetExcelJS(wb, 'Rekap Nilai', kelas, mapel, meta, dataset);
+                }
+            } else {
+                const sheetName = menu ? `Menu ${menu}` : kelas;
+                const kelasLabel = menu ? `${kelas} (Menu ${menu})` : kelas;
+                writeRekapSheetExcelJS(wb, sheetName, kelasLabel, mapel, meta, dataset);
+            }
+            return wb;
+        }
+
+        function arrayBufferToBase64(buffer) {
+            const bytes = new Uint8Array(buffer);
+            let binary = '';
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+            }
+            return btoa(binary);
+        }
+
         window.exportExcelRekapNilai = async function () {
             const exp = window.appData.currentRekapExport;
             if (!exp || !exp.dataset || !exp.dataset.rows || exp.dataset.rows.length === 0) {
@@ -6098,12 +6510,11 @@
                 return;
             }
 
-            const { kelas, menu, mapel, search, meta, dataset } = exp;
+            const { kelas, menu, mapel } = exp;
             const fileLabel = menu ? `Menu_${menu}` : kelas;
             const filename = `REKAP_NILAI_${mapel}_${fileLabel}.xlsx`.replace(/\s+/g, '_');
 
             if (typeof ExcelJS === 'undefined') {
-                // Fallback SheetJS jika CDN ExcelJS tidak termuat
                 const wb = XLSX.utils.book_new();
                 const ws = XLSX.utils.json_to_sheet(window.appData.currentRekapNilai || []);
                 XLSX.utils.book_append_sheet(wb, ws, 'Rekap Nilai');
@@ -6112,27 +6523,7 @@
             }
 
             try {
-                const wb = new ExcelJS.Workbook();
-                wb.creator = 'SMART Teacher (AdmGuru)';
-                wb.created = new Date();
-
-                if (kelas === 'Semua Kelas' && !menu && !search) {
-                    const kelasList = Array.from(new Set((window.appData.siswa || []).map(s => s.kelas).filter(Boolean))).sort();
-                    kelasList.forEach(k => {
-                        const dsKelas = buildRekapDataset(k, '', mapel, '');
-                        if (dsKelas.rows.length > 0) {
-                            writeRekapSheetExcelJS(wb, k, k, mapel, meta, dsKelas);
-                        }
-                    });
-                    if (wb.worksheets.length === 0) {
-                        writeRekapSheetExcelJS(wb, 'Rekap Nilai', kelas, mapel, meta, dataset);
-                    }
-                } else {
-                    const sheetName = menu ? `Menu ${menu}` : kelas;
-                    const kelasLabel = menu ? `${kelas} (Menu ${menu})` : kelas;
-                    writeRekapSheetExcelJS(wb, sheetName, kelasLabel, mapel, meta, dataset);
-                }
-
+                const wb = buildRekapExcelWorkbook(exp);
                 const buffer = await wb.xlsx.writeBuffer();
                 const blob = new Blob([buffer], {
                     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -6149,7 +6540,64 @@
                 console.error('Gagal export ExcelJS:', err);
                 Swal.fire('Error', 'Gagal membuat file Excel: ' + err.message, 'error');
             }
-        }
+        };
+
+        window.exportRekapToExcelOnline = async function () {
+            const exp = window.appData.currentRekapExport;
+            if (!exp || !exp.dataset || !exp.dataset.rows || exp.dataset.rows.length === 0) {
+                Swal.fire('Info', 'Tampilkan data rekap nilai terlebih dahulu sebelum membuka di Excel Online.', 'info');
+                return;
+            }
+            if (typeof ExcelJS === 'undefined') {
+                Swal.fire('Error', 'Library ExcelJS belum siap.', 'error');
+                return;
+            }
+            if (typeof google === 'undefined' || !google.script) {
+                Swal.fire('Info', 'Fitur OneDrive hanya aktif saat terhubung ke backend Apps Script.', 'info');
+                return;
+            }
+
+            const { kelas, menu, mapel } = exp;
+            const fileLabel = menu ? `Menu_${menu}` : kelas;
+            const filename = `REKAP_NILAI_${mapel}_${fileLabel}.xlsx`.replace(/\s+/g, '_');
+
+            Swal.fire({
+                title: 'Mengupload ke OneDrive...',
+                text: 'Menyiapkan lembar kerja Excel Online (.xlsx)',
+                allowOutsideClick: false,
+                didOpen: () => Swal.showLoading()
+            });
+
+            try {
+                const wb = buildRekapExcelWorkbook(exp);
+                const buffer = await wb.xlsx.writeBuffer();
+                const base64Data = arrayBufferToBase64(buffer);
+                const xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res && res.success && res.webUrl) {
+                            Swal.fire({
+                                icon: 'success',
+                                title: 'Siap Dibuka di Excel Online!',
+                                html: `<p style="font-size:13px; margin-bottom:12px;">File <b>${escapeHtml(filename)}</b> tersimpan di OneDrive folder <b>Rekap_Nilai</b>.</p>` +
+                                    `<a href="${escapeHtml(res.webUrl)}" target="_blank" rel="noopener" class="btn-excel-online" style="text-decoration:none; display:inline-flex;">☁️ Buka Excel Online Sekarang</a>`,
+                                showConfirmButton: true,
+                                confirmButtonText: 'Tutup'
+                            });
+                            window.open(res.webUrl, '_blank', 'noopener');
+                        } else {
+                            Swal.fire('Gagal Upload ke OneDrive', (res && res.message) || 'Pastikan akun OneDrive sudah dihubungkan di Pengaturan Admin.', 'warning');
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        Swal.fire('Error', (err && err.message) || 'Gagal mengupload ke OneDrive.', 'error');
+                    })
+                    .uploadExportToOneDrive(base64Data, filename, xlsxMime, 'Rekap_Nilai');
+            } catch (err) {
+                Swal.fire('Error', 'Gagal membuat file Excel: ' + err.message, 'error');
+            }
+        };
 
         function syncBobotInputsUI() {
             const bobot = getBobotConfig();
@@ -9581,7 +10029,143 @@
 
     window.appData.usersCache = [];
 
-    window.switchPengaturanTab = function (tabKey) {
+        window.toggleStorageProviderUI = function () {
+            const sel = document.getElementById('setting-Storage Provider');
+            const provider = String((sel && sel.value) || 'Google Drive').trim().toLowerCase();
+            const isOd = provider.includes('onedrive');
+            const gGroup = document.getElementById('google-drive-storage-group');
+            const odCard = document.getElementById('onedrive-config-card');
+            if (gGroup) gGroup.style.display = isOd ? 'none' : '';
+            if (odCard) odCard.style.display = isOd ? 'block' : 'none';
+            if (isOd && typeof window.cekStatusOneDrive === 'function') {
+                window.cekStatusOneDrive(false);
+            }
+        };
+
+        window.copyOneDriveRedirectUri = function () {
+            const uri = document.getElementById('od-redirect-uri')?.textContent || '';
+            if (!uri || uri.startsWith('Memuat')) return;
+            navigator.clipboard?.writeText(uri).then(() => {
+                Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Redirect URI disalin!', timer: 1400, showConfirmButton: false });
+            });
+        };
+
+        window.cekStatusOneDrive = function (showToast) {
+            const fallbackUri = (window.ADMGURU_CONFIG && window.ADMGURU_CONFIG.GAS_API_URL) || '';
+            const uriEl = document.getElementById('od-redirect-uri');
+            if (uriEl && fallbackUri) uriEl.textContent = fallbackUri;
+
+            if (typeof google === 'undefined' || !google.script) return;
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (!res || !res.success) return;
+                    const pill = document.getElementById('od-connection-status');
+                    const acc = document.getElementById('od-account-label');
+                    const btnDisc = document.getElementById('btn-od-disconnect');
+                    const cid = document.getElementById('od-client-id');
+                    const csec = document.getElementById('od-client-secret');
+                    const fld = document.getElementById('od-folder-name');
+                    const ten = document.getElementById('od-tenant-id');
+
+                    if (uriEl && (res.redirectUri || fallbackUri)) uriEl.textContent = res.redirectUri || fallbackUri;
+                    if (cid && res.clientId && !cid.value) cid.value = res.clientId;
+                    if (csec && res.hasClientSecret) csec.placeholder = '•••••••• (Sudah tersimpan aman)';
+                    if (fld && res.folderName) fld.value = res.folderName;
+                    if (ten && res.tenantId) ten.value = res.tenantId;
+
+                    if (pill) {
+                        pill.textContent = res.connected ? '✅ Terhubung' : (res.configured ? 'Siap Dihubungkan' : 'Belum Dikonfigurasi');
+                        pill.classList.toggle('connected', Boolean(res.connected));
+                    }
+                    if (acc) {
+                        acc.textContent = res.connected
+                            ? `Akun: ${res.accountName || 'Microsoft OneDrive'} • Folder: ${res.folderName || 'AdmGuru_Files'}`
+                            : (res.configured ? 'Konfigurasi tersimpan. Klik "Hubungkan Akun OneDrive".' : 'Isi Azure Client ID & Client Secret lalu simpan.');
+                    }
+                    if (btnDisc) btnDisc.style.display = res.connected ? 'inline-flex' : 'none';
+                    if (res.folderUrl && window.appData.pengaturan) {
+                        window.appData.pengaturan['OneDrive Folder URL'] = res.folderUrl;
+                    }
+                    if (showToast) {
+                        Swal.fire({ toast: true, position: 'top-end', icon: res.connected ? 'success' : 'info', title: res.connected ? 'OneDrive Terhubung!' : 'Belum Terhubung', timer: 1600, showConfirmButton: false });
+                    }
+                })
+                .withFailureHandler(() => {})
+                .getOneDriveStatus();
+        };
+
+        window.simpanKonfigurasiOneDrive = function () {
+            const clientId = document.getElementById('od-client-id')?.value || '';
+            const clientSecret = document.getElementById('od-client-secret')?.value || '';
+            const folderName = document.getElementById('od-folder-name')?.value || 'AdmGuru_Files';
+            const tenantId = document.getElementById('od-tenant-id')?.value || 'common';
+            if (typeof google === 'undefined' || !google.script) return;
+            Swal.showLoading();
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (res && res.success) {
+                        Swal.fire('Tersimpan', res.message, 'success');
+                        window.cekStatusOneDrive(false);
+                    } else {
+                        Swal.fire('Gagal', (res && res.message) || 'Gagal menyimpan konfigurasi OneDrive.', 'warning');
+                    }
+                })
+                .withFailureHandler(err => {
+                    Swal.close();
+                    Swal.fire('Error', (err && err.message) || 'Pastikan Code.gs terbaru sudah di-deploy.', 'error');
+                })
+                .saveOneDriveConfig(clientId, clientSecret, folderName, tenantId);
+        };
+
+        window.hubungkanOneDrive = function () {
+            if (typeof google === 'undefined' || !google.script) return;
+            Swal.showLoading();
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (res && res.success && res.authUrl) {
+                        window.open(res.authUrl, '_blank', 'noopener');
+                        Swal.fire({
+                            icon: 'info',
+                            title: 'Selesaikan Login di Tab Baru',
+                            html: 'Setelah berhasil login Microsoft &amp; memberi izin di tab baru, tutup tab tersebut lalu klik <b>Cek Status</b>.',
+                            confirmButtonText: 'Cek Status Sekarang'
+                        }).then(() => window.cekStatusOneDrive(true));
+                    } else {
+                        Swal.fire('Perhatian', (res && res.message) || 'Gagal membuat tautan otorisasi OneDrive.', 'warning');
+                    }
+                })
+                .withFailureHandler(err => {
+                    Swal.close();
+                    Swal.fire('Error', (err && err.message) || 'Gagal memulai otorisasi OneDrive.', 'error');
+                })
+                .getOneDriveAuthUrl();
+        };
+
+        window.putuskanOneDrive = function () {
+            if (typeof google === 'undefined' || !google.script) return;
+            Swal.fire({
+                title: 'Putuskan Koneksi OneDrive?',
+                text: 'File lama di OneDrive tidak terhapus, namun upload baru tidak bisa memakai OneDrive sampai dihubungkan kembali.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Putuskan',
+                cancelButtonText: 'Batal'
+            }).then(r => {
+                if (!r.isConfirmed) return;
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res && res.success) {
+                            window.cekStatusOneDrive(false);
+                            Swal.fire('Diputuskan', res.message, 'info');
+                        }
+                    })
+                    .disconnectOneDrive();
+            });
+        };
+
+        window.switchPengaturanTab = function (tabKey) {
         const btnSekolah = document.getElementById('tab-btn-setting-sekolah');
         const btnPengguna = document.getElementById('tab-btn-setting-pengguna');
         const paneSekolah = document.getElementById('pane-pengaturan-sekolah');

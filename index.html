@@ -1132,6 +1132,10 @@
                                 <span class="icon">📥</span>
                                 Export Excel
                             </button>
+                            <button type="button" class="btn-excel-online" id="btn-rekap-excel-online" onclick="exportRekapToExcelOnline()"
+                                title="Upload ke OneDrive &amp; buka langsung di Excel Online">
+                                ☁️ Buka di Excel Online
+                            </button>
                         </div>
                     </div>
 
@@ -1748,12 +1752,75 @@
                                     style="border:0; border-top:1px solid var(--border-color); margin:12px 0;">
 
                                 <div class="form-group full-width">
+                                    <label>Penyimpanan File Terpusat (Modul Ajar / ATP &amp; Excel Online)</label>
+                                    <select id="setting-Storage Provider" onchange="toggleStorageProviderUI()">
+                                        <option value="Google Drive">Google Drive (Default GAS)</option>
+                                        <option value="Microsoft OneDrive">Microsoft OneDrive (Word Online &amp; Excel Online)</option>
+                                    </select>
+                                    <small style="display:block; margin-top:4px; color:var(--text-muted); font-size:12px;">
+                                        Pilih <b>Microsoft OneDrive</b> agar file `.docx` &amp; rekap `.xlsx` dapat dibuka langsung di Word/Excel Online maupun didownload rapi untuk MS Word Desktop.
+                                    </small>
+                                </div>
+
+                                <div class="form-group full-width" id="google-drive-storage-group">
                                     <label>ID Folder Google Drive (Untuk File Modul ATP)</label>
                                     <input type="text" id="setting-ID Folder Drive"
                                         placeholder="Masukkan ID Folder Google Drive Anda">
                                     <small
                                         style="display:block; margin-top:4px; color:var(--text-light); font-size:12px;">Contoh:
                                         1aBcDeFgHiJkLmNoPqRsTuVwXyZ</small>
+                                </div>
+
+                                <div class="form-group full-width onedrive-config-card" id="onedrive-config-card" style="display: none;">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                                        <div>
+                                            <strong style="font-size:14px;">☁️ Konfigurasi Microsoft OneDrive Terpusat</strong>
+                                            <div id="od-account-label" style="font-size:12px; color:var(--text-muted); margin-top:2px;">Memeriksa status koneksi...</div>
+                                        </div>
+                                        <span id="od-connection-status" class="od-status-pill">Belum Terhubung</span>
+                                    </div>
+
+                                    <div class="wali-grid-2" style="gap:10px;">
+                                        <div class="form-group" style="margin:0;">
+                                            <label style="font-size:12px;">Azure Client ID (Application ID)</label>
+                                            <input type="text" id="od-client-id" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+                                        </div>
+                                        <div class="form-group" style="margin:0;">
+                                            <label style="font-size:12px;">Azure Client Secret (Value)</label>
+                                            <input type="password" id="od-client-secret" placeholder="Masukkan Client Secret (kosongkan jika tidak diubah)">
+                                        </div>
+                                        <div class="form-group" style="margin:0;">
+                                            <label style="font-size:12px;">Nama Folder Utama di OneDrive</label>
+                                            <input type="text" id="od-folder-name" value="AdmGuru_Files" placeholder="AdmGuru_Files">
+                                        </div>
+                                        <div class="form-group" style="margin:0;">
+                                            <label style="font-size:12px;">Tenant ID</label>
+                                            <input type="text" id="od-tenant-id" value="common" placeholder="common (Personal &amp; Sekolah/M365)">
+                                        </div>
+                                    </div>
+
+                                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+                                        <button type="button" class="btn-secondary" style="padding:7px 12px; font-size:12px;" onclick="simpanKonfigurasiOneDrive()">💾 Simpan Konfigurasi</button>
+                                        <button type="button" class="btn-primary" style="padding:7px 12px; font-size:12px;" onclick="hubungkanOneDrive()">🔗 Hubungkan Akun OneDrive</button>
+                                        <button type="button" class="btn-secondary" style="padding:7px 12px; font-size:12px;" onclick="cekStatusOneDrive(true)">🔄 Cek Status</button>
+                                        <button type="button" class="btn-secondary" id="btn-od-disconnect" style="padding:7px 12px; font-size:12px; display:none; color:#ef4444;" onclick="putuskanOneDrive()">🔌 Putuskan</button>
+                                    </div>
+
+                                    <div class="od-guide-box">
+                                        <div style="font-weight:700; margin-bottom:4px;">📌 Panduan Cepat Daftar App Azure (Gratis 1 Kali):</div>
+                                        <ol style="margin:0; padding-left:18px; line-height:1.55;">
+                                            <li>Buka <b>entra.microsoft.com</b> (atau <b>portal.azure.com</b>) → <b>App registrations</b> → <b>New registration</b>.</li>
+                                            <li>Pada <i>Supported account types</i> pilih <b>Personal Microsoft accounts &amp; Organizational directories (Multitenant + Personal)</b>.</li>
+                                            <li>Pada <i>Redirect URI</i> pilih platform <b>Web</b> lalu tempel URL ini:
+                                                <div style="display:flex; gap:6px; align-items:center; margin-top:4px; flex-wrap:wrap;">
+                                                    <code id="od-redirect-uri" style="font-size:11px; padding:3px 6px; border-radius:4px; background:var(--solid-card-bg); word-break:break-all;">Memuat URL...</code>
+                                                    <button type="button" class="btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="copyOneDriveRedirectUri()">Salin</button>
+                                                </div>
+                                            </li>
+                                            <li>Salin <b>Application (client) ID</b>, lalu buka <b>Certificates &amp; secrets</b> → <b>New client secret</b> → salin kolom <b>Value</b>, lalu buka <b>API permissions</b> → tambahkan Microsoft Graph Delegated: <code>Files.ReadWrite</code>, <code>User.Read</code>, <code>offline_access</code>.</li>
+                                            <li>Klik <b>Simpan Konfigurasi</b> di atas, lalu klik <b>Hubungkan Akun OneDrive</b>. (Jangan lupa tekan <b>Simpan Semua Pengaturan</b> di bawah untuk mengaktifkan OneDrive).</li>
+                                        </ol>
+                                    </div>
                                 </div>
                             </form>
                         </div>
