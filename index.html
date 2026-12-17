@@ -523,16 +523,27 @@
                     <div class="jurnal-card mt-24">
                         <div class="card-header">
                             <h3>Daftar Alur Tujuan Pembelajaran</h3>
-                            <button class="btn-secondary" onclick="loadDataATP()"
-                                style="padding: 6px 12px; font-size: 12px;">
-                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                                    style="margin-right: 4px; vertical-align: text-bottom;">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
-                                    </path>
-                                </svg>
-                                Muat Ulang
-                            </button>
+                            <div class="atp-list-filters">
+                                <select id="atpFilterMapel" onchange="renderGridATP()" title="Filter kartu berdasarkan Mata Pelajaran">
+                                    <option value="">Semua Mata Pelajaran</option>
+                                </select>
+                                <select id="atpFilterFase" onchange="renderGridATP()" title="Filter kartu berdasarkan Fase / Kelas">
+                                    <option value="">Semua Fase / Kelas</option>
+                                </select>
+                                <button type="button" class="btn-secondary" onclick="resetATPListFilters()" style="padding: 6px 10px; font-size: 12px;" title="Tampilkan semua kartu">
+                                    Semua
+                                </button>
+                                <button class="btn-secondary" onclick="loadDataATP()"
+                                    style="padding: 6px 12px; font-size: 12px;">
+                                    <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                        style="margin-right: 4px; vertical-align: text-bottom;">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+                                        </path>
+                                    </svg>
+                                    Muat Ulang
+                                </button>
+                            </div>
                         </div>
                         <div class="table-responsive">
                             <div class="atp-grid" id="atp-grid-container">
@@ -3428,6 +3439,27 @@
                         </div>
                     </div>
 
+                    <div class="wali-grid-2" style="gap: 10px;">
+                        <div class="form-group">
+                            <label>Mata Pelajaran</label>
+                            <select id="atpMapel" required>
+                                <option value="">Pilih Mata Pelajaran...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Fase / Kelas</label>
+                            <select id="atpFase" onchange="onAtpFaseChanged()">
+                                <option value="">Semua / Opsional</option>
+                                <option value="Fase E / Kelas X">Fase E / Kelas X</option>
+                                <option value="Fase F / Kelas XI">Fase F / Kelas XI</option>
+                                <option value="Fase F / Kelas XII">Fase F / Kelas XII</option>
+                                <option value="Fase D / Kelas VII">Fase D / Kelas VII</option>
+                                <option value="Fase D / Kelas VIII">Fase D / Kelas VIII</option>
+                                <option value="Fase D / Kelas IX">Fase D / Kelas IX</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <div class="form-group full-width">
                         <label>Kode (Otomatis Unik)</label>
                         <div class="atp-kode-row">
@@ -3471,13 +3503,25 @@
             </div>
             <div class="modal-body">
                 <div class="atp-picker-toolbar">
-                    <div class="form-group" style="flex: 1; min-width: 200px; margin: 0;">
+                    <div class="form-group" style="flex: 1; min-width: 150px; margin: 0;">
+                        <label style="font-size: 12px;">Mata Pelajaran</label>
+                        <select id="atpPickerMapel" onchange="renderATPPickerList()">
+                            <option value="">Semua Mapel</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; min-width: 150px; margin: 0;">
+                        <label style="font-size: 12px;">Fase / Kelas</label>
+                        <select id="atpPickerFase" onchange="renderATPPickerList()">
+                            <option value="">Semua Fase / Kelas</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; min-width: 180px; margin: 0;">
                         <label style="font-size: 12px;">Filter Materi / Kelompok Kode</label>
                         <select id="atpPickerMateri" onchange="renderATPPickerList()">
                             <option value="">Semua Materi / ATP</option>
                         </select>
                     </div>
-                    <div class="form-group" style="flex: 1; min-width: 200px; margin: 0;">
+                    <div class="form-group" style="flex: 1; min-width: 180px; margin: 0;">
                         <label style="font-size: 12px;">Cari Kata Kunci (Materi / TP / Kode)</label>
                         <input type="text" id="atpPickerSearch" placeholder="Misal: Sel, Osmosis, 11.2..." oninput="renderATPPickerList()">
                     </div>
@@ -3515,6 +3559,26 @@
                 <button class="modal-close" onclick="closeModalEditATPGroup()">&times;</button>
             </div>
             <div class="modal-body">
+                <div class="wali-grid-2" style="gap: 10px; margin-bottom: 12px;">
+                    <div class="form-group" style="margin: 0;">
+                        <label style="font-size: 12px;">Mata Pelajaran (untuk seluruh TP kartu ini)</label>
+                        <select id="editGroupAtpMapel">
+                            <option value="">-- Biarkan / Tidak Diubah --</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label style="font-size: 12px;">Fase / Kelas (untuk seluruh TP kartu ini)</label>
+                        <select id="editGroupAtpFase">
+                            <option value="">-- Biarkan / Tidak Diubah --</option>
+                            <option value="Fase E / Kelas X">Fase E / Kelas X</option>
+                            <option value="Fase F / Kelas XI">Fase F / Kelas XI</option>
+                            <option value="Fase F / Kelas XII">Fase F / Kelas XII</option>
+                            <option value="Fase D / Kelas VII">Fase D / Kelas VII</option>
+                            <option value="Fase D / Kelas VIII">Fase D / Kelas VIII</option>
+                            <option value="Fase D / Kelas IX">Fase D / Kelas IX</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="form-group full-width" style="margin-bottom: 14px; padding: 12px; border-radius: 10px; background: var(--muted-bg); border: 1px solid var(--border-color);">
                     <label style="font-size: 12.5px;">Ganti File Modul Ajar untuk Kartu Ini (Opsional)</label>
                     <input type="file" id="editGroupAtpFile" accept=".pdf, .doc, .docx" style="padding: 8px; border: 1px dashed var(--border-color); border-radius: 8px; width: 100%;">

@@ -1050,7 +1050,7 @@
             });
 
             // Event: Mapel changed -> Populate Fase
-            selMapel.addEventListener('change', function () {
+            selMapel.addEventListener('change', function (e) {
                 const mapel = this.value;
                 selFase.innerHTML = '<option value="" disabled selected>Pilih Fase...</option>';
                 resetCustomElemen();
@@ -1064,10 +1064,21 @@
                         selFase.appendChild(opt);
                     });
                 }
+
+                // Sinkronkan filter daftar kartu ATP hanya saat user memilih manual (bukan default awal)
+                if (e && e.isTrusted) {
+                    const atpFilterMapel = document.getElementById('atpFilterMapel');
+                    if (atpFilterMapel) {
+                        setSelectValueEnsuringOption(atpFilterMapel, mapel || '');
+                        const atpFilterFase = document.getElementById('atpFilterFase');
+                        if (atpFilterFase) atpFilterFase.value = '';
+                        if (typeof renderGridATP === 'function') renderGridATP();
+                    }
+                }
             });
 
             // Event: Fase changed -> Populate Elemen (Custom Select)
-            selFase.addEventListener('change', function () {
+            selFase.addEventListener('change', function (e) {
                 const mapel = selMapel.value;
                 const fase = this.value;
                 resetCustomElemen();
@@ -1094,6 +1105,15 @@
                         customOptions.appendChild(optDiv);
                     });
                 }
+
+                if (e && e.isTrusted) {
+                    const atpFilterFase = document.getElementById('atpFilterFase');
+                    if (atpFilterFase && fase) {
+                        const mappedFase = normalizeFaseOption(fase, true) || fase;
+                        setSelectValueEnsuringOption(atpFilterFase, mappedFase);
+                        if (typeof renderGridATP === 'function') renderGridATP();
+                    }
+                }
             });
 
             // Custom Select Interaction
@@ -1112,6 +1132,10 @@
                 customOptions.innerHTML = '';
                 customText.textContent = 'Pilih Elemen...';
                 inputElemen.value = '';
+            }
+
+            if (typeof populateAtpMapelAndFaseSelects === 'function') {
+                populateAtpMapelAndFaseSelects();
             }
 
             // Set default ke Bahasa Indonesia jika ada
@@ -1133,6 +1157,7 @@
                 google.script.run.withSuccessHandler(function (response) {
                     if (response.success) {
                         window.appData.atp = parseDataATP(response.data);
+                        populateAtpMapelAndFaseSelects();
                         renderGridATP();
                         if (typeof updateDashboardStats === 'function') updateDashboardStats();
                         if (typeof renderTPManager === 'function') renderTPManager();
@@ -1149,9 +1174,10 @@
             } else {
                 // Mock data lokal
                 window.appData.atp = [
-                    { kode: "10.1", tp: "Mengevaluasi informasi yang tidak akurat dan bias...", materi: "Teks Negosiasi", waktu: "4 JP" },
-                    { kode: "10.2", tp: "Menulis teks negosiasi logis, kritis...", materi: "Teks Negosiasi (Menulis)", waktu: "6 JP" }
+                    { kode: "10.1", tp: "Mengevaluasi informasi yang tidak akurat dan bias...", materi: "Teks Negosiasi", waktu: "4 JP", linkFile: "", mapel: "Bahasa Indonesia", fase: "Fase E / Kelas X" },
+                    { kode: "10.2", tp: "Menulis teks negosiasi logis, kritis...", materi: "Teks Negosiasi (Menulis)", waktu: "6 JP", linkFile: "", mapel: "Bahasa Indonesia", fase: "Fase E / Kelas X" }
                 ];
+                populateAtpMapelAndFaseSelects();
                 setTimeout(renderGridATP, 500);
             }
         }
@@ -1166,7 +1192,9 @@
                     tp: row[1] || '',
                     materi: row[2] || '',
                     waktu: row[3] || '',
-                    linkFile: row[4] || ''
+                    linkFile: row[4] || '',
+                    mapel: row[5] || '',
+                    fase: row[6] || ''
                 });
             }
             return parsed;
@@ -1350,6 +1378,181 @@
             `;
         }
 
+        const STANDARD_ATP_FASES = [
+            'Fase E / Kelas X',
+            'Fase F / Kelas XI',
+            'Fase F / Kelas XII',
+            'Fase D / Kelas VII',
+            'Fase D / Kelas VIII',
+            'Fase D / Kelas IX'
+        ];
+
+        function extractFaseClassMeta(raw) {
+            const s = String(raw || '').toUpperCase();
+            let faseLetter = '';
+            const fm = s.match(/FASE\s*([A-F])\b/);
+            if (fm) faseLetter = fm[1];
+
+            let kelasRoman = '';
+            if (/\bXII\b|\b12\b/.test(s)) kelasRoman = 'XII';
+            else if (/\bXI\b|\b11\b/.test(s)) kelasRoman = 'XI';
+            else if (/\bX\b|\b10\b/.test(s)) kelasRoman = 'X';
+            else if (/\bIX\b|\b9\b/.test(s)) kelasRoman = 'IX';
+            else if (/\bVIII\b|\b8\b/.test(s)) kelasRoman = 'VIII';
+            else if (/\bVII\b|\b7\b/.test(s)) kelasRoman = 'VII';
+
+            if (!faseLetter && kelasRoman) {
+                if (kelasRoman === 'X') faseLetter = 'E';
+                else if (kelasRoman === 'XI' || kelasRoman === 'XII') faseLetter = 'F';
+                else faseLetter = 'D';
+            }
+            if (faseLetter === 'E' && !kelasRoman) kelasRoman = 'X';
+            return { faseLetter, kelasRoman };
+        }
+
+        function normalizeFaseOption(raw, allowGenericFase) {
+            const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+            if (!cleaned) return '';
+            const meta = extractFaseClassMeta(cleaned);
+            if (meta.kelasRoman === 'X') return 'Fase E / Kelas X';
+            if (meta.kelasRoman === 'XI') return 'Fase F / Kelas XI';
+            if (meta.kelasRoman === 'XII') return 'Fase F / Kelas XII';
+            if (meta.kelasRoman === 'VII') return 'Fase D / Kelas VII';
+            if (meta.kelasRoman === 'VIII') return 'Fase D / Kelas VIII';
+            if (meta.kelasRoman === 'IX') return 'Fase D / Kelas IX';
+            if (meta.faseLetter) {
+                if (allowGenericFase) return `Fase ${meta.faseLetter}`;
+                if (meta.faseLetter === 'F') return 'Fase F / Kelas XI';
+                if (meta.faseLetter === 'D') return 'Fase D / Kelas VII';
+            }
+            return cleaned;
+        }
+
+        function matchesAtpFaseFilter(itemFase, filterVal) {
+            const fStr = String(filterVal || '').trim();
+            if (!fStr) return true;
+            const iStr = String(itemFase || '').trim();
+            if (!iStr) return false;
+            if (iStr.toLowerCase() === fStr.toLowerCase()) return true;
+
+            const fMeta = extractFaseClassMeta(fStr);
+            const iMeta = extractFaseClassMeta(iStr);
+            if (fMeta.kelasRoman) {
+                return iMeta.kelasRoman === fMeta.kelasRoman;
+            }
+            if (fMeta.faseLetter) {
+                return iMeta.faseLetter === fMeta.faseLetter;
+            }
+            return iStr.toLowerCase().includes(fStr.toLowerCase());
+        }
+
+        function getAvailableMapelList() {
+            const set = new Map();
+            Object.keys(window.appData.parsedCP || {}).forEach(m => {
+                const t = String(m || '').trim();
+                if (t && !set.has(t.toLowerCase())) set.set(t.toLowerCase(), t);
+            });
+            (window.appData.atp || []).forEach(a => {
+                const t = String(a.mapel || '').trim();
+                if (t && !set.has(t.toLowerCase())) set.set(t.toLowerCase(), t);
+            });
+            return Array.from(set.values()).sort((a, b) => a.localeCompare(b, 'id'));
+        }
+
+        function getAvailableFaseFilterList() {
+            const set = new Map();
+            STANDARD_ATP_FASES.forEach(f => set.set(f.toLowerCase(), f));
+            (window.appData.atp || []).forEach(a => {
+                const t = String(a.fase || '').trim();
+                if (!t) return;
+                const norm = normalizeFaseOption(t, true);
+                if (norm && !set.has(norm.toLowerCase())) set.set(norm.toLowerCase(), norm);
+            });
+            return Array.from(set.values());
+        }
+
+        function resolveAtpMapelOption(rawMapel) {
+            const cleaned = String(rawMapel || '').replace(/\s+/g, ' ').trim();
+            if (!cleaned) return '';
+            const mapels = getAvailableMapelList();
+            const lower = cleaned.toLowerCase();
+            const exact = mapels.find(m => m.toLowerCase() === lower);
+            if (exact) return exact;
+            const partial = mapels.filter(m => lower.includes(m.toLowerCase()) || m.toLowerCase().includes(lower));
+            if (partial.length === 1) return partial[0];
+            return cleaned;
+        }
+
+        function setSelectValueEnsuringOption(selectEl, val) {
+            if (!selectEl) return;
+            const v = String(val || '').trim();
+            if (v && !Array.from(selectEl.options).some(o => o.value.toLowerCase() === v.toLowerCase())) {
+                const opt = document.createElement('option');
+                opt.value = v;
+                opt.textContent = v;
+                selectEl.appendChild(opt);
+                selectEl.value = v;
+            } else if (v) {
+                const match = Array.from(selectEl.options).find(o => o.value.toLowerCase() === v.toLowerCase());
+                selectEl.value = match ? match.value : v;
+            } else {
+                selectEl.value = '';
+            }
+        }
+
+        function refillSelectPreservingValue(selectEl, defaultLabel, items) {
+            if (!selectEl) return;
+            const prev = selectEl.value;
+            selectEl.innerHTML = `<option value="">${defaultLabel}</option>`;
+            items.forEach(item => {
+                const opt = document.createElement('option');
+                opt.value = item;
+                opt.textContent = item;
+                selectEl.appendChild(opt);
+            });
+            if (prev) setSelectValueEnsuringOption(selectEl, prev);
+        }
+
+        function populateAtpMapelAndFaseSelects() {
+            const mapels = getAvailableMapelList();
+            const fases = getAvailableFaseFilterList();
+
+            refillSelectPreservingValue(document.getElementById('atpFilterMapel'), 'Semua Mata Pelajaran', mapels);
+            refillSelectPreservingValue(document.getElementById('atpFilterFase'), 'Semua Fase / Kelas', fases);
+            refillSelectPreservingValue(document.getElementById('atpMapel'), 'Pilih Mata Pelajaran...', mapels);
+            refillSelectPreservingValue(document.getElementById('editGroupAtpMapel'), '-- Biarkan / Tidak Diubah --', mapels);
+        }
+
+        window.resetATPListFilters = function () {
+            const mf = document.getElementById('atpFilterMapel');
+            const ff = document.getElementById('atpFilterFase');
+            if (mf) mf.value = '';
+            if (ff) ff.value = '';
+            renderGridATP();
+        };
+
+        window.onAtpFaseChanged = function () {
+            const mode = document.getElementById('atpMode')?.value;
+            if (mode === 'add' && !(window.appData.parsedWordATPs && window.appData.parsedWordATPs.length > 0)) {
+                window.applyNextUniqueATPKode(true);
+            }
+        };
+
+        function buildAtpCardTagsHtml(items) {
+            const mapelSet = [];
+            const faseSet = [];
+            items.forEach(it => {
+                const m = String(it.mapel || '').trim();
+                const f = String(it.fase || '').trim();
+                if (m && !mapelSet.some(x => x.toLowerCase() === m.toLowerCase())) mapelSet.push(m);
+                if (f && !faseSet.some(x => x.toLowerCase() === f.toLowerCase())) faseSet.push(f);
+            });
+            if (mapelSet.length === 0 && faseSet.length === 0) return '';
+            const mapelHtml = mapelSet.map(m => `<span class="tp-atp-mapel-badge">${escapeHtml(m)}</span>`).join('');
+            const faseHtml = faseSet.map(f => `<span class="tp-atp-fase-badge">${escapeHtml(f)}</span>`).join('');
+            return `<div class="atp-card-tags">${mapelHtml}${faseHtml}</div>`;
+        }
+
         function renderGridATP() {
             const atpContainer = document.getElementById('atp-grid-container');
             if (!atpContainer) return;
@@ -1361,10 +1564,33 @@
                 return;
             }
 
+            const filterMapel = (document.getElementById('atpFilterMapel')?.value || '').trim().toLowerCase();
+            const filterFase = (document.getElementById('atpFilterFase')?.value || '').trim();
+
+            const filteredAtpList = window.appData.atp.filter(atp => {
+                if (filterMapel) {
+                    if (String(atp.mapel || '').trim().toLowerCase() !== filterMapel) return false;
+                }
+                if (filterFase) {
+                    if (!matchesAtpFaseFilter(atp.fase, filterFase)) return false;
+                }
+                return true;
+            });
+
+            if (filteredAtpList.length === 0) {
+                window.appData.atpGroups = [];
+                atpContainer.innerHTML = `
+                    <div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 40px;">
+                        <p style="margin-bottom: 12px;">Tidak ada kartu ATP yang cocok dengan filter Mata Pelajaran / Fase yang dipilih.</p>
+                        <button type="button" class="btn-secondary" onclick="resetATPListFilters()" style="padding: 8px 16px;">Tampilkan Semua Kartu</button>
+                    </div>`;
+                return;
+            }
+
             // Kelompokkan TP yang berbagi file Modul Ajar yang sama agar tidak tampil duplikat
             const groups = [];
             const groupMap = {};
-            window.appData.atp.forEach(atp => {
+            filteredAtpList.forEach(atp => {
                 const rawLink = String(atp.linkFile || '').trim();
                 const meta = parseDriveFileMeta(rawLink);
                 const groupKey = rawLink ? (meta.odId ? 'od:' + meta.odId : (meta.fileId ? 'drive:' + meta.fileId : 'url:' + rawLink)) : '';
@@ -1387,6 +1613,7 @@
 
                 const meta = parseDriveFileMeta(group.linkFile);
                 const actionLink = meta.downloadUrl || group.linkFile;
+                const tagsHtml = buildAtpCardTagsHtml(items);
 
                 if (!isMulti) {
                     const atp = items[0];
@@ -1402,6 +1629,7 @@
                     </div>
                     ${previewHTML}
                     <div class="atp-card-body">
+                        ${tagsHtml}
                         <p><strong>Tujuan Pembelajaran:</strong><br>${escapeHtml(atp.tp)}</p>
                         <div class="atp-card-meta">
                             <span><strong>Materi:</strong> ${escapeHtml(atp.materi)}</span>
@@ -1441,6 +1669,7 @@
                     </div>
                     ${previewHTML}
                     <div class="atp-card-body">
+                        ${tagsHtml}
                         <div class="atp-grouped-list">${listHtml}</div>
                     </div>
                 `;
@@ -1454,10 +1683,26 @@
 
         function getActiveAtpPrefix(overridePrefix) {
             if (overridePrefix) return String(overridePrefix).trim();
-            const faseSel = document.getElementById('cp-fase');
+
+            const modalFaseVal = document.getElementById('atpFase')?.value || '';
+            if (modalFaseVal) {
+                const mMeta = extractFaseClassMeta(modalFaseVal);
+                if (mMeta.kelasRoman === 'XII') return '12';
+                if (mMeta.kelasRoman === 'XI') return '11';
+                if (mMeta.kelasRoman === 'X') return '10';
+                if (mMeta.kelasRoman === 'IX') return '9';
+                if (mMeta.kelasRoman === 'VIII') return '8';
+                if (mMeta.kelasRoman === 'VII') return '7';
+                if (mMeta.faseLetter === 'F') return '11';
+                if (mMeta.faseLetter === 'E') return '10';
+                if (mMeta.faseLetter === 'D') return '7';
+            }
+
+            const faseSel = document.getElementById('filter-fase');
             const faseVal = faseSel ? String(faseSel.value || '').toUpperCase() : '';
             if (faseVal.includes('E')) return '10';
             if (faseVal.includes('F')) return '11';
+            if (faseVal.includes('D')) return '7';
 
             const existing = (window.appData.atp || []);
             for (let i = existing.length - 1; i >= 0; i--) {
@@ -1876,6 +2121,15 @@
                 window.appData.parsedWordPrefix = extracted.meta.prefix || '';
                 window.appData.parsedWordMainWaktu = extracted.meta.alokasiUtama || '';
 
+                if (extracted.meta.mapel) {
+                    const resolvedMapel = resolveAtpMapelOption(extracted.meta.mapel);
+                    setSelectValueEnsuringOption(document.getElementById('atpMapel'), resolvedMapel);
+                }
+                if (extracted.meta.faseKelas) {
+                    const resolvedFase = normalizeFaseOption(extracted.meta.faseKelas, false);
+                    setSelectValueEnsuringOption(document.getElementById('atpFase'), resolvedFase);
+                }
+
                 if (!extracted.items || extracted.items.length === 0) {
                     if (statusEl) statusEl.textContent = '⚠️ Tidak menemukan label Tujuan Pembelajaran/Materi di dokumen. Silakan lengkapi manual (kode unik disiapkan).';
                     if (isAddMode) window.applyNextUniqueATPKode(false);
@@ -1896,8 +2150,9 @@
                 window.appData.parsedWordATPs = itemsWithKode;
 
                 if (statusEl) {
+                    const infoMapel = extracted.meta.mapel ? ` • ${escapeHtml(resolveAtpMapelOption(extracted.meta.mapel))}` : '';
                     const infoKelas = extracted.meta.faseKelas ? ` (${escapeHtml(extracted.meta.faseKelas)})` : '';
-                    statusEl.innerHTML = `✅ Berhasil membaca <b>${itemsWithKode.length} TP</b> dari ${escapeHtml(extracted.sourceLabel)}${infoKelas}. Setiap kode otomatis unik!`;
+                    statusEl.innerHTML = `✅ Berhasil membaca <b>${itemsWithKode.length} TP</b> dari ${escapeHtml(extracted.sourceLabel)}${infoMapel}${infoKelas}. Setiap kode otomatis unik!`;
                 }
 
                 if (itemsWithKode.length > 1 && wrap && chips) {
@@ -2304,6 +2559,14 @@
             const list = window.appData.parsedWordATPs || [];
             if (list.length === 0) return;
 
+            const batchMapel = (document.getElementById('atpMapel')?.value || '').trim();
+            const batchFase = (document.getElementById('atpFase')?.value || '').trim();
+            if (!batchMapel) {
+                Swal.fire({ title: 'Perhatian', text: 'Silakan pilih Mata Pelajaran terlebih dahulu sebelum menyimpan.', icon: 'warning' });
+                document.getElementById('atpMapel')?.focus();
+                return;
+            }
+
             const fileInput = document.getElementById('atpFile');
             const file = fileInput && fileInput.files && fileInput.files[0];
             if (file && file.size > 5 * 1024 * 1024) {
@@ -2332,7 +2595,9 @@
                 kode: it.kode,
                 tp: it.tp,
                 materi: it.materi,
-                waktu: it.waktu
+                waktu: it.waktu,
+                mapel: batchMapel,
+                fase: batchFase
             }));
 
             const executeBatch = (filePayload) => {
@@ -2377,10 +2642,21 @@
 
         // Modal Handlers ATP
         window.showModalATP = function () {
+            populateAtpMapelAndFaseSelects();
             document.getElementById('atpMode').value = 'add';
             document.getElementById('modalATPTitle').textContent = 'Tambah ATP Baru';
             document.getElementById('formATP').reset();
             resetATPParseUI();
+
+            const activeFilterMapel = (document.getElementById('atpFilterMapel')?.value || '').trim();
+            if (activeFilterMapel) {
+                setSelectValueEnsuringOption(document.getElementById('atpMapel'), activeFilterMapel);
+            }
+            const activeFilterFase = (document.getElementById('atpFilterFase')?.value || '').trim();
+            if (activeFilterFase && !/^fase\s+[a-f]$/i.test(activeFilterFase)) {
+                setSelectValueEnsuringOption(document.getElementById('atpFase'), normalizeFaseOption(activeFilterFase, false));
+            }
+
             window.applyNextUniqueATPKode(false);
             document.getElementById('modalATP').classList.add('active');
         };
@@ -2392,10 +2668,15 @@
         window.editATP = function (kode) {
             const atpData = window.appData.atp.find(a => a.kode == kode);
             if (atpData) {
+                populateAtpMapelAndFaseSelects();
                 resetATPParseUI();
                 document.getElementById('atpMode').value = 'edit';
                 document.getElementById('atpKodeLama').value = atpData.kode;
                 document.getElementById('modalATPTitle').textContent = 'Edit ATP';
+
+                setSelectValueEnsuringOption(document.getElementById('atpMapel'), atpData.mapel || '');
+                const normFase = normalizeFaseOption(atpData.fase || '', false) || atpData.fase || '';
+                setSelectValueEnsuringOption(document.getElementById('atpFase'), normFase);
 
                 document.getElementById('atpKode').value = atpData.kode;
                 document.getElementById('atpTp').value = atpData.tp;
@@ -2423,7 +2704,9 @@
                 kode: document.getElementById('atpKode').value,
                 tp: document.getElementById('atpTp').value,
                 materi: document.getElementById('atpMateri').value,
-                waktu: document.getElementById('atpWaktu').value
+                waktu: document.getElementById('atpWaktu').value,
+                mapel: (document.getElementById('atpMapel')?.value || '').trim(),
+                fase: (document.getElementById('atpFase')?.value || '').trim()
             };
 
             const fileInput = document.getElementById('atpFile');
@@ -2540,17 +2823,27 @@
             const group = groups[groupIdx];
             if (!group || !group.items || group.items.length === 0) return;
 
+            populateAtpMapelAndFaseSelects();
             window.appData.editingATPGroupIdx = groupIdx;
             const titleEl = document.getElementById('modalEditATPGroupTitle');
             const listEl = document.getElementById('editGroupAtpItems');
             const fileEl = document.getElementById('editGroupAtpFile');
+            const mapelSel = document.getElementById('editGroupAtpMapel');
+            const faseSel = document.getElementById('editGroupAtpFase');
             if (fileEl) fileEl.value = '';
+
+            const distinctMapels = Array.from(new Set(group.items.map(it => String(it.mapel || '').trim()).filter(Boolean)));
+            const distinctFases = Array.from(new Set(group.items.map(it => String(it.fase || '').trim()).filter(Boolean)));
+            setSelectValueEnsuringOption(mapelSel, distinctMapels.length === 1 ? distinctMapels[0] : '');
+            const singleFase = distinctFases.length === 1 ? (normalizeFaseOption(distinctFases[0], false) || distinctFases[0]) : '';
+            setSelectValueEnsuringOption(faseSel, singleFase);
+
             if (titleEl) {
                 titleEl.textContent = `Edit Kartu Modul ATP (${group.items[0].kode} – ${group.items[group.items.length - 1].kode} • ${group.items.length} TP)`;
             }
             if (listEl) {
                 listEl.innerHTML = group.items.map((atp, idx) => `
-                    <div class="atp-edit-group-row" data-old-kode="${escapeHtml(atp.kode)}">
+                    <div class="atp-edit-group-row" data-old-kode="${escapeHtml(atp.kode)}" data-old-mapel="${escapeHtml(atp.mapel || '')}" data-old-fase="${escapeHtml(atp.fase || '')}">
                         <div class="atp-edit-group-grid">
                             <div class="form-group" style="margin:0;">
                                 <label style="font-size:11.5px;">Kode</label>
@@ -2596,9 +2889,14 @@
             const rows = Array.from(document.querySelectorAll('#editGroupAtpItems .atp-edit-group-row'));
             if (rows.length === 0) return;
 
+            const chosenMapel = (document.getElementById('editGroupAtpMapel')?.value || '').trim();
+            const chosenFase = (document.getElementById('editGroupAtpFase')?.value || '').trim();
+
             const updates = [];
             for (const row of rows) {
                 const oldKode = row.getAttribute('data-old-kode') || '';
+                const oldMapel = row.getAttribute('data-old-mapel') || '';
+                const oldFase = row.getAttribute('data-old-fase') || '';
                 const kode = row.querySelector('.edit-grp-kode')?.value.trim() || '';
                 const materi = row.querySelector('.edit-grp-materi')?.value.trim() || '';
                 const waktu = row.querySelector('.edit-grp-waktu')?.value.trim() || '';
@@ -2607,7 +2905,15 @@
                     Swal.fire('Perhatian', 'Semua kolom Kode, Materi Pokok, Alokasi Waktu, dan TP wajib diisi.', 'warning');
                     return;
                 }
-                updates.push({ oldKode, kode, tp, materi, waktu });
+                updates.push({
+                    oldKode,
+                    kode,
+                    tp,
+                    materi,
+                    waktu,
+                    mapel: chosenMapel || oldMapel,
+                    fase: chosenFase || oldFase
+                });
             }
 
             const fileInput = document.getElementById('editGroupAtpFile');
@@ -2640,7 +2946,14 @@
                         let sharedLink = undefined;
                         for (let i = 0; i < updates.length; i++) {
                             const u = updates[i];
-                            const payload = { kode: u.kode, tp: u.tp, materi: u.materi, waktu: u.waktu };
+                            const payload = {
+                                kode: u.kode,
+                                tp: u.tp,
+                                materi: u.materi,
+                                waktu: u.waktu,
+                                mapel: u.mapel,
+                                fase: u.fase
+                            };
                             if (i === 0 && filePayload) {
                                 payload.fileData = filePayload.fileData;
                                 payload.fileName = filePayload.fileName;
@@ -3819,9 +4132,40 @@
         window.appData.atpPickerSelectedCodes = new Set();
 
         function populateATPPickerFilterOptions() {
+            const list = window.appData.atp || [];
+
+            const selMapel = document.getElementById('atpPickerMapel');
+            if (selMapel) {
+                const mapelCounts = {};
+                list.forEach(a => {
+                    const m = String(a.mapel || '').trim();
+                    if (m) mapelCounts[m] = (mapelCounts[m] || 0) + 1;
+                });
+                const allMapels = Array.from(new Set([...getAvailableMapelList(), ...Object.keys(mapelCounts)])).sort((a, b) => a.localeCompare(b, 'id'));
+                selMapel.innerHTML = `<option value="">Semua Mapel (${list.length} TP)</option>`;
+                allMapels.forEach(m => {
+                    const cnt = mapelCounts[m] || 0;
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.textContent = cnt > 0 ? `${m} (${cnt})` : m;
+                    selMapel.appendChild(opt);
+                });
+            }
+
+            const selFase = document.getElementById('atpPickerFase');
+            if (selFase) {
+                const fases = getAvailableFaseFilterList();
+                selFase.innerHTML = `<option value="">Semua Fase / Kelas</option>`;
+                fases.forEach(f => {
+                    const opt = document.createElement('option');
+                    opt.value = f;
+                    opt.textContent = f;
+                    selFase.appendChild(opt);
+                });
+            }
+
             const sel = document.getElementById('atpPickerMateri');
             if (!sel) return;
-            const list = window.appData.atp || [];
             sel.innerHTML = `<option value="">Semua Materi / ATP (${list.length} TP)</option>`;
 
             // Kelompok berdasarkan prefix Kode (misal 11.x, 10.x)
@@ -3872,10 +4216,18 @@
 
         function getFilteredATPPickerItems() {
             const list = window.appData.atp || [];
+            const pickerMapel = (document.getElementById('atpPickerMapel')?.value || '').trim().toLowerCase();
+            const pickerFase = (document.getElementById('atpPickerFase')?.value || '').trim();
             const filterVal = document.getElementById('atpPickerMateri')?.value || '';
             const searchVal = (document.getElementById('atpPickerSearch')?.value || '').trim().toLowerCase();
 
             return list.filter(a => {
+                if (pickerMapel) {
+                    if (String(a.mapel || '').trim().toLowerCase() !== pickerMapel) return false;
+                }
+                if (pickerFase) {
+                    if (!matchesAtpFaseFilter(a.fase, pickerFase)) return false;
+                }
                 if (filterVal.startsWith('prefix:')) {
                     const p = filterVal.slice(7);
                     const pm = String(a.kode || '').trim().match(/^(\d+)\.\d+$/);
@@ -3890,7 +4242,7 @@
                 }
 
                 if (searchVal) {
-                    const hay = `${a.kode || ''} ${a.materi || ''} ${a.tp || ''} ${a.waktu || ''}`.toLowerCase();
+                    const hay = `${a.kode || ''} ${a.mapel || ''} ${a.fase || ''} ${a.materi || ''} ${a.tp || ''} ${a.waktu || ''}`.toLowerCase();
                     if (!hay.includes(searchVal)) return false;
                 }
                 return true;
@@ -3933,6 +4285,8 @@
                         <div style="flex: 1;">
                             <div class="atp-picker-meta">
                                 <span class="tp-atp-badge">Kode: ${escapeHtml(kodeStr)}</span>
+                                ${a.mapel ? `<span class="tp-atp-mapel-badge">${escapeHtml(a.mapel)}</span>` : ''}
+                                ${a.fase ? `<span class="tp-atp-fase-badge">${escapeHtml(a.fase)}</span>` : ''}
                                 <span class="tp-atp-materi-tag">${escapeHtml(a.materi || '-')}</span>
                                 ${a.waktu ? `<span class="tp-atp-materi-tag">• ${escapeHtml(a.waktu)}</span>` : ''}
                             </div>
@@ -3993,6 +4347,14 @@
 
             if (searchInp) searchInp.value = '';
             populateATPPickerFilterOptions();
+
+            if (window.appData.atpPickerContext !== 'jurnal') {
+                const activeMapel = (document.getElementById('nilai-mapel')?.value || '').trim();
+                const pickerMapelSel = document.getElementById('atpPickerMapel');
+                if (activeMapel && pickerMapelSel && (window.appData.atp || []).some(a => String(a.mapel || '').trim().toLowerCase() === activeMapel.toLowerCase())) {
+                    setSelectValueEnsuringOption(pickerMapelSel, activeMapel);
+                }
+            }
 
             if (window.appData.atpPickerContext === 'jurnal') {
                 if (titleEl) titleEl.textContent = 'Ambil Materi & TP dari ATP untuk Jurnal Mengajar';
