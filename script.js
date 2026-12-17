@@ -856,15 +856,17 @@
 
                 const tanggal = document.getElementById('jurnal-tanggal').value;
                 const kelas = document.getElementById('jurnal-kelas').value;
+                const selectedJurnalMenu = (document.getElementById('jurnal-menu')?.value || '').trim();
                 const jam = document.getElementById('jurnal-jam').value;
                 const materi = document.getElementById('jurnal-materi').value;
 
-                // Kumpulkan data presensi siswa
+                // Kumpulkan data presensi siswa (pertahankan kelas asli tiap siswa)
                 const absensiData = [];
                 const studentItems = document.querySelectorAll('#pelaksanaan-jurnal .student-item');
 
                 studentItems.forEach(item => {
                     const nis = item.getAttribute('data-nis');
+                    const realKelas = item.getAttribute('data-kelas') || kelas;
                     const nama = item.querySelector('.student-name').textContent;
                     let status = 'H'; // default
 
@@ -875,7 +877,7 @@
                         else if (activeChip.classList.contains('a')) status = 'A';
                     }
 
-                    absensiData.push({ nis, nama, status });
+                    absensiData.push({ nis, nama, kelas: realKelas, status });
                 });
 
                 if (absensiData.length === 0) {
@@ -883,7 +885,15 @@
                     return;
                 }
 
-                const jurnalData = { tanggal, kelas, jam, materi };
+                let jurnalKelasLabel = kelas;
+                if (isAggregateKelasSelection(kelas)) {
+                    const lvlOnly = String(kelas || '').replace(/^Semua Kelas\s*/i, '').trim() || 'Semua Kelas';
+                    jurnalKelasLabel = selectedJurnalMenu ? `${lvlOnly} (Menu ${selectedJurnalMenu})` : kelas;
+                } else if (selectedJurnalMenu) {
+                    jurnalKelasLabel = `${kelas} (Menu ${selectedJurnalMenu})`;
+                }
+
+                const jurnalData = { tanggal, kelas: jurnalKelasLabel, jam, materi };
 
                 Swal.fire({
                     title: 'Menyimpan Jurnal...',
@@ -3219,6 +3229,46 @@
             return String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
         }
 
+        function extractKelasTingkat(val) {
+            const s = String(val || '').trim().toUpperCase();
+            if (!s) return '';
+            if (/^XII(?:\b|[\s\-_/0-9])|^12(?:\b|[\s\-_/])/.test(s)) return 'XII';
+            if (/^XI(?:\b|[\s\-_/0-9])|^11(?:\b|[\s\-_/])/.test(s)) return 'XI';
+            if (/^X(?:\b|[\s\-_/0-9])|^10(?:\b|[\s\-_/])/.test(s)) return 'X';
+            if (/^IX(?:\b|[\s\-_/0-9])|^9(?:\b|[\s\-_/])/.test(s)) return 'IX';
+            if (/^VIII(?:\b|[\s\-_/0-9])|^8(?:\b|[\s\-_/])/.test(s)) return 'VIII';
+            if (/^VII(?:\b|[\s\-_/0-9])|^7(?:\b|[\s\-_/])/.test(s)) return 'VII';
+            return '';
+        }
+
+        function isAggregateKelasSelection(kelasVal) {
+            const k = String(kelasVal || '').trim();
+            return k === 'Semua Kelas' || /^Semua Kelas\s+(XII|XI|X|IX|VIII|VII)$/i.test(k);
+        }
+
+        function matchesKelasFilter(rowKelas, filterKelas) {
+            const f = String(filterKelas || '').trim();
+            if (!f || f === 'Semua Kelas') return true;
+            const lvlMatch = f.match(/^Semua Kelas\s+(XII|XI|X|IX|VIII|VII)$/i);
+            if (lvlMatch) {
+                return extractKelasTingkat(rowKelas) === lvlMatch[1].toUpperCase();
+            }
+            return normalizeKelasKey(rowKelas) === normalizeKelasKey(f);
+        }
+
+        function getAvailableLevelFilterOptions(kelasList) {
+            const order = ['VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+            const found = new Set();
+            (kelasList || []).forEach(k => {
+                const lvl = extractKelasTingkat(k);
+                if (lvl) found.add(lvl);
+            });
+            return order.filter(lvl => found.has(lvl)).map(lvl => `Semua Kelas ${lvl}`);
+        }
+
+        window.isAggregateKelasSelection = isAggregateKelasSelection;
+        window.matchesKelasFilter = matchesKelasFilter;
+
         function isSameAsesmenCategory(a, b) {
             const norm = (v) => {
                 const c = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -3275,11 +3325,19 @@
             const a = String(metaData.asesmen || '').trim();
 
             const existing = Array.isArray(window.appData.nilaiData) ? window.appData.nilaiData : [];
-            const kept = existing.filter(d => !(
-                normalizeKelasKey(d.kelas) === normalizeKelasKey(k) &&
-                String(d.mapel || '').trim().toLowerCase() === m.toLowerCase() &&
-                isSameAsesmenCategory(d.asesmen, a)
-            ));
+            const incomingNisSet = new Set(arraySiswa.map(s => String(s.nis || '').trim()).filter(Boolean));
+            const preserveOthers = Boolean(metaData.preserveOtherStudents);
+
+            const kept = existing.filter(d => {
+                const sameMapelAses = String(d.mapel || '').trim().toLowerCase() === m.toLowerCase() &&
+                    isSameAsesmenCategory(d.asesmen, a);
+                if (!sameMapelAses) return true;
+                if (preserveOthers) {
+                    const rNis = String(d.nis || '').trim();
+                    return !(rNis && incomingNisSet.has(rNis));
+                }
+                return normalizeKelasKey(d.kelas) !== normalizeKelasKey(k);
+            });
 
             const nowIso = new Date().toISOString();
             const added = arraySiswa.map(s => {
@@ -3290,7 +3348,7 @@
                 }
                 return {
                     timestamp: nowIso,
-                    kelas: k,
+                    kelas: s.kelas || k,
                     nis: String(s.nis || '').trim(),
                     nama: s.nama || '',
                     mapel: m,
@@ -3819,18 +3877,36 @@
 
         function populateKelasDropdowns() {
             const dropdowns = document.querySelectorAll('.dynamic-kelas-select');
+            const levelFilterOptions = getAvailableLevelFilterOptions(window.appData.kelasList);
+            const supportAllKelasIds = new Set(['rekap-kelas', 'rekap-nilai-kelas', 'rapor-kelas', 'datasiswa-kelas', 'cetak-jurnal-kelas']);
+            const supportLevelFilterIds = new Set([
+                'datasiswa-kelas', 'jurnal-kelas', 'cetak-jurnal-kelas', 'rekap-kelas',
+                'g7-kelas', 'nilai-kelas', 'rekap-nilai-kelas', 'rapor-kelas'
+            ]);
 
             dropdowns.forEach(select => {
                 const currentValue = select.value;
                 const defaultOption = select.options[0];
                 select.innerHTML = '';
-                select.appendChild(defaultOption);
+                if (defaultOption) select.appendChild(defaultOption);
 
-                if (select.id === 'rekap-kelas' || select.id === 'rekap-nilai-kelas') {
+                const addedAggregateOpts = [];
+                if (supportAllKelasIds.has(select.id)) {
                     const optSemua = document.createElement('option');
                     optSemua.value = 'Semua Kelas';
                     optSemua.textContent = 'Semua Kelas';
                     select.appendChild(optSemua);
+                    addedAggregateOpts.push('Semua Kelas');
+                }
+
+                if (supportLevelFilterIds.has(select.id)) {
+                    levelFilterOptions.forEach(lvlLabel => {
+                        const optLvl = document.createElement('option');
+                        optLvl.value = lvlLabel;
+                        optLvl.textContent = lvlLabel;
+                        select.appendChild(optLvl);
+                        addedAggregateOpts.push(lvlLabel);
+                    });
                 }
 
                 window.appData.kelasList.forEach(kelas => {
@@ -3840,7 +3916,7 @@
                     select.appendChild(opt);
                 });
 
-                if (window.appData.kelasList.includes(currentValue)) {
+                if (window.appData.kelasList.includes(currentValue) || addedAggregateOpts.includes(currentValue)) {
                     select.value = currentValue;
                 }
 
@@ -3951,6 +4027,7 @@
                 if (!nisElem) return; // Empty state row
 
                 const nis = nisElem.textContent.trim();
+                const realKelas = tr.getAttribute('data-kelas') || kelas;
                 const nama = tr.querySelector('.student-name').textContent.trim();
                 const catatan = tr.querySelector('.catatan-input').value.trim();
                 const predikat = tr.querySelector('.predikat-select').value;
@@ -3960,7 +4037,7 @@
                     hasValidData = true;
                 }
 
-                arraySiswa.push({ nis, nama, catatan, predikat });
+                arraySiswa.push({ nis, nama, kelas: realKelas, catatan, predikat });
             });
 
             if (arraySiswa.length === 0) {
@@ -5001,14 +5078,21 @@
                 recalculateTPFromDetails(t);
             }
 
-            // Selalu proses seluruh siswa pada kelas terpilih agar filter Menu tidak menghapus nilai siswa Menu lain
-            const siswaList = getSiswaByKelas(kelas);
+            const selectedMenu = (document.getElementById('nilai-menu')?.value || '').trim();
+            const isAggregateOrFilteredMenu = isAggregateKelasSelection(kelas) || Boolean(selectedMenu);
+
+            // Jika memilih gabungan tingkat (Semua Kelas X/XI/XII) atau filter Menu, proses siswa yg difilter & pertahankan siswa Menu/Kelas lain
+            let siswaList = getSiswaByKelas(kelas);
+            if (isAggregateOrFilteredMenu && selectedMenu) {
+                siswaList = siswaList.filter(s => s.menu && s.menu.trim() === selectedMenu);
+            }
 
             // Build Deskripsi TP String
             const deskripsiTps = window.appData.currentTPs.map((tp, i) => `TP ${i + 1}: ${tp.trim() || '-'}`).join(' | ');
             const tpCount = window.appData.currentTPs.length;
             const arraySiswa = [];
             const studentNames = {};
+            const studentClasses = {};
             let hasValidData = false;
             let skippedEmptyNis = 0;
             const hasAnyDetailConfig = (window.appData.currentTPAssessments || []).some(arr => Array.isArray(arr) && arr.length > 0);
@@ -5020,7 +5104,9 @@
                     return;
                 }
                 const nama = s.nama || '';
+                const realKelas = String(s.kelas || kelas).trim();
                 studentNames[nis] = nama;
+                studentClasses[nis] = realKelas;
 
                 const storedRow = window.appData.currentScores && window.appData.currentScores[nis]
                     ? window.appData.currentScores[nis]
@@ -5040,7 +5126,7 @@
                     }
                 }
                 const rata = filled > 0 ? (sum / filled).toFixed(1) : '0.0';
-                arraySiswa.push({ nis, nama, scores, rata });
+                arraySiswa.push({ nis, nama, kelas: realKelas, scores, rata });
             });
 
             if (arraySiswa.length === 0) {
@@ -5056,11 +5142,18 @@
                 return;
             }
 
-            const metaData = { kelas, mapel, asesmen, deskripsiTP: deskripsiTps };
+            const metaData = {
+                kelas,
+                mapel,
+                asesmen,
+                deskripsiTP: deskripsiTps,
+                preserveOtherStudents: isAggregateOrFilteredMenu
+            };
             const detailPayload = {
                 tpAssessments: window.appData.currentTPAssessments || [],
                 scores: window.appData.currentDetailScores || {},
-                studentNames: studentNames
+                studentNames: studentNames,
+                studentClasses: studentClasses
             };
 
             Swal.fire({
@@ -5226,10 +5319,10 @@
         // ==========================================
 
         function getSiswaByKelas(kelas) {
-            if (!kelas) return window.appData.siswa;
-            const targetKey = normalizeKelasKey(kelas);
-            return (window.appData.siswa || []).filter(s => normalizeKelasKey(s.kelas) === targetKey);
+            if (!kelas) return (window.appData.siswa || []).slice();
+            return (window.appData.siswa || []).filter(s => matchesKelasFilter(s.kelas, kelas));
         }
+        window.getSiswaByKelas = getSiswaByKelas;
 
         // 0. Render untuk Data Siswa
         function renderDataSiswa(kelas) {
@@ -5276,12 +5369,13 @@
                 const jkBadge = s.jk.toUpperCase() === 'L' || s.jk.toUpperCase() === 'LAKI-LAKI'
                     ? '<span style="background:#eef2ff; color:#4f46e5; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:600;">Laki-laki</span>'
                     : '<span style="background:#fee2e2; color:#dc2626; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:600;">Perempuan</span>';
+                const kelasSub = isAggregateKelasSelection(kelas) ? `<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(s.kelas || '')}</div>` : '';
                 html += `
                 <tr>
                     <td style="text-align: center;"><input type="checkbox" class="siswa-checkbox" value="${s.nis}" onclick="updateBulkDeleteBtn()"></td>
                     <td>${globalIndex}</td>
                     <td>${s.nis}</td>
-                    <td class="font-medium" style="color: var(--text-main); font-weight:600;">${s.nama}</td>
+                    <td class="font-medium" style="color: var(--text-main); font-weight:600;">${s.nama}${kelasSub}</td>
                     <td>${jkBadge}</td>
                     <td class="col-menu"><span style="font-weight:600; color:var(--text-main);">${s.menu || '-'}</span></td>
                     <td>
@@ -5332,15 +5426,18 @@
             }
 
             let html = '';
+            const showKelasSub = isAggregateKelasSelection(kelas);
             siswa.forEach(s => {
                 const initial = s.nama.substring(0, 1).toUpperCase();
+                const kelasTag = showKelasSub ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
                 html += `
-                <div class="student-item" data-nis="${s.nis}">
+                <div class="student-item" data-nis="${s.nis}" data-kelas="${escapeHtml(s.kelas || '')}">
                     <div class="student-info">
                         <div class="student-avatar">${initial}</div>
                         <div>
                             <div class="student-name">${s.nama}</div>
                             <div class="student-nis">${s.nis}</div>
+                            ${kelasTag}
                         </div>
                     </div>
                     <div class="attendance-chips">
@@ -5400,6 +5497,7 @@
             const paginatedSiswa = siswa.slice(startIndex, endIndex);
 
             let html = '';
+            const showKelasG7 = isAggregateKelasSelection(kelas);
             paginatedSiswa.forEach((s, index) => {
                 const globalIndex = startIndex + index + 1;
                 const initial = s.nama.substring(0, 1).toUpperCase();
@@ -5407,15 +5505,17 @@
                 const bgColors = ['#eef2ff', '#fef3c7', '#dcfce7', '#fee2e2', '#f3e8ff'];
                 const textColors = ['#4f46e5', '#d97706', '#16a34a', '#dc2626', '#9333ea'];
                 const colorIdx = (globalIndex - 1) % bgColors.length;
+                const kelasTag = showKelasG7 ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
 
                 html += `
-                <tr>
+                <tr data-kelas="${escapeHtml(s.kelas || '')}">
                     <td>
                         <div class="student-info">
                             <div class="student-avatar" style="background:${bgColors[colorIdx]}; color:${textColors[colorIdx]}">${initial}</div>
                             <div>
                                 <div class="student-name">${s.nama}</div>
                                 <div class="student-nis">${s.nis}</div>
+                                ${kelasTag}
                             </div>
                         </div>
                     </td>
@@ -5517,12 +5617,16 @@
                 });
                 const initialRata = count > 0 ? (sum / count).toFixed(1) : '0.0';
 
+                const kelasSub = isAggregateKelasSelection(kelas)
+                    ? ` • ${escapeHtml(s.kelas || '')}${s.menu ? ' (' + escapeHtml(s.menu) + ')' : ''}`
+                    : '';
+
                 return `
                 <tr class="nilai-row" data-nis="${escapeHtml(s.nis)}">
                     <td style="text-align: center;">${startIndex + index + 1}</td>
                     <td>
                         <div class="student-name" style="font-weight: 600; color: var(--text-main); font-size: 13px;">${escapeHtml(s.nama)}</div>
-                        <div class="student-nis" style="font-size: 11px; color: var(--text-light); margin-top: 2px;">NIS: ${escapeHtml(s.nis)}</div>
+                        <div class="student-nis" style="font-size: 11px; color: var(--text-light); margin-top: 2px;">NIS: ${escapeHtml(s.nis)}${kelasSub}</div>
                     </td>
                     ${scoreInputs}
                     <td style="text-align: center; vertical-align: middle;">
@@ -5614,12 +5718,12 @@
             window.appData.currentDetailScores = {};
 
             if (window.appData.nilaiData && window.appData.nilaiData.length > 0) {
-                const kelasKey = normalizeKelasKey(kelas);
                 const mapelKey = String(mapel || '').trim().toLowerCase();
+                const selectedMenu = (document.getElementById('nilai-menu')?.value || '').trim();
 
-                // Find all rows matching the criteria
+                // Find all rows matching the criteria (mendukung Semua Kelas X/XI/XII)
                 const matches = window.appData.nilaiData.filter(d =>
-                    normalizeKelasKey(d.kelas) === kelasKey &&
+                    matchesKelasFilter(d.kelas, kelas) &&
                     String(d.mapel || '').trim().toLowerCase() === mapelKey &&
                     isSameAsesmenCategory(d.asesmen, asesmen)
                 );
@@ -5630,9 +5734,21 @@
                 });
 
                 if (matches.length > 0) {
-                    // Ambil deskripsi TP dari baris terakhir (paling baru)
-                    const lastMatch = matches[matches.length - 1];
-                    const deskripsiStr = lastMatch.deskripsiTP || '';
+                    // Jika filter Menu aktif pada kelas gabungan, prioritaskan deskripsi TP milik siswa Menu tersebut
+                    let preferredMatch = matches[matches.length - 1];
+                    if (selectedMenu) {
+                        const visibleNisSet = new Set(
+                            getSiswaByKelas(kelas)
+                                .filter(s => s.menu && s.menu.trim() === selectedMenu)
+                                .map(s => String(s.nis || '').trim())
+                        );
+                        const menuMatches = matches.filter(m => visibleNisSet.has(String(m.nis || '').trim()));
+                        if (menuMatches.length > 0) {
+                            preferredMatch = menuMatches[menuMatches.length - 1];
+                        }
+                    }
+
+                    const deskripsiStr = preferredMatch.deskripsiTP || '';
                     if (deskripsiStr) {
                         const newTps = parseDescStr(deskripsiStr);
                         window.appData.currentTPs = newTps.length > 0 ? newTps : [''];
@@ -6467,7 +6583,7 @@
             (window.appData.nilaiData || []).forEach(d => {
                 const dMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                 if (dMapel !== cleanMapel) return;
-                if (cleanKelas && cleanKelas !== 'Semua Kelas' && normalizeKelasKey(d.kelas) !== normalizeKelasKey(cleanKelas)) return;
+                if (cleanKelas && !matchesKelasFilter(d.kelas, cleanKelas)) return;
 
                 const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                 if (ases.includes('bab') || ases.includes('lingkupmateri')) {
@@ -6733,9 +6849,7 @@
         }
 
         function getFilteredRekapStudents(kelas, menu, search) {
-            let list = (!kelas || kelas === 'Semua Kelas')
-                ? (window.appData.siswa || []).slice()
-                : getSiswaByKelas(kelas).slice();
+            let list = getSiswaByKelas(kelas).slice();
 
             if (menu) {
                 list = list.filter(s => s.menu && s.menu.trim() === menu);
@@ -6746,7 +6860,7 @@
                     String(s.nis || '').toLowerCase().includes(search)
                 );
             }
-            const multiClass = (!kelas || kelas === 'Semua Kelas' || Boolean(menu));
+            const multiClass = (!kelas || isAggregateKelasSelection(kelas) || Boolean(menu));
             list.sort((a, b) => {
                 if (multiClass) {
                     const cmpK = String(a.kelas || '').localeCompare(String(b.kelas || ''));
@@ -6769,7 +6883,7 @@
             }));
 
             const tpCount = selectedTPDefs.length;
-            const showKelasCol = (kelas === 'Semua Kelas' || Boolean(menu));
+            const showKelasCol = (isAggregateKelasSelection(kelas) || Boolean(menu));
             const showPrestasiCol = rows.some(r => Boolean(r.prestasi && r.prestasi.trim() !== ''));
 
             // Hitung rata-rata kelas per kolom
@@ -7370,8 +7484,9 @@
             wb.creator = 'SMART Teacher (AdmGuru)';
             wb.created = new Date();
 
-            if (kelas === 'Semua Kelas' && !menu && !search) {
-                const kelasList = Array.from(new Set((window.appData.siswa || []).map(s => s.kelas).filter(Boolean))).sort();
+            if (isAggregateKelasSelection(kelas) && !menu && !search) {
+                const baseStudents = getSiswaByKelas(kelas);
+                const kelasList = Array.from(new Set(baseStudents.map(s => s.kelas).filter(Boolean))).sort();
                 kelasList.forEach(k => {
                     const dsKelas = buildRekapDataset(k, '', mapel, '');
                     if (dsKelas.rows.length > 0) {
@@ -7382,7 +7497,8 @@
                     writeRekapSheetExcelJS(wb, 'Rekap Nilai', kelas, mapel, meta, dataset);
                 }
             } else {
-                const sheetName = menu ? `Menu ${menu}` : kelas;
+                const levelShort = isAggregateKelasSelection(kelas) ? String(kelas).replace(/^Semua Kelas\s*/i, '').trim() : kelas;
+                const sheetName = menu ? (levelShort ? `${levelShort} Menu ${menu}` : `Menu ${menu}`) : kelas;
                 const kelasLabel = menu ? `${kelas} (Menu ${menu})` : kelas;
                 writeRekapSheetExcelJS(wb, sheetName, kelasLabel, mapel, meta, dataset);
             }
@@ -8551,7 +8667,9 @@
 
         let siswa = [];
         if (window.appData.siswa) {
-            siswa = window.appData.siswa.filter(s => s.kelas === kelas);
+            siswa = typeof window.getSiswaByKelas === 'function'
+                ? window.getSiswaByKelas(kelas)
+                : window.appData.siswa.filter(s => s.kelas === kelas);
         }
 
         // Apply pencarian
@@ -8588,17 +8706,19 @@
         const paginatedData = siswa.slice(startIndex, endIndex);
 
         let html = '';
+        const showRaporKelas = typeof window.isAggregateKelasSelection === 'function' && window.isAggregateKelasSelection(kelas);
         paginatedData.forEach((s, i) => {
             const nis = s.nis;
             const nama = s.nama;
             const finalGrade = calculateNilaiAkhir(nis, mapel);
 
             const savedNarasi = window.appData.narasiCache && window.appData.narasiCache[nis] ? window.appData.narasiCache[nis] : { tertinggi: '', terendah: '' };
+            const kelasSub = showRaporKelas ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
 
             html += `
                 <tr data-nis="${nis}">
                     <td style="text-align:center;"><input type="checkbox" class="rapor-checkbox" value="${nis}"></td>
-                    <td style="font-weight: 500;">${nama}</td>
+                    <td style="font-weight: 500;">${nama}${kelasSub}</td>
                     <td style="text-align: center; font-weight: bold; color: var(--primary-color);">${finalGrade}</td>
                     <td><textarea class="catatan-input narasi-tinggi" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.tertinggi || ''}</textarea></td>
                     <td><textarea class="catatan-input narasi-rendah" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.terendah || ''}</textarea></td>
