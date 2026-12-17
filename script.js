@@ -7856,6 +7856,155 @@
             renderRekapNilaiTable();
         };
 
+        function cleanTpDescriptionPhrase(rawText, mapel) {
+            let txt = String(rawText || '').trim();
+            if (!txt || txt === '-') return '';
+
+            // Jika teks merupakan kode ATP murni (misal 12.54) atau diawali kode, lengkapi dari Data_ATP
+            const atpList = window.appData.atp || [];
+            const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+            const codeMatch = txt.match(/^(?:\[)?(\d+(?:\.\d+)+|[A-Za-z0-9.-]{2,12})(?:\])?$/);
+            if (codeMatch) {
+                const targetCode = codeMatch[1].toLowerCase();
+                const foundByCode = atpList.find(a =>
+                    String(a.kode || '').trim().toLowerCase() === targetCode &&
+                    (!cleanMapel || !a.mapel || String(a.mapel).toLowerCase().replace(/[^a-z0-9]/g, '') === cleanMapel)
+                ) || atpList.find(a => String(a.kode || '').trim().toLowerCase() === targetCode);
+                if (foundByCode && foundByCode.tp) {
+                    txt = String(foundByCode.tp).trim();
+                }
+            } else if (typeof findMatchingATPForTpText === 'function') {
+                const matchedAtp = findMatchingATPForTpText(txt);
+                if (matchedAtp && matchedAtp.tp && matchedAtp.tp.length > txt.length) {
+                    txt = String(matchedAtp.tp).trim();
+                }
+            }
+
+            // Hapus prefix teknis seperti "(Knowing):", "[12.54]", "12.54 - "
+            txt = txt.replace(/^\((?:Knowing|Doing|Reflecting|Understanding|Applying|Transferring)\)\s*:?\s*/i, '');
+            txt = txt.replace(/^\[?[\d.]+\]?\s*[:\-–]\s*/, '');
+            txt = txt.replace(/\.+$/, '').trim();
+            if (!txt) return '';
+
+            // Lowercase kata pertama bila bukan akronim kapital (DNA, RNA, ATP, dll.)
+            const firstWord = txt.split(/\s+/)[0] || '';
+            if (firstWord.length > 1 && firstWord === firstWord.toUpperCase() && /^[A-Z0-9-]+$/.test(firstWord)) {
+                return txt;
+            }
+            return txt.charAt(0).toLowerCase() + txt.slice(1);
+        }
+
+        function formatCapaianPhraseList(list) {
+            if (!Array.isArray(list) || list.length === 0) return '';
+            if (list.length === 1) return list[0];
+            if (list.length === 2) return `${list[0]} dan ${list[1]}`;
+            return `${list.slice(0, -1).join(', ')}, dan ${list[list.length - 1]}`;
+        }
+
+        function buildAutoCapaianDeskripsi(siswaObj, mapel, kkmVal, activeTPIndices, activeFormatifIndices) {
+            if (!siswaObj || !mapel) return { tertinggi: '', terendah: '' };
+            const cleanMapel = String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '');
+            const activeSumatifSet = Array.isArray(activeTPIndices) && activeTPIndices.length > 0 ? new Set(activeTPIndices) : null;
+            const activeFormatifSet = Array.isArray(activeFormatifIndices) && activeFormatifIndices.length > 0 ? new Set(activeFormatifIndices) : null;
+            const kkm = (kkmVal !== null && kkmVal !== undefined && !isNaN(kkmVal)) ? Number(kkmVal) : 75;
+
+            const tpMap = {};
+
+            (window.appData.nilaiData || []).forEach(d => {
+                if (!isSameNisValue(d.nis, siswaObj.nis)) return;
+                const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                if (cleanDMapel !== cleanMapel || !Array.isArray(d.scores)) return;
+
+                const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                if (ases.includes('semester') || ases === 'psas' || ases === 'sas' || ases === 'pas' || ases === 'pat') return;
+
+                const isFormatif = ases.includes('formatif');
+                const isSumatifBab = ases.includes('bab') || ases.includes('lingkupmateri');
+                if (!isFormatif && !isSumatifBab) return;
+
+                const rawTpList = parseRekapTPDescList(d.deskripsiTP || '');
+                // Cek apakah dalam baris ini ada beberapa TP bernilai yang teks deskripsinya sama persis (mis. 1 materi dibagi TP 1, TP 2, TP 3)
+                const cleanedPerIdx = rawTpList.map(item => cleanTpDescriptionPhrase(item, mapel));
+                const phraseFreq = {};
+                d.scores.forEach((sc, idx) => {
+                    if (sc === '' || sc === null || isNaN(sc)) return;
+                    const ph = (cleanedPerIdx[idx] || `tujuan pembelajaran ${idx + 1}`).toLowerCase();
+                    phraseFreq[ph] = (phraseFreq[ph] || 0) + 1;
+                });
+
+                d.scores.forEach((score, idx) => {
+                    if (score === '' || score === null || isNaN(score)) return;
+                    if (isFormatif && activeFormatifSet && !activeFormatifSet.has(idx)) return;
+                    if (isSumatifBab && activeSumatifSet && !activeSumatifSet.has(idx)) return;
+
+                    let phrase = cleanedPerIdx[idx] || `tujuan pembelajaran ${idx + 1}`;
+                    const baseKey = phrase.toLowerCase();
+                    // Jika dalam 1 asesmen beberapa indeks berbagi deskripsi sama, bedakan per TP agar nilai tertinggi/terendah tetap akurat
+                    const key = (phraseFreq[baseKey] > 1)
+                        ? `${baseKey}__idx_${idx}`
+                        : baseKey;
+                    const displayPhrase = (phraseFreq[baseKey] > 1 && !phrase.toLowerCase().includes(`tp ${idx + 1}`))
+                        ? `${phrase} (TP ${idx + 1})`
+                        : phrase;
+
+                    if (!tpMap[key]) {
+                        tpMap[key] = { tp: displayPhrase, sum: 0, count: 0 };
+                    }
+                    tpMap[key].sum += parseFloat(score);
+                    tpMap[key].count++;
+                });
+            });
+
+            const aggregated = Object.keys(tpMap).map(k => ({
+                tp: tpMap[k].tp,
+                val: tpMap[k].sum / tpMap[k].count
+            }));
+
+            if (aggregated.length === 0) {
+                return { tertinggi: '', terendah: '' };
+            }
+
+            aggregated.sort((a, b) => b.val - a.val);
+            const totalTP = aggregated.length;
+            const numTop = totalTP === 1 ? 1 : Math.min(2, Math.ceil(totalTP / 2));
+            const topItems = aggregated.slice(0, numTop);
+            const bestVal = topItems[0].val;
+            const topStr = formatCapaianPhraseList(topItems.map(x => x.tp));
+
+            let tertinggi = '';
+            if (bestVal >= kkm) {
+                tertinggi = `Menunjukkan penguasaan yang sangat baik dalam ${topStr}.`;
+            } else {
+                tertinggi = `Menunjukkan capaian terbaik dalam ${topStr}, namun masih perlu peningkatan mencapai KKM (${kkm}).`;
+            }
+
+            let terendah = '';
+            const belowItems = aggregated.filter(x => x.val < kkm).sort((a, b) => a.val - b.val);
+            if (belowItems.length > 0) {
+                const pickedBelow = belowItems.slice(0, 2);
+                const belowStr = formatCapaianPhraseList(pickedBelow.map(x => x.tp));
+                terendah = `Perlu bimbingan lebih lanjut dalam ${belowStr}.`;
+            } else if (totalTP >= 2) {
+                const restItems = aggregated.slice(numTop);
+                const lowestCandidates = (restItems.length > 0 ? restItems : aggregated.slice(-1))
+                    .slice()
+                    .sort((a, b) => a.val - b.val)
+                    .slice(0, 2);
+                const lowStr = formatCapaianPhraseList(lowestCandidates.map(x => x.tp));
+                const minVal = lowestCandidates[0].val;
+                if (minVal >= 90) {
+                    terendah = `Telah menguasai seluruh materi dengan sangat baik; tetap pertahankan dan perdalam dalam ${lowStr}.`;
+                } else {
+                    terendah = `Telah mencapai ketuntasan minimal, namun perlu penguatan lebih lanjut dalam ${lowStr}.`;
+                }
+            } else {
+                terendah = `Telah mencapai ketuntasan minimal untuk seluruh tujuan pembelajaran yang dinilai.`;
+            }
+
+            return { tertinggi, terendah };
+        }
+        window.buildAutoCapaianDeskripsi = buildAutoCapaianDeskripsi;
+
         function computeStudentRekap(siswaObj, mapel, activeTPIndices, activeFormatifIndices) {
             const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
             const activeSet = Array.isArray(activeTPIndices) && activeTPIndices.length > 0
@@ -7938,6 +8087,12 @@
             }
 
             const narasi = findNarasiByNis(siswaObj.nis);
+            const kkmForDesc = typeof getKKMForMapel === 'function'
+                ? getKKMForMapel(mapel, window.appData.pengaturan || {})
+                : 75;
+            const autoNarasi = (!narasi.tertinggi || !narasi.terendah)
+                ? buildAutoCapaianDeskripsi(siswaObj, mapel, kkmForDesc, activeTPIndices, activeFormatifIndices)
+                : { tertinggi: '', terendah: '' };
             let maxTpIdx = 0;
             for (let j = 0; j < 10; j++) {
                 if (tpScores[j] !== null) maxTpIdx = j + 1;
@@ -7956,8 +8111,8 @@
                 avgM,
                 avgS,
                 finalGradeNum,
-                descTinggi: narasi.tertinggi || '',
-                descRendah: narasi.terendah || ''
+                descTinggi: narasi.tertinggi || autoNarasi.tertinggi || '',
+                descRendah: narasi.terendah || autoNarasi.terendah || ''
             };
         }
         window.computeStudentRekap = computeStudentRekap;
@@ -8964,6 +9119,10 @@
 
                 row.getCell(colDescTinggi).value = r.descTinggi || '';
                 row.getCell(colDescRendah).value = r.descRendah || '';
+                const maxDescLen = Math.max(String(r.descTinggi || '').length, String(r.descRendah || '').length);
+                if (maxDescLen > 45) {
+                    row.height = Math.min(90, Math.max(24, Math.ceil(maxDescLen / 38) * 14));
+                }
 
                 const isRowBelowKkm = (kkmVal !== null && r.finalGradeNum !== null && r.finalGradeNum < kkmVal);
                 const redFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
@@ -10356,6 +10515,11 @@
             const isBelowKkm = !isNaN(finalNum) && finalNum > 0 && finalNum < kkmRapor;
 
             const savedNarasi = window.appData.narasiCache && window.appData.narasiCache[nis] ? window.appData.narasiCache[nis] : { tertinggi: '', terendah: '' };
+            const autoRaporDesc = (!savedNarasi.tertinggi || !savedNarasi.terendah) && typeof window.buildAutoCapaianDeskripsi === 'function'
+                ? window.buildAutoCapaianDeskripsi(s, mapel, kkmRapor)
+                : { tertinggi: '', terendah: '' };
+            const displayTinggi = savedNarasi.tertinggi || autoRaporDesc.tertinggi || '';
+            const displayRendah = savedNarasi.terendah || autoRaporDesc.terendah || '';
             const kelasSub = showRaporKelas ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
             const convSubRapor = gradeInfo.converted ? `<div style="font-size:10.5px; font-weight:500; color:var(--text-muted);">Konversi ON (Asli: ${gradeInfo.rawText})</div>` : '';
             const kkmBadgeRapor = isBelowKkm ? `<div><span class="badge-below-kkm">Di Bawah KKM</span></div>` : '';
@@ -10365,8 +10529,8 @@
                     <td style="text-align:center;"><input type="checkbox" class="rapor-checkbox" value="${nis}"></td>
                     <td style="font-weight: 500;">${nama}${kelasSub}</td>
                     <td style="text-align: center; font-weight: bold; color: ${isBelowKkm ? '#ef4444' : 'var(--primary-color)'};">${finalGrade}${convSubRapor}${kkmBadgeRapor}</td>
-                    <td><textarea class="catatan-input narasi-tinggi" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.tertinggi || ''}</textarea></td>
-                    <td><textarea class="catatan-input narasi-rendah" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${savedNarasi.terendah || ''}</textarea></td>
+                    <td><textarea class="catatan-input narasi-tinggi" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${escapeHtml(displayTinggi)}</textarea></td>
+                    <td><textarea class="catatan-input narasi-rendah" data-nis="${nis}" rows="2" style="font-size:12px;" placeholder="Klik Auto Generate...">${escapeHtml(displayRendah)}</textarea></td>
                 </tr>
                 `;
         });
@@ -10530,78 +10694,21 @@
             return;
         }
 
-        const cleanMapel = mapel ? String(mapel).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        const pRaporGen = window.appData.pengaturan || {};
+        const kkmRaporGen = typeof window.getKKMForMapel === 'function'
+            ? window.getKKMForMapel(mapel, pRaporGen)
+            : 75;
         const trs = document.querySelectorAll('#rapor-tbody tr[data-nis]');
 
         trs.forEach(tr => {
             const nis = tr.getAttribute('data-nis');
-            let tpScoresMap = {};
+            const generated = typeof window.buildAutoCapaianDeskripsi === 'function'
+                ? window.buildAutoCapaianDeskripsi({ nis }, mapel, kkmRaporGen)
+                : { tertinggi: '', terendah: '' };
 
-            if (window.appData.nilaiData) {
-                window.appData.nilaiData.forEach(d => {
-                    const isNisMatch = String(d.nis).trim() === String(nis).trim();
-                    const cleanDMapel = String(d.mapel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                    if (isNisMatch && (cleanDMapel === cleanMapel) && Array.isArray(d.scores)) {
-                        const ases = String(d.asesmen || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                        if (ases.includes('semester')) return;
-
-                        const deskripsiStr = d.deskripsiTP || '';
-                        let tpList = [];
-                        if (deskripsiStr) {
-                            const parts = deskripsiStr.split(' | ');
-                            tpList = parts.map(p => {
-                                const splitPoint = p.indexOf(': ');
-                                return splitPoint > -1 ? p.substring(splitPoint + 2).trim() : p.trim();
-                            });
-                        }
-
-                        d.scores.forEach((score, index) => {
-                            if (score !== '' && score !== null && !isNaN(score)) {
-                                const tpName = tpList[index] || `Tujuan Pembelajaran ${index + 1}`;
-                                if (!tpScoresMap[tpName]) {
-                                    tpScoresMap[tpName] = { sum: 0, count: 0 };
-                                }
-                                tpScoresMap[tpName].sum += parseFloat(score);
-                                tpScoresMap[tpName].count++;
-                            }
-                        });
-                    }
-                });
-            }
-
-            let aggregatedScores = Object.keys(tpScoresMap).map(tp => ({
-                tp: tp,
-                val: tpScoresMap[tp].sum / tpScoresMap[tp].count
-            }));
-
-            if (aggregatedScores.length > 0) {
-                aggregatedScores.sort((a, b) => b.val - a.val);
-                const totalTP = aggregatedScores.length;
-                const numHighest = Math.ceil(totalTP / 2);
-                const numLowest = totalTP - numHighest;
-
-                const highestTPs = aggregatedScores.slice(0, numHighest).map(x => x.tp.toLowerCase());
-                const lowestTPs = aggregatedScores.slice(numHighest).map(x => x.tp.toLowerCase());
-
-                function formatTPList(list) {
-                    if (list.length === 0) return '';
-                    if (list.length === 1) return list[0];
-                    if (list.length === 2) return list[0] + ' dan ' + list[1];
-                    return list.slice(0, -1).join(', ') + ', dan ' + list[list.length - 1];
-                }
-
-                const highestStr = formatTPList(highestTPs);
-                const lowestStr = formatTPList(lowestTPs);
-
-                let tinggiText = '';
-                let rendahText = '';
-
-                tinggiText = `Menunjukkan penguasaan yang sangat baik dalam ${highestStr}.`;
-                if (lowestStr) {
-                    rendahText = `Perlu bimbingan lebih lanjut dalam ${lowestStr}.`;
-                } else {
-                    rendahText = `Telah mencapai ketuntasan minimum untuk semua Tujuan Pembelajaran.`;
-                }
+            if (generated.tertinggi || generated.terendah) {
+                const tinggiText = generated.tertinggi;
+                const rendahText = generated.terendah;
 
                 // Update DOM textareas
                 const elTinggi = tr.querySelector('.narasi-tinggi');
