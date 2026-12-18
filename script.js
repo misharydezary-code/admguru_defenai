@@ -424,9 +424,6 @@
                             document.body.classList.remove('session-restoring');
                             loginWrapper.style.display = 'none';
                             mainApp.style.display = 'flex';
-                            if (!isStudentMode && typeof window.fetchDataAnalitik === 'function') {
-                                window.fetchDataAnalitik(true);
-                            }
                         }, 500);
                     } else {
                         Swal.fire({
@@ -737,10 +734,7 @@
                         }
                     }
                 }
-                initApp();
-                if (typeof window.fetchDataAnalitik === 'function') {
-                    window.fetchDataAnalitik(true);
-                }
+                Promise.resolve().then(() => initApp());
             }
         })();
 
@@ -1118,6 +1112,154 @@
             }).join('');
         }
 
+        const BOOTSTRAP_CACHE_KEY = 'admguru-bootstrap-cache-v1';
+
+        function buildBootstrapPeriodKey(res) {
+            if (!res) return '';
+            const act = res.activePeriod || {};
+            const tp = act.tahunPelajaran || (res.pengaturan && res.pengaturan['Tahun Pelajaran']) || '';
+            const sem = act.semester || (res.pengaturan && res.pengaturan['Semester']) || '';
+            return (tp || sem) ? makePeriodKey(tp, sem) : '';
+        }
+
+        function saveBootstrapCache(res, overridePeriodKey) {
+            if (!res || !res.success || typeof localStorage === 'undefined') return;
+            const periodKey = overridePeriodKey || buildBootstrapPeriodKey(res);
+            try {
+                localStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify({
+                    cachedAt: Date.now(),
+                    periodKey: periodKey,
+                    data: res
+                }));
+            } catch (e) {
+                try {
+                    const slimData = Object.assign({}, res, { analitik: null, narasi: [] });
+                    localStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify({
+                        cachedAt: Date.now(),
+                        periodKey: periodKey,
+                        data: slimData
+                    }));
+                } catch (_err) { /* abaikan jika kuota localStorage penuh */ }
+            }
+        }
+
+        function loadBootstrapCache(expectedPeriodKey) {
+            if (typeof localStorage === 'undefined') return null;
+            try {
+                const raw = localStorage.getItem(BOOTSTRAP_CACHE_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (!parsed || !parsed.data || !parsed.data.success) return null;
+                if (expectedPeriodKey && parsed.periodKey && parsed.periodKey !== expectedPeriodKey) {
+                    return null;
+                }
+                return parsed.data;
+            } catch (_e) {
+                return null;
+            }
+        }
+
+        function applyBootstrapPayload(res, opts) {
+            if (!res || !res.success) return false;
+            const options = opts || {};
+            const preserveViewing = Boolean(options.preserveViewing);
+
+            if (res.pengaturan && typeof res.pengaturan === 'object') {
+                window.appData.pengaturan = res.pengaturan;
+                applyPengaturan(res.pengaturan);
+            }
+
+            if (Array.isArray(res.periods) && res.periods.length > 0) {
+                const list = res.periods;
+                window.appData.academicPeriods = list;
+                const actObj = list.find(p => p.isActive) || {
+                    periodeId: res.activePeriod?.periodeId || '',
+                    tahunPelajaran: res.activePeriod?.tahunPelajaran || '2026-2027',
+                    semester: res.activePeriod?.semester || '1 / Ganjil',
+                    status: 'AKTIF',
+                    isActive: true,
+                    isLocked: false
+                };
+                window.appData.activePeriod = actObj;
+                const curVP = window.appData.viewingPeriod;
+                if (preserveViewing && curVP) {
+                    const matched = list.find(p => makePeriodKey(p.tahunPelajaran, p.semester) === makePeriodKey(curVP.tahunPelajaran, curVP.semester));
+                    window.appData.viewingPeriod = matched || actObj;
+                } else {
+                    window.appData.viewingPeriod = actObj;
+                }
+            } else if ((window.appData.academicPeriods || []).length === 0) {
+                const eff = res.activePeriod && res.activePeriod.tahunPelajaran ? res.activePeriod : window.getEffectiveMetaPeriod();
+                const obj = {
+                    periodeId: eff.periodeId || makePeriodKey(eff.tahunPelajaran, eff.semester),
+                    tahunPelajaran: eff.tahunPelajaran,
+                    semester: eff.semester,
+                    status: 'AKTIF',
+                    isActive: true,
+                    isLocked: false
+                };
+                window.appData.academicPeriods = [obj];
+                window.appData.activePeriod = obj;
+                if (!preserveViewing || !window.appData.viewingPeriod) window.appData.viewingPeriod = obj;
+            }
+            renderTopbarPeriodSwitcher();
+            renderArchiveBannerUI();
+            renderPeriodeManagementTable();
+
+            if (Array.isArray(res.siswaRaw) && res.siswaRaw.length > 1) {
+                parseDataSiswa(res.siswaRaw);
+            }
+
+            if (Array.isArray(res.atpRaw)) {
+                window.appData.atp = parseDataATP(res.atpRaw);
+                if (typeof populateAtpMapelAndFaseSelects === 'function') populateAtpMapelAndFaseSelects();
+                if (typeof renderGridATP === 'function') renderGridATP();
+                if (typeof renderTPManager === 'function') renderTPManager();
+            }
+
+            if (res.nilaiData !== undefined) {
+                const parsedNilai = parseNilaiResponse(res.nilaiData);
+                window.appData.nilaiData = parsedNilai;
+                if (typeof buildNilaiSignature === 'function') {
+                    window.appData.lastNilaiSignature = buildNilaiSignature(parsedNilai);
+                }
+                window.appData.lastNilaiSyncAt = Date.now();
+            }
+
+            if (res.narasi !== undefined) {
+                const narasiArr = Array.isArray(res.narasi)
+                    ? res.narasi
+                    : (res.narasi && Array.isArray(res.narasi.data) ? res.narasi.data : []);
+                window.appData.narasiCache = {};
+                narasiArr.forEach(item => {
+                    if (item && item.nis !== undefined) {
+                        window.appData.narasiCache[item.nis] = item;
+                    }
+                });
+            }
+
+            if (res.konversi && typeof res.konversi === 'object') {
+                window.appData.konversiConfigs = Array.isArray(res.konversi.configs) ? res.konversi.configs : [];
+                window.appData.konversiNilai = Array.isArray(res.konversi.nilai) ? res.konversi.nilai : [];
+                window.appData.konversiAudit = Array.isArray(res.konversi.audit) ? res.konversi.audit : [];
+                window.appData.lastKonversiSyncAt = Date.now();
+                if (document.getElementById('modalKonversiParalel')?.classList.contains('active')) {
+                    if (typeof renderKonversiDatabaseTable === 'function') renderKonversiDatabaseTable();
+                    if (typeof renderKonversiAuditTable === 'function') renderKonversiAuditTable();
+                }
+            }
+
+            if (res.analitik && typeof res.analitik === 'object') {
+                window.analitikDataCache = res.analitik.data && !res.analitik.nilai ? res.analitik.data : res.analitik;
+            }
+
+            if (typeof refreshActiveNilaiViews === 'function') {
+                refreshActiveNilaiViews({ forceBukuNilaiSync: !options.fromCache });
+            }
+            if (typeof updateDashboardStats === 'function') updateDashboardStats();
+            return true;
+        }
+
         function reloadAllPeriodData() {
             window.appData.narasiCache = {};
             window.appData.konversiConfigs = [];
@@ -1128,15 +1270,37 @@
                     window.appData.guruWali.cache[sh] = [];
                 });
             }
-            if (typeof window.refreshNilaiSilently === 'function') {
-                window.refreshNilaiSilently({ force: true, includeNarasi: true, forceBukuNilaiSync: true });
+
+            const runFallbackReload = () => {
+                if (typeof window.refreshNilaiSilently === 'function') {
+                    window.refreshNilaiSilently({ force: true, includeNarasi: true, forceBukuNilaiSync: true });
+                }
+                if (typeof window.loadKonversiDataFromServer === 'function') {
+                    window.loadKonversiDataFromServer(false, true);
+                }
+                if (typeof window.fetchDataAnalitik === 'function') {
+                    window.fetchDataAnalitik(true);
+                }
+            };
+
+            if (typeof google !== 'undefined' && google.script && google.script.run) {
+                const payload = typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null;
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res && res.success) {
+                            applyBootstrapPayload(res, { fromCache: false, preserveViewing: true });
+                        } else {
+                            runFallbackReload();
+                        }
+                    })
+                    .withFailureHandler(() => {
+                        runFallbackReload();
+                    })
+                    .getBootstrapData(payload);
+            } else {
+                runFallbackReload();
             }
-            if (typeof window.loadKonversiDataFromServer === 'function') {
-                window.loadKonversiDataFromServer(false, true);
-            }
-            if (typeof window.fetchDataAnalitik === 'function') {
-                window.fetchDataAnalitik(true);
-            }
+
             if (document.getElementById('guru-wali')?.classList.contains('active') && typeof initGuruWaliView === 'function') {
                 initGuruWaliView();
             }
@@ -1183,7 +1347,18 @@
                     renderPeriodeManagementTable();
                     if (typeof updateDashboardStats === 'function') updateDashboardStats();
                 })
-                .withFailureHandler(() => {})
+                .withFailureHandler(() => {
+                    if ((window.appData.academicPeriods || []).length === 0) {
+                        const eff = window.getEffectiveMetaPeriod();
+                        const obj = { periodeId: makePeriodKey(eff.tahunPelajaran, eff.semester), tahunPelajaran: eff.tahunPelajaran, semester: eff.semester, status: 'AKTIF', isActive: true, isLocked: false };
+                        window.appData.academicPeriods = [obj];
+                        window.appData.activePeriod = obj;
+                        if (!window.appData.viewingPeriod) window.appData.viewingPeriod = obj;
+                    }
+                    renderTopbarPeriodSwitcher();
+                    renderArchiveBannerUI();
+                    renderPeriodeManagementTable();
+                })
                 .getPeriodeAkademik();
         };
 
@@ -1524,20 +1699,19 @@
         };
 
         // 2. INISIALISASI DATA DARI GOOGLE SHEETS
-        function initApp() {
-            console.log("Mengambil data dari Spreadsheet...");
-
+        function initAppLegacyParallel() {
             loadPengaturan(); // Load data pengaturan terlebih dahulu
             if (typeof window.loadAcademicPeriods === 'function') window.loadAcademicPeriods(true);
-            fetchDataCP(); // Load data CP dinamis dari Gist
             loadDataATP(); // Load data ATP
             loadBukuNilai(); // Load Data Nilai
             loadDataNarasi(); // Load Data Narasi
             if (typeof window.loadKonversiDataFromServer === 'function') {
                 window.loadKonversiDataFromServer(false, true);
             }
+            if (typeof window.fetchDataAnalitik === 'function') {
+                window.fetchDataAnalitik(true);
+            }
 
-            // Cek jika berjalan di GAS environment
             if (typeof google !== 'undefined' && google.script) {
                 google.script.run
                     .withSuccessHandler(function (response) {
@@ -1553,7 +1727,48 @@
                         Swal.fire({ title: 'Koneksi Gagal', text: 'Gagal terhubung ke Google Script.', icon: 'error' });
                     })
                     .getSheetData('Data_Siswa');
+            }
+        }
+
+        function initApp() {
+            console.log("Mengambil data dari Spreadsheet...");
+            fetchDataCP(); // Load data CP dinamis dari Gist
+
+            if (typeof google !== 'undefined' && google.script && google.script.run) {
+                const vp = typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null;
+                const expectedKey = vp ? makePeriodKey(vp.tahunPelajaran, vp.semester) : '';
+                const cached = loadBootstrapCache(expectedKey);
+                if (cached) {
+                    console.log("Menampilkan data cache lokal secara instan sambil sinkronisasi server...");
+                    applyBootstrapPayload(cached, { fromCache: true, preserveViewing: true });
+                }
+
+                google.script.run
+                    .withSuccessHandler(function (res) {
+                        if (res && res.success) {
+                            applyBootstrapPayload(res, { fromCache: false, preserveViewing: true });
+                            if (!vp || !window.isViewingReadOnlyArchive()) {
+                                saveBootstrapCache(res, expectedKey);
+                            }
+                        } else {
+                            console.warn("Bootstrap response tidak valid, beralih ke mode paralel:", res && res.message);
+                            initAppLegacyParallel();
+                        }
+                    })
+                    .withFailureHandler(function (error) {
+                        console.warn("Endpoint getBootstrapData belum tersedia/gagal, beralih ke mode paralel:", error && error.message ? error.message : error);
+                        initAppLegacyParallel();
+                    })
+                    .getBootstrapData(vp);
             } else {
+                loadPengaturan();
+                if (typeof window.loadAcademicPeriods === 'function') window.loadAcademicPeriods(true);
+                loadDataATP();
+                loadBukuNilai();
+                loadDataNarasi();
+                if (typeof window.loadKonversiDataFromServer === 'function') {
+                    window.loadKonversiDataFromServer(false, true);
+                }
                 console.log("Berjalan di mode pengembangan lokal (Simulasi Data).");
                 // Simulasi data untuk testing lokal
                 const dummyData = [
@@ -1720,6 +1935,9 @@
             }
             if (typeof updateDashboardStats === 'function') {
                 updateDashboardStats();
+            }
+            if ((window.appData.academicPeriods || []).length === 0 && typeof renderTopbarPeriodSwitcher === 'function') {
+                renderTopbarPeriodSwitcher();
             }
 
             if (typeof renderRekapNilaiTable === 'function' &&
@@ -6669,8 +6887,10 @@
         }
 
         // Saat halaman pertama kali dibuka, cukup muat Pengaturan publik (logo, sekolah, saklar login siswa).
-        // Data siswa & nilai guru baru dimuat setelah Guru/Admin berhasil login (initApp).
-        loadPengaturan();
+        // Jika staf/admin sudah terautentikasi dari sesi tersimpan, initApp() memuat pengaturan lewat getBootstrapData.
+        if (!window.appData.currentUser || String(window.appData.currentUser.role || '').toLowerCase() === 'siswa') {
+            loadPengaturan();
+        }
 
         window.renderStudentPortalView = function () {
             const user = window.appData.currentUser || {};
