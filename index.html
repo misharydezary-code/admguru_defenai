@@ -244,18 +244,40 @@
                         <input type="text" placeholder="Cari data kelas, siswa, dll...">
                     </div>
                 </div>
-                <div class="user-profile">
-                    <div class="avatar" id="topbar-avatar">A</div>
-                    <div style="display: flex; flex-direction: column; line-height: 1.2;">
-                        <span id="topbar-user-name" style="font-weight: 600;">Administrator</span>
-                        <span id="topbar-user-role"
-                            style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(0, 210, 255, 0.2); color: var(--primary-color); display: inline-block; width: fit-content; margin-top: 2px;">Admin</span>
+                <div class="topbar-right-group" style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+                    <div class="period-switcher-pill" id="topbar-period-wrapper" title="Pilih Tahun Pelajaran &amp; Semester untuk melihat periode aktif atau arsip">
+                        <span class="period-pill-icon">🗓️</span>
+                        <select id="topbar-period-select" onchange="handleTopbarPeriodChange(this.value)">
+                            <option value="">Memuat Periode...</option>
+                        </select>
+                        <span id="topbar-period-badge" class="period-status-badge period-status-active">AKTIF</span>
+                    </div>
+                    <div class="user-profile">
+                        <div class="avatar" id="topbar-avatar">A</div>
+                        <div style="display: flex; flex-direction: column; line-height: 1.2;">
+                            <span id="topbar-user-name" style="font-weight: 600;">Administrator</span>
+                            <span id="topbar-user-role"
+                                style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(0, 210, 255, 0.2); color: var(--primary-color); display: inline-block; width: fit-content; margin-top: 2px;">Admin</span>
+                        </div>
                     </div>
                 </div>
             </header>
 
             <!-- Dynamic Views Container -->
             <div class="content-area" id="content-area">
+                <!-- Banner Mode Lihat Arsip (Read-Only) -->
+                <div id="archive-period-banner" class="archive-period-banner" style="display: none;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <span style="font-size: 18px;">🔒</span>
+                        <div>
+                            <strong id="archive-banner-title">Mode Lihat Arsip (Read-Only)</strong>
+                            <div id="archive-banner-desc" style="font-size: 12px; opacity: 0.9;">Anda sedang meninjau arsip periode sebelumnya. Data tidak dapat diubah agar arsip tetap aman.</div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-primary" style="padding: 7px 14px; font-size: 12.5px;" onclick="switchToActivePeriod()">
+                        ↩️ Kembali ke Periode Aktif
+                    </button>
+                </div>
 
                 <!-- Portal Nilai Siswa (Khusus Akun Siswa) -->
                 <div class="view-section" id="portal-siswa">
@@ -309,6 +331,10 @@
                             <select id="student-portal-mapel-filter" onchange="renderStudentPortalView()">
                                 <option value="">Semua Mata Pelajaran</option>
                             </select>
+                        </div>
+                        <div class="form-group" id="student-portal-period-group" style="margin: 0; min-width: 240px; display: none;">
+                            <label>Periode Akademik (Tahun &amp; Semester)</label>
+                            <select id="student-portal-period-select" onchange="handleStudentPortalPeriodChange(this.value)"></select>
                         </div>
                     </div>
 
@@ -1723,12 +1749,52 @@
                                     style="border:0; border-top:1px solid var(--border-color); margin:12px 0;">
 
                                 <div class="form-group">
-                                    <label>Semester</label>
-                                    <input type="text" id="setting-Semester" placeholder="1 / Ganjil">
+                                    <label>Semester Aktif</label>
+                                    <select id="setting-Semester">
+                                        <option value="1 / Ganjil">1 / Ganjil</option>
+                                        <option value="2 / Genap">2 / Genap</option>
+                                    </select>
                                 </div>
                                 <div class="form-group">
-                                    <label>Tahun Pelajaran</label>
+                                    <label>Tahun Pelajaran Aktif</label>
                                     <input type="text" id="setting-Tahun Pelajaran" placeholder="2026-2027">
+                                </div>
+
+                                <!-- Panel Manajemen Periode Akademik Berkelanjutan -->
+                                <div class="form-group full-width period-admin-panel" id="setting-period-management-panel">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                                        <div>
+                                            <div style="font-size: 14px; font-weight: 700; color: var(--text-color);">📅 Manajemen Periode Akademik (Berkelanjutan)</div>
+                                            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                                                Ganti semester atau naik ke tahun pelajaran baru dengan isolasi data otomatis, backup Drive, dan kenaikan kelas massal.
+                                            </div>
+                                        </div>
+                                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                            <button type="button" class="btn-secondary" style="padding: 8px 13px; font-size: 12.5px;" onclick="triggerManualBackupDrive()">
+                                                ☁️ Backup Arsip Drive
+                                            </button>
+                                            <button type="button" class="btn-primary" style="padding: 8px 14px; font-size: 12.5px;" onclick="openGantiPeriodeModal()">
+                                                🔄 Ganti Semester / Tahun Pelajaran Baru
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div id="setting-active-period-summary" style="font-size: 12.5px; margin-bottom: 10px; color: var(--text-color);"></div>
+                                    <div class="table-responsive" style="max-height: 220px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px;">
+                                        <table class="data-table" style="font-size: 12px;">
+                                            <thead>
+                                                <tr>
+                                                    <th>Tahun Pelajaran</th>
+                                                    <th>Semester</th>
+                                                    <th style="text-align:center;">Status</th>
+                                                    <th>Backup Drive</th>
+                                                    <th style="text-align:center;">Aksi</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="periode-list-tbody">
+                                                <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">Memuat daftar periode...</td></tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 </div>
                                 <div class="form-group">
                                     <label>KKM / KKTP Default (Umum)</label>
@@ -1801,6 +1867,13 @@
                                     <select id="setting-Siswa Tampil Deskripsi">
                                         <option value="Ya">Ya, Tampilkan Deskripsi</option>
                                         <option value="Tidak">Tidak</option>
+                                    </select>
+                                </div>
+                                <div class="form-group full-width">
+                                    <label>Izinkan Siswa Melihat Riwayat Semester / Tahun Sebelumnya</label>
+                                    <select id="setting-Siswa Boleh Lihat Arsip">
+                                        <option value="Ya">Ya, Siswa Dapat Memilih Periode Arsip</option>
+                                        <option value="Tidak">Tidak, Hanya Periode Aktif Saat Ini</option>
                                     </select>
                                 </div>
 
@@ -3941,6 +4014,117 @@
                     </button>
                     <button type="button" class="btn-primary" id="btn-konv-save-apply" onclick="saveKonversiFromModal(true)">
                         💾 Terapkan &amp; Simpan ke Database
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Wizard Ganti Semester / Tahun Pelajaran Baru -->
+    <div class="modal-overlay" id="modalGantiPeriode">
+        <div class="modal-container" style="max-width: 820px; width: 96vw;">
+            <div class="modal-header">
+                <div>
+                    <h3>🔄 Ganti Semester / Tahun Pelajaran Baru</h3>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                        Transisi aman: data periode lama tetap tersimpan utuh di Spreadsheet dan tidak tertimpa.
+                    </div>
+                </div>
+                <button type="button" class="modal-close" onclick="closeGantiPeriodeModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="max-height: 76vh; overflow-y: auto;">
+                <div id="gp-current-banner" class="konversi-context-banner"></div>
+
+                <div class="gp-mode-grid">
+                    <label class="gp-mode-card" id="gp-mode-card-semester">
+                        <input type="radio" name="gpMode" value="semester" checked onchange="handleGantiPeriodeModeChange()">
+                        <div>
+                            <strong>📅 Ganti Semester</strong>
+                            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                                Misal dari 1 / Ganjil ke 2 / Genap pada Tahun Pelajaran yang sama. Siswa &amp; ATP tetap.
+                            </div>
+                        </div>
+                    </label>
+                    <label class="gp-mode-card" id="gp-mode-card-tahun">
+                        <input type="radio" name="gpMode" value="tahun_pelajaran" onchange="handleGantiPeriodeModeChange()">
+                        <div>
+                            <strong>🎓 Tahun Pelajaran Baru</strong>
+                            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                                Naik ke tahun ajaran berikutnya + opsi Kenaikan Kelas Massal &amp; Arsip Alumni.
+                            </div>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="konversi-form-grid" style="margin-top: 12px;">
+                    <div class="form-group" style="margin: 0;">
+                        <label>Tahun Pelajaran Baru</label>
+                        <input type="text" id="gp-target-tahun" placeholder="2026-2027">
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label>Semester Baru</label>
+                        <select id="gp-target-semester">
+                            <option value="1 / Ganjil">1 / Ganjil</option>
+                            <option value="2 / Genap">2 / Genap</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label>Catatan Periode (Opsional)</label>
+                        <input type="text" id="gp-catatan" placeholder="Misal: Semester Genap 2026/2027">
+                    </div>
+                </div>
+
+                <div class="gp-options-box">
+                    <label class="gp-checkbox-row">
+                        <input type="checkbox" id="gp-lock-previous" checked>
+                        <span><strong>Kunci periode sebelumnya (Read-Only)</strong> agar nilai/jurnal lama tidak tidak sengaja terubah.</span>
+                    </label>
+                    <label class="gp-checkbox-row">
+                        <input type="checkbox" id="gp-create-backup" checked>
+                        <span><strong>Buat salinan Backup Spreadsheet ke Google Drive</strong> sebelum berpindah periode (direkomendasikan).</span>
+                    </label>
+                </div>
+
+                <!-- Bagian Khusus Kenaikan Kelas Massal -->
+                <div id="gp-promotion-section" style="display: none; margin-top: 14px; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; background: var(--muted-bg);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                        <div>
+                            <strong style="font-size: 13.5px;">🎓 Kenaikan Kelas Massal Siswa</strong>
+                            <div style="font-size: 12px; color: var(--text-muted);">Atur kelas tujuan untuk setiap rombel di Data Siswa.</div>
+                        </div>
+                        <label style="display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer;">
+                            <input type="checkbox" id="gp-enable-promotion" checked onchange="togglePromotionTableVisibility()">
+                            Jalankan Kenaikan Kelas Massal
+                        </label>
+                    </div>
+
+                    <div id="gp-promotion-body">
+                        <label class="gp-checkbox-row" style="margin-bottom: 10px;">
+                            <input type="checkbox" id="gp-sync-wali-profil" checked>
+                            <span>Sinkronkan perubahan kelas ke <code>Wali_Profil_Murid</code> (Profil Murid Guru Wali tetap terjaga).</span>
+                        </label>
+                        <div class="table-responsive" style="max-height: 240px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; background: var(--card-bg);">
+                            <table class="data-table" style="font-size: 12px;">
+                                <thead>
+                                    <tr>
+                                        <th>Kelas Saat Ini</th>
+                                        <th style="text-align:center;">Jumlah Siswa</th>
+                                        <th>Aksi Kenaikan</th>
+                                        <th>Nama Kelas Baru / Keterangan</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="gp-promotion-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <span style="font-size: 11.5px; color: var(--text-muted);">💡 Data lama akan otomatis ditandai ke periode sebelumnya sebelum pindah.</span>
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" class="btn-secondary" onclick="closeGantiPeriodeModal()">Batal</button>
+                    <button type="button" class="btn-primary" id="btn-submit-ganti-periode" onclick="submitGantiPeriode()">
+                        ✅ Terapkan Periode Baru
                     </button>
                 </div>
             </div>

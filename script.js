@@ -124,7 +124,10 @@
         konversiConfigs: [],
         konversiNilai: [],
         konversiAudit: [],
-        lastKonversiSyncAt: 0
+        lastKonversiSyncAt: 0,
+        academicPeriods: [],
+        activePeriod: null,
+        viewingPeriod: null
     };
 
     const GITHUB_JSON_URL = "https://gist.githubusercontent.com/effendismapi-glitch/5efaa44eeb8a40b6fa673986f4c13b54/raw/389dd0b21208e5b8fd307f97141177d64c5ec8f2/data-cp.json";
@@ -855,6 +858,7 @@
         const btnSimpanJurnal = document.getElementById('btn-simpan-jurnal');
         if (btnSimpanJurnal) {
             btnSimpanJurnal.addEventListener('click', () => {
+                if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Jurnal')) return;
                 const formJurnal = document.getElementById('form-jurnal');
                 if (!formJurnal.checkValidity()) {
                     formJurnal.reportValidity();
@@ -900,7 +904,13 @@
                     jurnalKelasLabel = `${kelas} (Menu ${selectedJurnalMenu})`;
                 }
 
-                const jurnalData = { tanggal, kelas: jurnalKelasLabel, jam, materi };
+                const jurnalData = {
+                    tanggal,
+                    kelas: jurnalKelasLabel,
+                    jam,
+                    materi,
+                    period: typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null
+                };
 
                 Swal.fire({
                     title: 'Menyimpan Jurnal...',
@@ -935,11 +945,590 @@
             });
         }
 
+        // 1C. MANAJEMEN PERIODE AKADEMIK (TAHUN PELAJARAN & SEMESTER BERKELANJUTAN)
+        const WALI_PERIODIC_SHEETS = [
+            'Wali_Jurnal_Kelompok',
+            'Wali_Jurnal_Individu',
+            'Wali_Catatan_Perkembangan',
+            'Wali_Rekap_Kehadiran',
+            'Wali_Instrumen_Evaluasi'
+        ];
+
+        function normPeriodTpKey(val) {
+            return String(val || '').replace(/\s*[\/–-]\s*/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+        }
+        function normPeriodSemKey(val) {
+            const s = String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            if (s.includes('ganjil') || s === '1') return 'ganjil';
+            if (s.includes('genap') || s === '2') return 'genap';
+            return s;
+        }
+        function formatSemesterLabel(val) {
+            const k = normPeriodSemKey(val);
+            if (k === 'ganjil') return '1 / Ganjil';
+            if (k === 'genap') return '2 / Genap';
+            return String(val || '').trim() || '1 / Ganjil';
+        }
+        function makePeriodKey(tp, sem) {
+            return `${normPeriodTpKey(tp)}__${normPeriodSemKey(sem)}`;
+        }
+
+        window.getViewingPeriodPayload = function () {
+            const vp = window.appData.viewingPeriod;
+            if (vp && vp.tahunPelajaran && vp.semester) {
+                return { tahunPelajaran: vp.tahunPelajaran, semester: vp.semester };
+            }
+            const p = window.appData.pengaturan || {};
+            return {
+                tahunPelajaran: String(p['Tahun Pelajaran'] || '2026-2027').trim(),
+                semester: formatSemesterLabel(p['Semester'] || '1 / Ganjil')
+            };
+        };
+
+        window.getEffectiveMetaPeriod = function () {
+            const vp = window.appData.viewingPeriod;
+            const p = window.appData.pengaturan || {};
+            if (vp && vp.tahunPelajaran && vp.semester) {
+                return { tahunPelajaran: vp.tahunPelajaran, semester: vp.semester };
+            }
+            return {
+                tahunPelajaran: p['Tahun Pelajaran'] || '2026-2027',
+                semester: p['Semester'] || '1 / Ganjil'
+            };
+        };
+
+        window.isViewingReadOnlyArchive = function () {
+            const vp = window.appData.viewingPeriod;
+            return Boolean(vp && (!vp.isActive || vp.isLocked));
+        };
+
+        window.guardArchiveWriteAction = function (actionLabel) {
+            if (!window.isViewingReadOnlyArchive()) return false;
+            const vp = window.appData.viewingPeriod || {};
+            const act = window.appData.activePeriod || {};
+            Swal.fire({
+                icon: 'warning',
+                title: 'Mode Arsip (Read-Only)',
+                html: `Anda sedang melihat arsip periode <b>${escapeHtml(vp.tahunPelajaran || '-')} (${escapeHtml(vp.semester || '-')})</b>.<br><br>Data arsip tidak dapat diubah${actionLabel ? ' (' + escapeHtml(actionLabel) + ')' : ''}. Kembalikan pemilih periode di bagian atas ke <b>${escapeHtml(act.tahunPelajaran || '')} • ${escapeHtml(act.semester || '')}</b> untuk menyimpan perubahan.`,
+                showCancelButton: true,
+                confirmButtonText: '↩️ Kembali ke Periode Aktif',
+                cancelButtonText: 'Tetap Lihat Arsip'
+            }).then(res => {
+                if (res.isConfirmed) window.switchToActivePeriod();
+            });
+            return true;
+        };
+
+        function renderTopbarPeriodSwitcher() {
+            const sel = document.getElementById('topbar-period-select');
+            const badge = document.getElementById('topbar-period-badge');
+            const periods = window.appData.academicPeriods || [];
+            const vp = window.appData.viewingPeriod || window.appData.activePeriod;
+            if (!sel) return;
+
+            if (periods.length === 0) {
+                const eff = window.getEffectiveMetaPeriod();
+                const key = makePeriodKey(eff.tahunPelajaran, eff.semester);
+                sel.innerHTML = `<option value="${escapeHtml(key)}">${escapeHtml(eff.tahunPelajaran)} • ${escapeHtml(eff.semester)}</option>`;
+                if (badge) {
+                    badge.className = 'period-status-badge period-status-active';
+                    badge.textContent = 'AKTIF';
+                }
+                return;
+            }
+
+            const curKey = vp ? makePeriodKey(vp.tahunPelajaran, vp.semester) : '';
+            sel.innerHTML = periods.map(pr => {
+                const k = makePeriodKey(pr.tahunPelajaran, pr.semester);
+                const label = `${pr.tahunPelajaran} • ${pr.semester}${pr.isActive ? ' (Aktif)' : ' [Arsip]'}`;
+                return `<option value="${escapeHtml(k)}">${escapeHtml(label)}</option>`;
+            }).join('');
+
+            if (curKey && Array.from(sel.options).some(o => o.value === curKey)) {
+                sel.value = curKey;
+            }
+
+            if (badge) {
+                const isRo = window.isViewingReadOnlyArchive();
+                badge.className = `period-status-badge ${isRo ? 'period-status-archive' : 'period-status-active'}`;
+                badge.textContent = isRo ? 'ARSIP' : 'AKTIF';
+            }
+        }
+
+        function renderArchiveBannerUI() {
+            const banner = document.getElementById('archive-period-banner');
+            if (!banner) return;
+            const isRo = window.isViewingReadOnlyArchive();
+            if (!isRo) {
+                banner.style.display = 'none';
+                return;
+            }
+            const vp = window.appData.viewingPeriod || {};
+            const titleEl = document.getElementById('archive-banner-title');
+            const descEl = document.getElementById('archive-banner-desc');
+            if (titleEl) titleEl.textContent = `Mode Lihat Arsip: ${vp.tahunPelajaran || '-'} • ${vp.semester || '-'}`;
+            if (descEl) descEl.textContent = 'Anda sedang meninjau data periode sebelumnya (Read-Only). Perubahan data dinonaktifkan untuk melindungi arsip.';
+            banner.style.display = 'flex';
+        }
+
+        function renderPeriodeManagementTable() {
+            const summaryEl = document.getElementById('setting-active-period-summary');
+            const tbody = document.getElementById('periode-list-tbody');
+            const periods = window.appData.academicPeriods || [];
+            const act = window.appData.activePeriod || window.getEffectiveMetaPeriod();
+
+            if (summaryEl) {
+                summaryEl.innerHTML = `Periode Aktif Saat Ini: <strong style="color:var(--primary-color);">${escapeHtml(act.tahunPelajaran || '-')} &bull; ${escapeHtml(act.semester || '-')}</strong>`;
+            }
+            if (!tbody) return;
+
+            if (periods.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">Belum ada riwayat periode di Spreadsheet (akan otomatis dibuat saat ganti semester/tahun).</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = periods.map(pr => {
+                const statusBadge = pr.isActive
+                    ? '<span class="period-status-badge period-status-active">AKTIF</span>'
+                    : (pr.status === 'TERBUKA'
+                        ? '<span class="period-status-badge" style="background:rgba(59,130,246,0.16); color:#3b82f6; border:1px solid rgba(59,130,246,0.4);">TERBUKA</span>'
+                        : '<span class="period-status-badge period-status-archive">TERKUNCI</span>');
+                const backupCell = pr.backupUrl
+                    ? `<a href="${escapeHtml(pr.backupUrl)}" target="_blank" rel="noopener" style="color:var(--primary-color); font-weight:600;">📄 Buka Arsip Drive</a>`
+                    : '<span style="color:var(--text-muted);">-</span>';
+                const viewKey = escapeHtml(makePeriodKey(pr.tahunPelajaran, pr.semester));
+                const lockBtn = !pr.isActive
+                    ? `<button type="button" class="btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="handlePeriodeLockAction('${escapeHtml(pr.periodeId)}', ${pr.status === 'TERKUNCI' ? 'false' : 'true'}, false)">${pr.status === 'TERKUNCI' ? '🔓 Buka' : '🔒 Kunci'}</button>
+                       <button type="button" class="btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="handlePeriodeLockAction('${escapeHtml(pr.periodeId)}', false, true)">✓ Jadikan Aktif</button>`
+                    : '';
+                return `
+                    <tr>
+                        <td style="font-weight:600;">${escapeHtml(pr.tahunPelajaran)}</td>
+                        <td>${escapeHtml(pr.semester)}</td>
+                        <td style="text-align:center;">${statusBadge}</td>
+                        <td>${backupCell}</td>
+                        <td style="text-align:center;">
+                            <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
+                                <button type="button" class="btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="handleTopbarPeriodChange('${viewKey}')">👁️ Lihat</button>
+                                ${lockBtn}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function reloadAllPeriodData() {
+            window.appData.narasiCache = {};
+            window.appData.konversiConfigs = [];
+            window.appData.konversiNilai = [];
+            window.appData.konversiAudit = [];
+            if (window.appData.guruWali && window.appData.guruWali.cache) {
+                WALI_PERIODIC_SHEETS.forEach(sh => {
+                    window.appData.guruWali.cache[sh] = [];
+                });
+            }
+            if (typeof window.refreshNilaiSilently === 'function') {
+                window.refreshNilaiSilently({ force: true, includeNarasi: true, forceBukuNilaiSync: true });
+            }
+            if (typeof window.loadKonversiDataFromServer === 'function') {
+                window.loadKonversiDataFromServer(false, true);
+            }
+            if (typeof window.fetchDataAnalitik === 'function') {
+                window.fetchDataAnalitik(true);
+            }
+            if (document.getElementById('guru-wali')?.classList.contains('active') && typeof initGuruWaliView === 'function') {
+                initGuruWaliView();
+            }
+            if (typeof updateDashboardStats === 'function') updateDashboardStats();
+        }
+
+        window.loadAcademicPeriods = function (preserveViewing) {
+            if (typeof google === 'undefined' || !google.script || !google.script.run) {
+                const eff = window.getEffectiveMetaPeriod();
+                const obj = { periodeId: makePeriodKey(eff.tahunPelajaran, eff.semester), tahunPelajaran: eff.tahunPelajaran, semester: eff.semester, status: 'AKTIF', isActive: true, isLocked: false };
+                window.appData.academicPeriods = [obj];
+                window.appData.activePeriod = obj;
+                window.appData.viewingPeriod = obj;
+                renderTopbarPeriodSwitcher();
+                renderArchiveBannerUI();
+                renderPeriodeManagementTable();
+                return;
+            }
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (!res || !res.success) return;
+                    const list = Array.isArray(res.periods) ? res.periods : [];
+                    window.appData.academicPeriods = list;
+                    const actObj = list.find(p => p.isActive) || {
+                        periodeId: res.activePeriod?.periodeId || '',
+                        tahunPelajaran: res.activePeriod?.tahunPelajaran || '2026-2027',
+                        semester: res.activePeriod?.semester || '1 / Ganjil',
+                        status: 'AKTIF',
+                        isActive: true,
+                        isLocked: false
+                    };
+                    window.appData.activePeriod = actObj;
+
+                    const curVP = window.appData.viewingPeriod;
+                    if (preserveViewing && curVP) {
+                        const matched = list.find(p => makePeriodKey(p.tahunPelajaran, p.semester) === makePeriodKey(curVP.tahunPelajaran, curVP.semester));
+                        window.appData.viewingPeriod = matched || actObj;
+                    } else {
+                        window.appData.viewingPeriod = actObj;
+                    }
+
+                    renderTopbarPeriodSwitcher();
+                    renderArchiveBannerUI();
+                    renderPeriodeManagementTable();
+                    if (typeof updateDashboardStats === 'function') updateDashboardStats();
+                })
+                .withFailureHandler(() => {})
+                .getPeriodeAkademik();
+        };
+
+        window.handleTopbarPeriodChange = function (periodKey) {
+            const periods = window.appData.academicPeriods || [];
+            const found = periods.find(p => makePeriodKey(p.tahunPelajaran, p.semester) === periodKey);
+            if (!found) return;
+            window.appData.viewingPeriod = found;
+            renderTopbarPeriodSwitcher();
+            renderArchiveBannerUI();
+            reloadAllPeriodData();
+        };
+
+        window.switchToActivePeriod = function () {
+            const act = window.appData.activePeriod;
+            if (!act) return;
+            window.appData.viewingPeriod = act;
+            renderTopbarPeriodSwitcher();
+            renderArchiveBannerUI();
+            reloadAllPeriodData();
+        };
+
+        window.buildClassPromotionSuggestion = function (kelasStr) {
+            const k = String(kelasStr || '').trim();
+            if (!k) return { action: 'keep', target: k };
+            if (/^XII(?:\b|[\s\-_/0-9])/i.test(k) || /^12(?:\b|[\s\-_/])/i.test(k)) {
+                return { action: 'alumni', target: '__ALUMNI__' };
+            }
+            if (/^IX(?:\b|[\s\-_/0-9])/i.test(k) || /^9(?:\b|[\s\-_/])/i.test(k)) {
+                return { action: 'alumni', target: '__ALUMNI__' };
+            }
+            if (/^XI(?:\b|[\s\-_/0-9])/i.test(k)) {
+                return { action: 'promote', target: k.replace(/^XI/i, 'XII') };
+            }
+            if (/^X(?:\b|[\s\-_/0-9])/i.test(k)) {
+                return { action: 'promote', target: k.replace(/^X/i, 'XI') };
+            }
+            if (/^VIII(?:\b|[\s\-_/0-9])/i.test(k)) {
+                return { action: 'promote', target: k.replace(/^VIII/i, 'IX') };
+            }
+            if (/^VII(?:\b|[\s\-_/0-9])/i.test(k)) {
+                return { action: 'promote', target: k.replace(/^VII/i, 'VIII') };
+            }
+            if (/^11(?:\b|[\s\-_/])/i.test(k)) {
+                return { action: 'promote', target: k.replace(/^11/, '12') };
+            }
+            if (/^10(?:\b|[\s\-_/])/i.test(k)) {
+                return { action: 'promote', target: k.replace(/^10/, '11') };
+            }
+            return { action: 'keep', target: k };
+        };
+
+        function incrementAcademicYearStr(curTahun) {
+            const m = String(curTahun || '').match(/(\d{4})\s*([\/–-])\s*(\d{4})/);
+            if (m) {
+                return `${parseInt(m[1], 10) + 1}${m[2]}${parseInt(m[3], 10) + 1}`;
+            }
+            return curTahun || '2027-2028';
+        }
+
+        function renderPromotionPreviewTable() {
+            const tbody = document.getElementById('gp-promotion-tbody');
+            if (!tbody) return;
+            const siswaList = window.appData.siswa || [];
+            const classCounts = {};
+            siswaList.forEach(s => {
+                const k = String(s.kelas || '').trim();
+                if (k) classCounts[k] = (classCounts[k] || 0) + 1;
+            });
+            const classes = Object.keys(classCounts).sort((a, b) => a.localeCompare(b, 'id'));
+            if (classes.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:16px; color:var(--text-muted);">Belum ada data siswa di Data_Siswa.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = classes.map(cls => {
+                const sug = window.buildClassPromotionSuggestion(cls);
+                const selVal = sug.action === 'alumni' ? '__ALUMNI__' : (sug.action === 'promote' ? 'PROMOTE' : '__KEEP__');
+                const inputDisabled = selVal !== 'PROMOTE';
+                const inputVal = selVal === 'PROMOTE' ? sug.target : (selVal === '__ALUMNI__' ? 'Arsipkan ke Siswa_Alumni' : cls);
+                return `
+                    <tr data-orig-kelas="${escapeHtml(cls)}">
+                        <td style="font-weight:600;">${escapeHtml(cls)}</td>
+                        <td style="text-align:center;">${classCounts[cls]} siswa</td>
+                        <td>
+                            <select class="gp-promo-action" onchange="onPromotionActionRowChange(this)" style="padding:5px 8px; font-size:12px;">
+                                <option value="PROMOTE" ${selVal === 'PROMOTE' ? 'selected' : ''}>Naik ke Kelas Tujuan</option>
+                                <option value="__ALUMNI__" ${selVal === '__ALUMNI__' ? 'selected' : ''}>Lulus / Arsipkan (Alumni)</option>
+                                <option value="__KEEP__" ${selVal === '__KEEP__' ? 'selected' : ''}>Tetap (Tinggal / Tidak Berubah)</option>
+                            </select>
+                        </td>
+                        <td>
+                            <input type="text" class="gp-promo-target" value="${escapeHtml(inputVal)}" ${inputDisabled ? 'disabled' : ''} data-promote-default="${escapeHtml(sug.action === 'promote' ? sug.target : cls)}" style="padding:5px 8px; font-size:12px; width:100%;">
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        window.onPromotionActionRowChange = function (selEl) {
+            const tr = selEl.closest('tr');
+            if (!tr) return;
+            const origKelas = tr.getAttribute('data-orig-kelas') || '';
+            const inp = tr.querySelector('.gp-promo-target');
+            if (!inp) return;
+            if (selEl.value === 'PROMOTE') {
+                inp.disabled = false;
+                inp.value = inp.getAttribute('data-promote-default') || origKelas;
+            } else if (selEl.value === '__ALUMNI__') {
+                inp.disabled = true;
+                inp.value = 'Arsipkan ke Siswa_Alumni';
+            } else {
+                inp.disabled = true;
+                inp.value = origKelas;
+            }
+        };
+
+        window.togglePromotionTableVisibility = function () {
+            const cb = document.getElementById('gp-enable-promotion');
+            const body = document.getElementById('gp-promotion-body');
+            if (body) body.style.display = (cb && cb.checked) ? 'block' : 'none';
+        };
+
+        window.handleGantiPeriodeModeChange = function () {
+            const mode = document.querySelector('input[name="gpMode"]:checked')?.value || 'semester';
+            const act = window.appData.activePeriod || window.getEffectiveMetaPeriod();
+            const tpInput = document.getElementById('gp-target-tahun');
+            const semSelect = document.getElementById('gp-target-semester');
+            const promoSection = document.getElementById('gp-promotion-section');
+            const catInput = document.getElementById('gp-catatan');
+
+            if (mode === 'tahun_pelajaran') {
+                if (tpInput) tpInput.value = incrementAcademicYearStr(act.tahunPelajaran || '2026-2027');
+                if (semSelect) semSelect.value = '1 / Ganjil';
+                if (promoSection) promoSection.style.display = 'block';
+                if (catInput) catInput.value = `Tahun Pelajaran Baru ${tpInput?.value || ''}`;
+                renderPromotionPreviewTable();
+                window.togglePromotionTableVisibility();
+            } else {
+                const isCurrentlyGanjil = normPeriodSemKey(act.semester) === 'ganjil';
+                if (tpInput) tpInput.value = act.tahunPelajaran || '2026-2027';
+                if (semSelect) semSelect.value = isCurrentlyGanjil ? '2 / Genap' : '1 / Ganjil';
+                if (promoSection) promoSection.style.display = 'none';
+                if (catInput) catInput.value = `Ganti Semester (${semSelect?.value || ''})`;
+            }
+        };
+
+        window.openGantiPeriodeModal = function () {
+            const modal = document.getElementById('modalGantiPeriode');
+            if (!modal) return;
+            const act = window.appData.activePeriod || window.getEffectiveMetaPeriod();
+            const banner = document.getElementById('gp-current-banner');
+            if (banner) {
+                banner.innerHTML = `<span><strong>Periode Aktif Saat Ini:</strong> ${escapeHtml(act.tahunPelajaran || '-')} &bull; ${escapeHtml(act.semester || '-')}</span><span><strong>Total Siswa Aktif:</strong> ${(window.appData.siswa || []).length}</span>`;
+            }
+            const semRadio = document.querySelector('input[name="gpMode"][value="semester"]');
+            if (semRadio) semRadio.checked = true;
+            window.handleGantiPeriodeModeChange();
+            modal.classList.add('active');
+        };
+
+        window.closeGantiPeriodeModal = function () {
+            document.getElementById('modalGantiPeriode')?.classList.remove('active');
+        };
+
+        window.submitGantiPeriode = function () {
+            const mode = document.querySelector('input[name="gpMode"]:checked')?.value || 'semester';
+            const targetTahun = String(document.getElementById('gp-target-tahun')?.value || '').trim();
+            const targetSemester = String(document.getElementById('gp-target-semester')?.value || '').trim();
+            const lockPrevious = Boolean(document.getElementById('gp-lock-previous')?.checked);
+            const createBackup = Boolean(document.getElementById('gp-create-backup')?.checked);
+            const catatan = String(document.getElementById('gp-catatan')?.value || '').trim();
+
+            if (!targetTahun || !targetSemester) {
+                Swal.fire('Peringatan', 'Tahun Pelajaran dan Semester baru wajib diisi.', 'warning');
+                return;
+            }
+
+            const promotionPlan = { enabled: false, classMapping: {}, syncWaliProfil: true };
+            if (mode === 'tahun_pelajaran' && document.getElementById('gp-enable-promotion')?.checked) {
+                promotionPlan.enabled = true;
+                promotionPlan.syncWaliProfil = Boolean(document.getElementById('gp-sync-wali-profil')?.checked);
+                document.querySelectorAll('#gp-promotion-tbody tr[data-orig-kelas]').forEach(tr => {
+                    const origK = tr.getAttribute('data-orig-kelas') || '';
+                    const actSel = tr.querySelector('.gp-promo-action')?.value || '__KEEP__';
+                    const targetInp = String(tr.querySelector('.gp-promo-target')?.value || '').trim();
+                    if (actSel === '__ALUMNI__') promotionPlan.classMapping[origK] = '__ALUMNI__';
+                    else if (actSel === 'PROMOTE' && targetInp) promotionPlan.classMapping[origK] = targetInp;
+                    else promotionPlan.classMapping[origK] = '__KEEP__';
+                });
+            }
+
+            const user = window.appData.currentUser || {};
+            const payload = {
+                mode,
+                targetTahun,
+                targetSemester,
+                lockPrevious,
+                createBackup,
+                catatan,
+                promotionPlan,
+                actorName: user.nama || user.username || 'Admin'
+            };
+
+            if (typeof google === 'undefined' || !google.script || !google.script.run) {
+                window.appData.pengaturan['Tahun Pelajaran'] = targetTahun;
+                window.appData.pengaturan['Semester'] = targetSemester;
+                window.closeGantiPeriodeModal();
+                window.loadAcademicPeriods(false);
+                reloadAllPeriodData();
+                Swal.fire('Simulasi Lokal', `Periode diganti ke ${targetTahun} (${targetSemester}).`, 'success');
+                return;
+            }
+
+            Swal.fire({
+                title: 'Memproses Transisi Periode...',
+                html: createBackup ? 'Menandai data lama, membuat backup Drive, dan mengaktifkan periode baru...' : 'Menandai data lama dan mengaktifkan periode baru...',
+                allowOutsideClick: false,
+                didOpen: () => Swal.showLoading()
+            });
+
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (!res || !res.success) {
+                        Swal.fire('Gagal', (res && res.message) || 'Gagal mengganti periode.', 'error');
+                        return;
+                    }
+                    window.closeGantiPeriodeModal();
+                    window.appData.academicPeriods = res.periods || [];
+                    const act = (res.periods || []).find(p => p.isActive) || res.activePeriod;
+                    window.appData.activePeriod = act;
+                    window.appData.viewingPeriod = act;
+                    window.appData.pengaturan = window.appData.pengaturan || {};
+                    window.appData.pengaturan['Tahun Pelajaran'] = targetTahun;
+                    window.appData.pengaturan['Semester'] = targetSemester;
+                    if (document.getElementById('setting-Tahun Pelajaran')) document.getElementById('setting-Tahun Pelajaran').value = targetTahun;
+                    if (document.getElementById('setting-Semester')) document.getElementById('setting-Semester').value = targetSemester;
+
+                    renderTopbarPeriodSwitcher();
+                    renderArchiveBannerUI();
+                    renderPeriodeManagementTable();
+                    if (typeof window.initApp === 'function') window.initApp();
+                    else reloadAllPeriodData();
+
+                    const detailLines = [`Periode aktif sekarang: <b>${escapeHtml(targetTahun)} (${escapeHtml(targetSemester)})</b>`];
+                    if (res.migratedRows > 0) detailLines.push(`• ${res.migratedRows} baris data lama ditandai aman ke periode sebelumnya.`);
+                    if (res.backup && res.backup.success) {
+                        detailLines.push(`• Backup Drive: <a href="${escapeHtml(res.backup.url)}" target="_blank" rel="noopener">${escapeHtml(res.backup.fileName)}</a>`);
+                    } else if (createBackup && res.backup && !res.backup.success) {
+                        detailLines.push(`• Catatan Backup: ${escapeHtml(res.backup.message)}`);
+                    }
+                    if (res.promotionSummary && (res.promotionSummary.promoted > 0 || res.promotionSummary.alumni > 0)) {
+                        detailLines.push(`• Kenaikan kelas: <b>${res.promotionSummary.promoted}</b> siswa naik kelas, <b>${res.promotionSummary.alumni}</b> diarsipkan ke Siswa_Alumni.`);
+                    }
+                    Swal.fire({ icon: 'success', title: 'Transisi Periode Berhasil!', html: detailLines.join('<br>') });
+                })
+                .withFailureHandler(err => {
+                    Swal.close();
+                    Swal.fire('Error', (err && err.message) || 'Terjadi kesalahan server saat ganti periode.', 'error');
+                })
+                .gantiPeriodeAkademik(payload);
+        };
+
+        window.triggerManualBackupDrive = function () {
+            if (typeof google === 'undefined' || !google.script || !google.script.run) {
+                Swal.fire('Info', 'Backup Drive hanya tersedia saat terhubung ke Google Apps Script.', 'info');
+                return;
+            }
+            Swal.fire({ title: 'Membuat Salinan Backup di Drive...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (res && res.success) {
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Backup Berhasil!',
+                            html: `File arsip <b>${escapeHtml(res.fileName)}</b> berhasil dibuat di Google Drive.<br><br><a href="${escapeHtml(res.url)}" target="_blank" rel="noopener" style="color:var(--primary-color); font-weight:700;">Buka File Backup</a>`
+                        });
+                    } else {
+                        Swal.fire('Gagal Backup', (res && res.message) || 'Tidak dapat membuat salinan di Drive.', 'error');
+                    }
+                })
+                .withFailureHandler(err => {
+                    Swal.close();
+                    Swal.fire('Error', (err && err.message) || 'Gagal menghubungi server.', 'error');
+                })
+                .backupSpreadsheetToDrive('');
+        };
+
+        window.handlePeriodeLockAction = function (periodeId, locked, setAsActive) {
+            if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+            const user = window.appData.currentUser || {};
+            const confirmMsg = setAsActive
+                ? 'Aktifkan kembali periode ini sebagai periode kerja utama?'
+                : (locked ? 'Kunci periode ini agar bersifat Read-Only?' : 'Buka kunci periode ini?');
+            Swal.fire({
+                title: 'Konfirmasi',
+                text: confirmMsg,
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Lanjutkan',
+                cancelButtonText: 'Batal'
+            }).then(r => {
+                if (!r.isConfirmed) return;
+                Swal.fire({ title: 'Memperbarui...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                google.script.run
+                    .withSuccessHandler(res => {
+                        Swal.close();
+                        if (res && res.success) {
+                            window.appData.academicPeriods = res.periods || [];
+                            const act = (res.periods || []).find(p => p.isActive) || res.activePeriod;
+                            if (setAsActive && act) {
+                                window.appData.activePeriod = act;
+                                window.appData.viewingPeriod = act;
+                                loadPengaturan();
+                                reloadAllPeriodData();
+                            } else {
+                                window.loadAcademicPeriods(true);
+                            }
+                            renderTopbarPeriodSwitcher();
+                            renderArchiveBannerUI();
+                            renderPeriodeManagementTable();
+                        } else {
+                            Swal.fire('Gagal', (res && res.message) || 'Gagal memperbarui status.', 'error');
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        Swal.close();
+                        Swal.fire('Error', (err && err.message) || 'Gagal terhubung ke server.', 'error');
+                    })
+                    .toggleLockPeriode({
+                        periodeId,
+                        locked,
+                        setAsActive,
+                        actorName: user.nama || user.username || 'Admin'
+                    });
+            });
+        };
+
         // 2. INISIALISASI DATA DARI GOOGLE SHEETS
         function initApp() {
             console.log("Mengambil data dari Spreadsheet...");
 
             loadPengaturan(); // Load data pengaturan terlebih dahulu
+            if (typeof window.loadAcademicPeriods === 'function') window.loadAcademicPeriods(true);
             fetchDataCP(); // Load data CP dinamis dari Gist
             loadDataATP(); // Load data ATP
             loadBukuNilai(); // Load Data Nilai
@@ -1090,13 +1679,22 @@
                 'Label Nama Siswa', 'Label Sumatif Semester',
                 'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                 'Login Siswa Aktif', 'Password Login Siswa',
-                'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi'
+                'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip'
             ];
 
             keys.forEach(key => {
                 const input = document.getElementById('setting-' + key);
                 if (input && data[key] !== undefined && data[key] !== '') {
-                    input.value = data[key];
+                    if (key === 'Semester') {
+                        const fmtSem = formatSemesterLabel(data[key]);
+                        if (Array.from(input.options || []).some(o => o.value === fmtSem)) {
+                            input.value = fmtSem;
+                        } else {
+                            input.value = data[key];
+                        }
+                    } else {
+                        input.value = data[key];
+                    }
                 }
             });
 
@@ -3434,21 +4032,22 @@
                         if (typeof window.loadKonversiDataFromServer === 'function') {
                             window.loadKonversiDataFromServer(false, true);
                         }
+                        const pPayloadN = typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null;
                         google.script.run
                             .withSuccessHandler(function (narasiRes) {
+                                window.appData.narasiCache = {};
                                 if (narasiRes && narasiRes.success && Array.isArray(narasiRes.data)) {
-                                    window.appData.narasiCache = window.appData.narasiCache || {};
                                     narasiRes.data.forEach(item => {
                                         window.appData.narasiCache[item.nis] = item;
                                     });
-                                    refreshActiveNilaiViews({ skipBukuNilai: true });
                                 }
+                                refreshActiveNilaiViews({ skipBukuNilai: true });
                                 if (onDone) onDone(true, changed);
                             })
                             .withFailureHandler(function () {
                                 if (onDone) onDone(true, changed);
                             })
-                            .getSemuaNarasi();
+                            .getSemuaNarasi(pPayloadN);
                     } else if (onDone) {
                         onDone(true, changed);
                     }
@@ -3458,7 +4057,7 @@
                     console.error("Gagal sinkronisasi Data Nilai:", error);
                     if (onDone) onDone(false, false, error);
                 })
-                .getDataNilai();
+                .getDataNilai(typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
         };
 
         function loadBukuNilai() {
@@ -3600,10 +4199,13 @@
             if (badgesEl) {
                 const loginSiswaStatus = String(p['Login Siswa Aktif'] || 'Nonaktif').trim();
                 const isStudentOn = ['aktif', 'true', 'ya', '1'].includes(loginSiswaStatus.toLowerCase());
+                const effPeriodDash = typeof window.getEffectiveMetaPeriod === 'function'
+                    ? window.getEffectiveMetaPeriod()
+                    : { semester: p['Semester'] || '1 / Ganjil', tahunPelajaran: p['Tahun Pelajaran'] || '2026-2027' };
                 const kkmLabelText = selectedMapel ? `🎯 KKM ${escapeHtml(selectedMapel)}: ${kkmVal}` : `🎯 KKM Default: ${kkmVal}`;
                 badgesEl.innerHTML = `
-                    <span class="dash-sys-pill">📅 ${escapeHtml(p['Semester'] || '1 / Ganjil')}</span>
-                    <span class="dash-sys-pill">🗓️ ${escapeHtml(p['Tahun Pelajaran'] || '2026-2027')}</span>
+                    <span class="dash-sys-pill">📅 ${escapeHtml(effPeriodDash.semester)}</span>
+                    <span class="dash-sys-pill">🗓️ ${escapeHtml(effPeriodDash.tahunPelajaran)}</span>
                     <span class="dash-sys-pill">${kkmLabelText}</span>
                     <span class="dash-sys-pill">⚖️ Bobot: ${bobot.f}% / ${bobot.m}% / ${bobot.s}%</span>
                     <span class="dash-sys-pill">🎓 Login Siswa: <strong style="color:${isStudentOn ? '#10b981' : '#94a3b8'};">${isStudentOn ? 'Aktif' : 'Nonaktif'}</strong></span>
@@ -4043,6 +4645,7 @@
         }
 
         function simpanObservasiG7() {
+            if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan G7KAIH')) return;
             const tanggal = document.getElementById('g7-tanggal').value;
             const kelas = document.getElementById('g7-kelas').value;
 
@@ -4088,7 +4691,12 @@
                 return;
             }
 
-            const metaData = { tanggal, kelas, fokus };
+            const metaData = {
+                tanggal,
+                kelas,
+                fokus,
+                period: typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null
+            };
 
             Swal.fire({
                 title: 'Menyimpan...',
@@ -5164,6 +5772,7 @@
         }
 
         function simpanBukuNilai() {
+            if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Nilai')) return;
             const kelas = document.getElementById('nilai-kelas').value;
             const mapel = document.getElementById('nilai-mapel').value;
             const asesmen = window.appData.activeAsesmenTab;
@@ -5247,7 +5856,8 @@
                 mapel,
                 asesmen,
                 deskripsiTP: deskripsiTps,
-                preserveOtherStudents: isAggregateOrFilteredMenu
+                preserveOtherStudents: isAggregateOrFilteredMenu,
+                period: typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null
             };
             const detailPayload = {
                 tpAssessments: window.appData.currentTPAssessments || [],
@@ -5919,7 +6529,7 @@
                         if (kelas) renderNilaiStudents(kelas);
                     })
                     .withFailureHandler(() => {})
-                    .getDetailAsesmenTP(kelas, mapel, asesmen);
+                    .getDetailAsesmenTP(kelas, mapel, asesmen, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
             }
         };
 
@@ -5968,7 +6578,7 @@
                     'Label Nama Siswa', 'Label Sumatif Semester',
                     'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                     'Login Siswa Aktif', 'Password Login Siswa',
-                    'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi'
+                    'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip'
                 ];
 
                 let dataPengaturan = {};
@@ -6039,6 +6649,7 @@
                             if (activeNKelas && typeof renderNilaiStudents === 'function') renderNilaiStudents(activeNKelas);
                             Swal.fire({ title: 'Berhasil', text: 'Pengaturan berhasil disimpan!', icon: 'success', timer: 1500, showConfirmButton: false });
                             loadPengaturan(); // update UI
+                            if (typeof window.loadAcademicPeriods === 'function') window.loadAcademicPeriods(true);
                         } else {
                             Swal.fire({ title: 'Gagal', text: res.message, icon: 'error' });
                         }
@@ -6086,11 +6697,38 @@
                 ? window.getKKMForMapel('', settings)
                 : (settings['KKM'] !== undefined && settings['KKM'] !== '' ? parseFloat(settings['KKM']) : 75);
             if (rightEl) {
+                const sp = portal.selectedPeriod || {};
+                const spNote = (sp.tahunPelajaran && portal.activePeriod &&
+                    (sp.tahunPelajaran !== portal.activePeriod.tahunPelajaran || sp.semester !== portal.activePeriod.semester))
+                    ? ' <span style="color:#f59e0b; font-weight:700;">(Arsip)</span>'
+                    : '';
                 rightEl.innerHTML = `
-                    <div><strong>Semester:</strong> ${escapeHtml(settings['Semester'] || '1 / Ganjil')}</div>
+                    <div><strong>Semester:</strong> ${escapeHtml(settings['Semester'] || '1 / Ganjil')}${spNote}</div>
                     <div><strong>Tahun Pelajaran:</strong> ${escapeHtml(settings['Tahun Pelajaran'] || '2026-2027')}</div>
                     <div><strong>KKM Default:</strong> ${isNaN(kkmVal) ? '-' : kkmVal}</div>
                 `;
+            }
+
+            // Pemilih Periode di Portal Siswa (jika diizinkan Admin & ada >1 periode)
+            const spPeriodGroup = document.getElementById('student-portal-period-group');
+            const spPeriodSel = document.getElementById('student-portal-period-select');
+            if (spPeriodGroup && spPeriodSel) {
+                const spPeriods = Array.isArray(portal.periods) ? portal.periods : [];
+                if (portal.allowArchive !== false && spPeriods.length > 0) {
+                    spPeriodGroup.style.display = 'block';
+                    const selP = portal.selectedPeriod || portal.activePeriod || {};
+                    const selKey = `${String(selP.tahunPelajaran || '').trim()}||${String(selP.semester || '').trim()}`;
+                    spPeriodSel.innerHTML = spPeriods.map(pr => {
+                        const val = `${pr.tahunPelajaran}||${pr.semester}`;
+                        const lbl = `${pr.tahunPelajaran} • ${pr.semester}${pr.isActive ? ' (Aktif)' : ' (Arsip)'}`;
+                        return `<option value="${escapeHtml(val)}">${escapeHtml(lbl)}</option>`;
+                    }).join('');
+                    if (Array.from(spPeriodSel.options).some(o => o.value === selKey)) {
+                        spPeriodSel.value = selKey;
+                    }
+                } else {
+                    spPeriodGroup.style.display = 'none';
+                }
             }
 
             const rawGrades = Array.isArray(portal.nilaiData) ? portal.nilaiData : [];
@@ -6279,9 +6917,35 @@
             }
         };
 
+        window.handleStudentPortalPeriodChange = function (valStr) {
+            const creds = window.appData.studentCreds;
+            if (!creds || !creds.nama || !creds.nisn || !valStr) return;
+            const parts = String(valStr).split('||');
+            const periodOpt = { tahunPelajaran: parts[0] || '', semester: parts[1] || '' };
+            Swal.fire({ title: 'Memuat Periode...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            google.script.run
+                .withSuccessHandler(res => {
+                    Swal.close();
+                    if (res && res.success) {
+                        window.appData.currentUser = res.user;
+                        window.appData.studentPortal = res.portalData;
+                        window.renderStudentPortalView();
+                    } else {
+                        Swal.fire('Info', (res && res.message) || 'Gagal memuat nilai periode ini.', 'warning');
+                    }
+                })
+                .withFailureHandler(() => {
+                    Swal.close();
+                    Swal.fire('Error', 'Gagal terhubung ke server.', 'error');
+                })
+                .verifyStudentLogin(creds.nama, creds.nisn, creds.kelas || '', creds.menu || '', periodOpt);
+        };
+
         window.refreshStudentPortalGrades = function () {
             const creds = window.appData.studentCreds;
             if (!creds || !creds.nama || !creds.nisn) return;
+            const portal = window.appData.studentPortal || {};
+            const selP = portal.selectedPeriod || null;
             Swal.fire({ title: 'Memuat Nilai...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
             google.script.run
                 .withSuccessHandler(res => {
@@ -6305,7 +6969,7 @@
                     Swal.close();
                     Swal.fire('Error', 'Gagal terhubung ke server.', 'error');
                 })
-                .verifyStudentLogin(creds.nama, creds.nisn, creds.kelas || '', creds.menu || '');
+                .verifyStudentLogin(creds.nama, creds.nisn, creds.kelas || '', creds.menu || '', selP);
         };
 
         // ==========================================
@@ -6553,7 +7217,7 @@
                             Swal.fire('Error', err.message, 'error');
                             tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px; color:var(--text-muted);">Gagal memuat data.</td></tr>';
                         })
-                        .getRekapAbsensi(kelas, startDate, endDate);
+                        .getRekapAbsensi(kelas, startDate, endDate, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
                 } else {
                     // Mock data
                     setTimeout(() => {
@@ -7146,7 +7810,7 @@
                         Swal.fire('Error', (err && err.message) || 'Koneksi ke server gagal.', 'error');
                     }
                 })
-                .getKonversiData();
+                .getKonversiData(typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
         };
 
         function getActiveRekapSelection() {
@@ -7200,6 +7864,10 @@
         }
 
         window.handleQuickKonversiToggle = function (checkboxEl) {
+            if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Toggle Konversi')) {
+                if (checkboxEl) checkboxEl.checked = !checkboxEl.checked;
+                return;
+            }
             const { kelas, menu, mapel } = getActiveRekapSelection();
             if (!kelas || !mapel) {
                 if (checkboxEl) checkboxEl.checked = false;
@@ -7288,6 +7956,7 @@
                     .toggleKonversiStatus({
                         scopeKey: exactKey,
                         aktif: false,
+                        period: typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null,
                         actor: { nama: user.nama || user.username || 'Admin', role: user.role || 'Guru' },
                         summaryText: `Dinonaktifkan via toggle cepat untuk ${mapel} (${kelas}${menu ? ' Menu ' + menu : ''})`
                     });
@@ -7519,6 +8188,7 @@
         };
 
         window.saveKonversiFromModal = function (forceFlag) {
+            if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Konversi')) return;
             const ctxInfo = window.appData.activeKonversiContext || {};
             if (!ctxInfo.kelas || !ctxInfo.mapel) return;
 
@@ -7556,6 +8226,7 @@
                     username: user.username || '',
                     role: user.role || 'Guru'
                 },
+                period: typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null,
                 actionLabel: turnOn ? 'AKTIFKAN & SIMPAN KONVERSI' : 'NONAKTIFKAN (KEMBALI ASLI)',
                 summaryText: turnOn
                     ? `Di bawah KKM: ${preview.belowBeforeCount} -> ${preview.belowAfterCount} dari ${preview.validCount} santri (Target ${preview.targetMin}-${preview.targetMax}, P=${Number(preview.faktorP).toFixed(4)})`
@@ -8218,13 +8889,16 @@
             const p = window.appData.pengaturan || {};
             const bobot = getBobotConfig();
             const customEntry = findCustomKKMEntry(mapel, p);
+            const effPeriod = typeof window.getEffectiveMetaPeriod === 'function'
+                ? window.getEffectiveMetaPeriod()
+                : { semester: p['Semester'] || '1 / Ganjil', tahunPelajaran: p['Tahun Pelajaran'] || '2026-2027' };
             return {
                 kopInstansi: p['Kop Instansi'] || '',
                 namaSekolah: p['Nama Sekolah'] || 'Nama Sekolah',
                 alamatSekolah: p['Alamat Sekolah'] || '',
                 telpSekolah: p['Telp Sekolah'] || '',
-                semester: p['Semester'] || '1 / Ganjil',
-                tahunPelajaran: p['Tahun Pelajaran'] || '2026-2027',
+                semester: effPeriod.semester,
+                tahunPelajaran: effPeriod.tahunPelajaran,
                 kkm: getKKMForMapel(mapel, p),
                 hasCustomKkm: Boolean(customEntry),
                 labelNama: p['Label Nama Siswa'] || 'Nama Santri',
@@ -9748,7 +10422,7 @@
                             btnPreview.disabled = false;
                             Swal.fire('Error Sistem', err.message || 'Terjadi kesalahan sistem Apps Script.', 'error');
                         })
-                        .getRekapJurnal(kelas, start, end);
+                        .getRekapJurnal(kelas, start, end, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
                 } else {
                     // Mock untuk lokal
                     setTimeout(() => {
@@ -10027,7 +10701,7 @@
                 .withFailureHandler(function (error) {
                     if (!silent) Swal.fire('Error', 'Terjadi kesalahan: ' + error.message, 'error');
                 })
-                .getRiwayatAnalitik(kelasToFetch);
+                .getRiwayatAnalitik(kelasToFetch, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
         } else {
             setTimeout(() => {
                 window.analitikDataCache = getMockAnalitikData();
@@ -10833,6 +11507,7 @@
     };
 
     window.simpanSemuaNarasi = function () {
+        if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Narasi Rapor')) return;
         const trs = document.querySelectorAll('#rapor-tbody tr[data-nis]');
         if (trs.length === 0) {
             Swal.fire('Info', 'Tidak ada data siswa untuk disimpan.', 'info');
@@ -10878,7 +11553,7 @@
                     btn.disabled = false;
                     Swal.fire('Error', String(err), 'error');
                 })
-                .simpanNarasiBulkBackend(payloadArray);
+                .simpanNarasiBulkBackend(payloadArray, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
         } else {
             setTimeout(() => {
                 btn.innerHTML = oldText;
@@ -10891,7 +11566,7 @@
         if (typeof google !== 'undefined' && google.script) {
             google.script.run
                 .withSuccessHandler(function (response) {
-                    window.appData.narasiCache = window.appData.narasiCache || {};
+                    window.appData.narasiCache = {};
                     if (response.success && response.data) {
                         response.data.forEach(item => {
                             window.appData.narasiCache[item.nis] = item;
@@ -10901,7 +11576,7 @@
                 .withFailureHandler(function (error) {
                     console.error("Gagal load Data Narasi:", error);
                 })
-                .getSemuaNarasi();
+                .getSemuaNarasi(typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
         }
     }
 
@@ -11438,6 +12113,10 @@
     // Form submission & CRUD operations
     window.handleWaliFormSubmit = function (sheetName, event) {
         event.preventDefault();
+        const waliPeriodic = ['Wali_Jurnal_Kelompok', 'Wali_Jurnal_Individu', 'Wali_Catatan_Perkembangan', 'Wali_Rekap_Kehadiran', 'Wali_Instrumen_Evaluasi'];
+        if (waliPeriodic.includes(sheetName) && typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Catatan Guru Wali')) {
+            return;
+        }
         const record = {};
 
         if (sheetName === 'Wali_Profil_Murid') {
@@ -11558,7 +12237,7 @@
                 .withFailureHandler(err => {
                     Swal.fire({ icon: 'error', title: 'Kesalahan Sistem', text: String(err) });
                 })
-                .simpanGuruWaliRecord(sheetName, record);
+                .simpanGuruWaliRecord(sheetName, record, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
         } else {
             // Local dev mode fallback
             setTimeout(() => {
@@ -11619,7 +12298,7 @@
                 .withFailureHandler(err => {
                     if (tbody) tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding: 24px; color:#ef4444;">Error koneksi: ${err}</td></tr>`;
                 })
-                .getGuruWaliData(sheetName, '');
+                .getGuruWaliData(sheetName, '', typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
         } else {
             renderWaliTable(sheetName);
         }
