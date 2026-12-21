@@ -359,6 +359,27 @@
                         </div>
                     </div>
 
+                    <div class="jurnal-card" id="student-portal-absensi-card" style="display: none; margin-bottom: 18px; padding: 16px 20px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                            <div>
+                                <div style="font-size: 12px; font-weight: 700; color: var(--primary-color); text-transform: uppercase; letter-spacing: 0.4px;">📍 Presensi Kehadiran Hari Ini</div>
+                                <div id="student-portal-absensi-status" style="font-size: 13.5px; font-weight: 600; margin-top: 4px; color: var(--text-main);">Memeriksa status absensi hari ini...</div>
+                                <div id="student-portal-gps-info" style="font-size: 12px; color: var(--text-muted); margin-top: 3px;"></div>
+                            </div>
+                            <div id="student-portal-absensi-actions" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                                <button type="button" class="btn-secondary" id="btn-student-cek-gps" onclick="previewStudentGpsDistance()" style="padding: 8px 12px; font-size: 12.5px;">
+                                    📡 Cek Lokasi GPS
+                                </button>
+                                <button type="button" class="btn-primary" id="btn-student-absen-gps" onclick="submitStudentPortalGpsAttendance(false)" style="padding: 8px 14px; font-size: 12.5px;">
+                                    📍 Absen Hadir (GPS)
+                                </button>
+                                <button type="button" class="btn-secondary" id="btn-student-absen-online" onclick="submitStudentPortalGpsAttendance(true)" style="padding: 8px 13px; font-size: 12.5px; border-color: rgba(59,130,246,0.45); color: #3b82f6;">
+                                    🌐 Hadir Online
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="stats-grid" style="margin-bottom: 18px;">
                         <div class="stat-card">
                             <h3>Total Mata Pelajaran</h3>
@@ -2121,6 +2142,50 @@
                                     <label>PIN Pos Absensi QR (Opsional)</label>
                                     <input type="text" id="setting-PIN Pos Absensi QR" placeholder="Kosongkan jika bebas tanpa PIN (contoh: 1234)">
                                     <small style="display:block; margin-top:4px; color:var(--text-light); font-size:11.5px;">Jika diisi, petugas/perangkat piket wajib memasukkan PIN ini saat membuka Pos Absensi QR di layar awal.</small>
+                                </div>
+
+                                <div class="form-group full-width period-admin-panel" style="margin-top: 6px;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                                        <div>
+                                            <div style="font-size: 13.5px; font-weight: 700; color: var(--text-color);">📍 Pengaturan Absensi GPS (Sekolah &amp; Hadir Online)</div>
+                                            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Atur titik koordinat sekolah, batas radius kehadiran fisik, dan dukungan absensi GPS di Portal Guru maupun Portal Siswa.</div>
+                                        </div>
+                                        <button type="button" class="btn-secondary" style="padding: 7px 12px; font-size: 12px;" onclick="captureSchoolGpsCoordinates()">
+                                            📍 Ambil Lokasi Saya Sekarang
+                                        </button>
+                                    </div>
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;">
+                                        <div class="form-group" style="margin: 0;">
+                                            <label>Mode Validasi GPS</label>
+                                            <select id="setting-Mode Validasi GPS">
+                                                <option value="Nonaktif">Nonaktif (Tanpa Cek GPS)</option>
+                                                <option value="Catat Lokasi">Catat Lokasi Saja (Aman + Hadir Online)</option>
+                                                <option value="Wajib Radius">Wajib Dalam Radius Sekolah (Ketat)</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group" style="margin: 0;">
+                                            <label>Absensi Mandiri di Portal Siswa</label>
+                                            <select id="setting-Siswa Absen GPS Aktif">
+                                                <option value="Aktif">Aktif (Siswa Bisa Absen Hadir / Online)</option>
+                                                <option value="Nonaktif">Nonaktif (Hanya QR / Input Guru)</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group" style="margin: 0;">
+                                            <label>Izinkan Hadir Online (Luar Radius)</label>
+                                            <select id="setting-Izinkan Hadir Online">
+                                                <option value="Aktif">Aktif (Tandai &ldquo;Hadir Online&rdquo;)</option>
+                                                <option value="Nonaktif">Nonaktif (Tolak jika di luar radius)</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group" style="margin: 0;">
+                                            <label>Koordinat Sekolah (Lat, Lng)</label>
+                                            <input type="text" id="setting-Koordinat GPS Sekolah" placeholder="-6.863200, 107.594400">
+                                        </div>
+                                        <div class="form-group" style="margin: 0;">
+                                            <label>Radius Maksimal Sekolah (Meter)</label>
+                                            <input type="number" id="setting-Radius GPS Sekolah" min="10" max="50000" step="5" placeholder="150">
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <hr class="full-width"
@@ -4450,6 +4515,22 @@
                         <span id="qr-absensi-counter" class="qr-counter-badge">Hadir: 0 / 0</span>
                         <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 11px; flex: 0 0 auto;" onclick="resetAllJurnalToAlpha()">
                             Reset Semua ke A
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bar Status GPS untuk Absensi QR -->
+                <div id="qr-gps-bar" class="qr-gps-bar" style="display: none;">
+                    <div style="min-width: 0; flex: 1;">
+                        <span id="qr-gps-status-text" style="font-size: 11.5px; font-weight: 600;">📍 Memeriksa lokasi GPS...</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <label id="qr-gps-online-wrap" style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; cursor: pointer; margin: 0;">
+                            <input type="checkbox" id="qr-gps-online-check">
+                            <span>Tandai Hadir Online</span>
+                        </label>
+                        <button type="button" class="btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="refreshQrGpsLocation(true)">
+                            🔄 Perbarui GPS
                         </button>
                     </div>
                 </div>

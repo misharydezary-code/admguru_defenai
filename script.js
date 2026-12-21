@@ -2076,7 +2076,9 @@
                 'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                 'Login Siswa Aktif', 'Password Login Siswa',
                 'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip',
-                'Absensi QR Kiosk Aktif', 'PIN Pos Absensi QR'
+                'Absensi QR Kiosk Aktif', 'PIN Pos Absensi QR',
+                'Mode Validasi GPS', 'Siswa Absen GPS Aktif', 'Izinkan Hadir Online',
+                'Koordinat GPS Sekolah', 'Radius GPS Sekolah'
             ];
 
             keys.forEach(key => {
@@ -6724,10 +6726,26 @@
 
                         const existingBadge = item.querySelector('.qr-scan-badge');
                         if (existingBadge) existingBadge.remove();
-                        if (match && status === 'H' && match.timeRecorded) {
+                        const existingGpsBadge = item.querySelector('.gps-loc-badge');
+                        if (existingGpsBadge) existingGpsBadge.remove();
+                        if (match && status === 'H') {
                             const nisEl = item.querySelector('.student-nis');
-                            if (nisEl) {
+                            if (nisEl && match.timeRecorded) {
                                 nisEl.insertAdjacentHTML('beforeend', ` <span class="qr-scan-badge">✓ QR ${escapeHtml(match.timeRecorded)}</span>`);
+                            }
+                            if (nisEl && (match.ketLokasi || match.gpsLokasi)) {
+                                const ketTxt = String(match.ketLokasi || 'GPS').trim();
+                                const isOnline = /online/i.test(ketTxt);
+                                const isInRange = /dalam radius/i.test(ketTxt);
+                                const badgeCls = isOnline ? 'gps-loc-badge is-online' : (isInRange ? 'gps-loc-badge is-inrange' : 'gps-loc-badge');
+                                const badgeIcon = isOnline ? '🌐' : '📍';
+                                const shortLabel = ketTxt.replace(/^Dalam Radius\s*/i, '').replace(/^Luar Radius\s*/i, '').trim() || ketTxt;
+                                if (match.gpsLokasi) {
+                                    const mapUrl = `https://maps.google.com/?q=${encodeURIComponent(match.gpsLokasi)}`;
+                                    nisEl.insertAdjacentHTML('beforeend', `<a href="${mapUrl}" target="_blank" rel="noopener noreferrer" class="${badgeCls}" title="Buka koordinat ${escapeHtml(match.gpsLokasi)} di Google Maps">${badgeIcon} ${escapeHtml(shortLabel)}</a>`);
+                                } else {
+                                    nisEl.insertAdjacentHTML('beforeend', `<span class="${badgeCls}">${badgeIcon} ${escapeHtml(shortLabel)}</span>`);
+                                }
                             }
                         }
                         if (status === 'H') hadirCount++;
@@ -7207,7 +7225,9 @@
                     'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                     'Login Siswa Aktif', 'Password Login Siswa',
                     'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip',
-                    'Absensi QR Kiosk Aktif', 'PIN Pos Absensi QR'
+                    'Absensi QR Kiosk Aktif', 'PIN Pos Absensi QR',
+                    'Mode Validasi GPS', 'Siswa Absen GPS Aktif', 'Izinkan Hadir Online',
+                    'Koordinat GPS Sekolah', 'Radius GPS Sekolah'
                 ];
 
                 let dataPengaturan = {};
@@ -7545,6 +7565,10 @@
                 } else {
                     narasiCard.style.display = 'none';
                 }
+            }
+
+            if (typeof window.renderStudentPortalAttendanceCard === 'function') {
+                window.renderStudentPortalAttendanceCard();
             }
         };
 
@@ -15516,6 +15540,327 @@
         semangat: 'Semangat hari ini, {nama}! Semoga ilmumu berkah dan harimu menyenangkan.',
         pagi_cerah: 'Halo {nama}, terima kasih sudah hadir tepat waktu. Terus berprestasi ya!'
     };
+    // ==========================================
+    // GEOLOCATION GPS HELPERS (GURU & PORTAL SISWA)
+    // ==========================================
+    const GPS_CLIENT_CACHE = { coords: null, fetchedAt: 0 };
+
+    function parseGpsPairClient(val) {
+        if (!val) return null;
+        if (typeof val === 'object' && val.lat !== undefined && val.lng !== undefined) {
+            const lat = Number(val.lat), lng = Number(val.lng);
+            return (!isNaN(lat) && !isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) ? { lat, lng } : null;
+        }
+        const m = String(val).trim().match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
+        if (!m) return null;
+        const lat = Number(m[1]), lng = Number(m[2]);
+        return (!isNaN(lat) && !isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) ? { lat, lng } : null;
+    }
+
+    function calcHaversineMetersClient(lat1, lon1, lat2, lon2) {
+        const toRad = d => d * (Math.PI / 180);
+        const R = 6371000;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    function formatGpsDistanceClient(m) {
+        if (m === null || m === undefined || isNaN(m)) return '';
+        return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+    }
+
+    function getCurrentDeviceGpsPosition(forceRefresh) {
+        const now = Date.now();
+        if (!forceRefresh && GPS_CLIENT_CACHE.coords && (now - GPS_CLIENT_CACHE.fetchedAt) < 20000) {
+            return Promise.resolve({ ok: true, ...GPS_CLIENT_CACHE.coords });
+        }
+        if (typeof navigator === 'undefined' || !navigator.geolocation) {
+            return Promise.resolve({ ok: false, message: 'Browser/perangkat ini tidak mendukung fitur GPS.' });
+        }
+        return new Promise((resolve) => {
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const lat = Number(pos.coords.latitude);
+                    const lng = Number(pos.coords.longitude);
+                    const accuracy = Math.round(Number(pos.coords.accuracy || 0));
+                    const data = {
+                        lat,
+                        lng,
+                        accuracy,
+                        coordsStr: `${lat.toFixed(6)}, ${lng.toFixed(6)}`
+                    };
+                    GPS_CLIENT_CACHE.coords = data;
+                    GPS_CLIENT_CACHE.fetchedAt = Date.now();
+                    resolve({ ok: true, ...data });
+                },
+                (err) => {
+                    let msg = 'Gagal membaca lokasi GPS perangkat.';
+                    if (err && err.code === 1) {
+                        msg = 'Izin lokasi GPS ditolak browser. Aktifkan izin Lokasi pada browser (dan pastikan iframe blog memiliki izin geolocation).';
+                    } else if (err && err.code === 2) {
+                        msg = 'Sinyal lokasi GPS tidak tersedia saat ini. Pastikan GPS/Lokasi perangkat menyala.';
+                    } else if (err && err.code === 3) {
+                        msg = 'Waktu tunggu pembacaan GPS habis. Coba dekati jendela/area terbuka lalu ulangi.';
+                    }
+                    resolve({ ok: false, code: err && err.code, message: msg });
+                },
+                { enableHighAccuracy: true, timeout: 12000, maximumAge: forceRefresh ? 0 : 15000 }
+            );
+        });
+    }
+    window.getCurrentDeviceGpsPosition = getCurrentDeviceGpsPosition;
+
+    window.captureSchoolGpsCoordinates = async function () {
+        const input = document.getElementById('setting-Koordinat GPS Sekolah');
+        if (!input) return;
+        Swal.fire({ title: 'Mengambil Lokasi Sekolah...', text: 'Mohon tunggu membaca koordinat GPS perangkat...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        const res = await getCurrentDeviceGpsPosition(true);
+        Swal.close();
+        if (res.ok) {
+            input.value = res.coordsStr;
+            const modeSel = document.getElementById('setting-Mode Validasi GPS');
+            if (modeSel && modeSel.value === 'Nonaktif') {
+                modeSel.value = 'Catat Lokasi';
+            }
+            Swal.fire({
+                icon: 'success',
+                title: 'Koordinat Sekolah Diperbarui',
+                html: `<b>${escapeHtml(res.coordsStr)}</b><br><span style="font-size:12px;color:#64748b;">Akurasi GPS perangkat: ±${res.accuracy} meter.<br>Klik "Simpan Semua Pengaturan" untuk menyimpan permanen.</span>`
+            });
+        } else {
+            Swal.fire('Gagal Membaca GPS', res.message, 'warning');
+        }
+    };
+
+    function getActiveGpsSettingsFromSource(settingsObj) {
+        const p = settingsObj || window.appData.pengaturan || {};
+        const mode = String(p['Mode Validasi GPS'] || 'Nonaktif').trim() || 'Nonaktif';
+        const schoolCoords = parseGpsPairClient(p['Koordinat GPS Sekolah'] || '');
+        const radNum = Number(p['Radius GPS Sekolah']);
+        const radius = (!isNaN(radNum) && radNum >= 10) ? radNum : 150;
+        const allowOnlineRaw = String(p['Izinkan Hadir Online'] || 'Aktif').trim().toLowerCase();
+        const allowOnline = !(allowOnlineRaw === 'nonaktif' || allowOnlineRaw === 'false' || allowOnlineRaw === 'tidak' || allowOnlineRaw === '0');
+        const siswaGpsRaw = String(p['Siswa Absen GPS Aktif'] || 'Aktif').trim().toLowerCase();
+        const siswaAbsenAktif = !(siswaGpsRaw === 'nonaktif' || siswaGpsRaw === 'false' || siswaGpsRaw === 'tidak' || siswaGpsRaw === '0');
+        return { mode, schoolCoords, radius, allowOnline, siswaAbsenAktif };
+    }
+
+    window.refreshQrGpsLocation = async function (forceRefresh) {
+        const bar = document.getElementById('qr-gps-bar');
+        const textEl = document.getElementById('qr-gps-status-text');
+        const onlineWrap = document.getElementById('qr-gps-online-wrap');
+        const cfg = getActiveGpsSettingsFromSource();
+        if (!bar) return null;
+        if (onlineWrap) onlineWrap.style.display = cfg.allowOnline ? 'inline-flex' : 'none';
+        if (textEl) textEl.textContent = '📍 Mengambil lokasi GPS perangkat...';
+
+        const res = await getCurrentDeviceGpsPosition(Boolean(forceRefresh));
+        if (!res.ok) {
+            QR_SCANNER_STATE.lastGps = null;
+            if (textEl) textEl.textContent = `⚠️ ${res.message}`;
+            return null;
+        }
+        QR_SCANNER_STATE.lastGps = { lat: res.lat, lng: res.lng, accuracy: res.accuracy };
+        if (cfg.schoolCoords) {
+            const dist = calcHaversineMetersClient(res.lat, res.lng, cfg.schoolCoords.lat, cfg.schoolCoords.lng);
+            const inRad = dist <= cfg.radius;
+            const dLabel = formatGpsDistanceClient(dist);
+            if (textEl) {
+                textEl.innerHTML = inRad
+                    ? `📍 <span style="color:#10b981;">Dalam Radius Sekolah (${escapeHtml(dLabel)} / batas ${cfg.radius} m • ±${res.accuracy} m)</span>`
+                    : `📍 <span style="color:#f59e0b;">Di Luar Radius (${escapeHtml(dLabel)} / batas ${cfg.radius} m)</span>`;
+            }
+        } else if (textEl) {
+            textEl.textContent = `📍 GPS Siap: ${res.coordsStr} (±${res.accuracy} m)`;
+        }
+        return QR_SCANNER_STATE.lastGps;
+    };
+
+    // Portal Siswa: Absensi Kehadiran GPS & Hadir Online
+    window.renderStudentPortalAttendanceCard = function () {
+        const card = document.getElementById('student-portal-absensi-card');
+        if (!card) return;
+        const portal = window.appData.studentPortal || {};
+        const settings = portal.settings || window.appData.pengaturan || {};
+        const cfg = getActiveGpsSettingsFromSource(settings);
+        const selP = portal.selectedPeriod || {};
+        const actP = portal.activePeriod || {};
+        const isViewingArchive = Boolean(
+            selP.tahunPelajaran && actP.tahunPelajaran &&
+            (selP.tahunPelajaran !== actP.tahunPelajaran || selP.semester !== actP.semester)
+        );
+
+        if (!cfg.siswaAbsenAktif || isViewingArchive) {
+            card.style.display = 'none';
+            return;
+        }
+        card.style.display = 'block';
+
+        const statusEl = document.getElementById('student-portal-absensi-status');
+        const gpsInfoEl = document.getElementById('student-portal-gps-info');
+        const actionsEl = document.getElementById('student-portal-absensi-actions');
+        const btnOnline = document.getElementById('btn-student-absen-online');
+        const todayAtt = portal.todayAttendance;
+        const todayStr = getLocalYmdDate();
+
+        if (todayAtt && String(todayAtt.tanggal || '') === todayStr) {
+            const stCode = String(todayAtt.status || 'H').toUpperCase();
+            const stLabel = stCode === 'H' ? '✅ Hadir' : (stCode === 'S' ? '🤒 Sakit' : (stCode === 'I' ? '📝 Izin' : '❌ Alfa'));
+            const stColor = stCode === 'H' ? '#10b981' : (stCode === 'S' ? '#f59e0b' : (stCode === 'I' ? '#3b82f6' : '#ef4444'));
+            if (statusEl) {
+                statusEl.innerHTML = `<span style="color:${stColor};">${stLabel}</span> <span style="font-size:12px; color:var(--text-muted); font-weight:500;">• Tanggal ${escapeHtml(todayStr)}${todayAtt.timeRecorded ? ' pukul ' + escapeHtml(todayAtt.timeRecorded) : ''}</span>`;
+            }
+            if (gpsInfoEl) {
+                const ket = todayAtt.ketLokasi ? `${escapeHtml(todayAtt.ketLokasi)}` : '';
+                const mapLink = todayAtt.gpsLokasi
+                    ? ` <a href="https://maps.google.com/?q=${encodeURIComponent(todayAtt.gpsLokasi)}" target="_blank" rel="noopener noreferrer" class="gps-loc-badge">🗺️ Lihat Lokasi</a>`
+                    : '';
+                gpsInfoEl.innerHTML = ket ? `Keterangan lokasi: <b>${ket}</b>${mapLink}` : 'Absensi hari ini sudah tercatat (maksimal 1× per hari).';
+            }
+            if (actionsEl) actionsEl.style.display = 'none';
+            return;
+        }
+
+        if (actionsEl) actionsEl.style.display = 'flex';
+        if (btnOnline) btnOnline.style.display = cfg.allowOnline ? 'inline-flex' : 'none';
+        if (statusEl) {
+            statusEl.innerHTML = `Belum Absen Hari Ini <span style="font-size:12px; color:var(--text-muted); font-weight:500;">(${escapeHtml(todayStr)})</span>`;
+        }
+        if (gpsInfoEl) {
+            const modeTxt = cfg.mode === 'Wajib Radius'
+                ? `Wajib berada dalam radius ${cfg.radius} m dari sekolah${cfg.allowOnline ? ', atau pilih Hadir Online bila belajar daring' : ''}.`
+                : (cfg.mode === 'Catat Lokasi'
+                    ? 'Lokasi GPS perangkat akan dicatat. Gunakan "Hadir Online" jika berada di luar area sekolah.'
+                    : 'Klik Absen Hadir untuk mencatat kehadiran hari ini (atau Hadir Online jika pembelajaran daring).');
+            gpsInfoEl.textContent = modeTxt;
+        }
+    };
+
+    window.previewStudentGpsDistance = async function () {
+        const gpsInfoEl = document.getElementById('student-portal-gps-info');
+        const portal = window.appData.studentPortal || {};
+        const cfg = getActiveGpsSettingsFromSource(portal.settings || window.appData.pengaturan);
+        if (gpsInfoEl) gpsInfoEl.textContent = '📡 Membaca lokasi GPS perangkat...';
+
+        const res = await getCurrentDeviceGpsPosition(true);
+        if (!res.ok) {
+            if (gpsInfoEl) gpsInfoEl.innerHTML = `<span style="color:#ef4444;">⚠️ ${escapeHtml(res.message)}</span>`;
+            return null;
+        }
+        if (cfg.schoolCoords) {
+            const dist = calcHaversineMetersClient(res.lat, res.lng, cfg.schoolCoords.lat, cfg.schoolCoords.lng);
+            const dLabel = formatGpsDistanceClient(dist);
+            const inRad = dist <= cfg.radius;
+            if (gpsInfoEl) {
+                gpsInfoEl.innerHTML = inRad
+                    ? `<span style="color:#10b981; font-weight:600;">📍 Posisi Anda ${escapeHtml(dLabel)} dari sekolah (Dalam Radius ≤ ${cfg.radius} m, akurasi ±${res.accuracy} m)</span>`
+                    : `<span style="color:#f59e0b; font-weight:600;">📍 Posisi Anda ${escapeHtml(dLabel)} dari sekolah (Di Luar Radius ${cfg.radius} m). Gunakan "Hadir Online" jika belajar daring.</span>`;
+            }
+        } else if (gpsInfoEl) {
+            gpsInfoEl.textContent = `📍 Koordinat Anda: ${res.coordsStr} (akurasi ±${res.accuracy} m)`;
+        }
+        return res;
+    };
+
+    window.submitStudentPortalGpsAttendance = async function (isOnline) {
+        const user = window.appData.currentUser || {};
+        const portal = window.appData.studentPortal || {};
+        const cfg = getActiveGpsSettingsFromSource(portal.settings || window.appData.pengaturan);
+        const gpsInfoEl = document.getElementById('student-portal-gps-info');
+
+        if (!isOnline && cfg.mode === 'Wajib Radius' && !cfg.schoolCoords) {
+            Swal.fire('Konfigurasi Belum Lengkap', 'Admin belum mengatur koordinat lokasi sekolah.', 'warning');
+            return;
+        }
+
+        if (gpsInfoEl) gpsInfoEl.textContent = isOnline ? '🌐 Memproses absensi Hadir Online...' : '📡 Mengambil lokasi GPS Anda...';
+        const gpsRes = await getCurrentDeviceGpsPosition(true);
+        let gpsPayload = null;
+        if (gpsRes.ok) {
+            gpsPayload = { lat: gpsRes.lat, lng: gpsRes.lng, accuracy: gpsRes.accuracy };
+        } else if (!isOnline && cfg.mode === 'Wajib Radius') {
+            Swal.fire('GPS Diperlukan', gpsRes.message + (cfg.allowOnline ? '\n\nJika Anda mengikuti pembelajaran daring dari rumah, silakan pilih tombol "Hadir Online".' : ''), 'warning');
+            window.renderStudentPortalAttendanceCard();
+            return;
+        }
+
+        if (!isOnline && gpsPayload && cfg.mode === 'Wajib Radius' && cfg.schoolCoords) {
+            const dist = calcHaversineMetersClient(gpsPayload.lat, gpsPayload.lng, cfg.schoolCoords.lat, cfg.schoolCoords.lng);
+            if (dist > cfg.radius) {
+                const dLabel = formatGpsDistanceClient(dist);
+                Swal.fire(
+                    'Di Luar Radius Sekolah',
+                    `Lokasi Anda berjarak ${dLabel} dari sekolah (batas ${cfg.radius} m).${cfg.allowOnline ? ' Silakan gunakan tombol "🌐 Hadir Online" jika mengikuti pembelajaran daring.' : ''}`,
+                    'warning'
+                );
+                window.previewStudentGpsDistance();
+                return;
+            }
+        }
+
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+            window.appData.studentPortal.todayAttendance = {
+                tanggal: getLocalYmdDate(),
+                status: 'H',
+                timeRecorded: '07:05',
+                gpsLokasi: gpsPayload ? `${gpsPayload.lat.toFixed(6)},${gpsPayload.lng.toFixed(6)}` : '',
+                ketLokasi: isOnline ? 'Hadir Online' : 'Dalam Radius'
+            };
+            window.renderStudentPortalAttendanceCard();
+            Swal.fire({ icon: 'success', title: 'Simulasi Presensi Tercatat', timer: 1400, showConfirmButton: false });
+            return;
+        }
+
+        Swal.fire({ title: 'Mencatat Presensi...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        const periodOpt = portal.activePeriod || null;
+        google.script.run
+            .withSuccessHandler(res => {
+                Swal.close();
+                if (!res || !res.success) {
+                    Swal.fire('Presensi Ditolak', (res && res.message) || 'Tidak dapat mencatat presensi.', 'warning');
+                    window.renderStudentPortalAttendanceCard();
+                    return;
+                }
+                window.appData.studentPortal.todayAttendance = {
+                    tanggal: res.tanggal || getLocalYmdDate(),
+                    status: res.status || 'H',
+                    timeRecorded: res.timeRecorded || '',
+                    gpsLokasi: res.gpsLokasi || '',
+                    jarakMeter: res.jarakMeter !== undefined ? res.jarakMeter : '',
+                    ketLokasi: res.ketLokasi || ''
+                };
+                if (typeof saveAuthSession === 'function' && window.appData.studentCreds) {
+                    saveAuthSession({
+                        mode: 'student',
+                        user: window.appData.currentUser,
+                        portalData: window.appData.studentPortal,
+                        studentCreds: window.appData.studentCreds
+                    });
+                }
+                window.renderStudentPortalAttendanceCard();
+                Swal.fire({
+                    icon: res.alreadyRecorded ? 'info' : 'success',
+                    title: res.alreadyRecorded ? 'Sudah Absen Hari Ini' : 'Presensi Berhasil!',
+                    text: res.message || 'Kehadiran Anda hari ini telah tersimpan.',
+                    timer: 2200,
+                    showConfirmButton: false
+                });
+            })
+            .withFailureHandler(err => {
+                Swal.close();
+                Swal.fire('Gagal', (err && err.message) || 'Gagal terhubung ke server Apps Script.', 'error');
+                window.renderStudentPortalAttendanceCard();
+            })
+            .recordStudentGpsAttendance(
+                { nis: user.nis || '', nama: user.nama || '', kelas: user.kelas || '' },
+                { tanggal: getLocalYmdDate(), gps: gpsPayload, isOnline: Boolean(isOnline), period: periodOpt }
+            );
+    };
+
     const QR_SCANNER_STATE = {
         mode: 'attendance',
         facingMode: null,
@@ -15890,6 +16235,27 @@
         QR_SCANNER_STATE.lastScanByStudent[cooldownKey] = now;
 
         const targetDate = (!isKiosk ? document.getElementById('presensi-tanggal')?.value : '') || getLocalYmdDate();
+        const isOnlineCheck = Boolean(document.getElementById('qr-gps-online-check')?.checked);
+        const gpsCfg = getActiveGpsSettingsFromSource();
+        const gpsPayload = QR_SCANNER_STATE.lastGps
+            ? { lat: QR_SCANNER_STATE.lastGps.lat, lng: QR_SCANNER_STATE.lastGps.lng, accuracy: QR_SCANNER_STATE.lastGps.accuracy }
+            : null;
+
+        if (!isOnlineCheck && gpsCfg.mode === 'Wajib Radius' && !gpsPayload) {
+            QR_SCANNER_STATE.attendanceInFlight = true;
+            showQrBanner(false, 'Mengambil Lokasi GPS...', 'Memverifikasi posisi perangkat terhadap radius sekolah...');
+            window.refreshQrGpsLocation(true).then(freshGps => {
+                QR_SCANNER_STATE.attendanceInFlight = false;
+                QR_SCANNER_STATE.lastScanByStudent[cooldownKey] = 0;
+                if (!freshGps) {
+                    playQrBeepSound(true);
+                    showQrBanner(true, 'GPS Diperlukan', 'Aktifkan izin lokasi GPS di perangkat atau centang "Tandai Hadir Online".');
+                    return;
+                }
+                handleQrAttendanceScan(decodedText);
+            });
+            return true;
+        }
 
         if (typeof google !== 'undefined' && google.script && google.script.run) {
             QR_SCANNER_STATE.attendanceInFlight = true;
@@ -15925,10 +16291,10 @@
                         nama: stu.nama,
                         kelas: stu.kelas,
                         nis: stu.nis,
-                        time: res.timeRecorded || new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                        time: (res.timeRecorded || new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })) + (res.ketLokasi ? ` • ${res.ketLokasi}` : '')
                     });
                     renderQrHistoryList();
-                    showQrBanner(false, `${stu.nama} (${stu.kelas || '-'}) — HADIR`, `🔊 "${greetingMsg}"`);
+                    showQrBanner(false, `${stu.nama} (${stu.kelas || '-'}) — HADIR`, `🔊 "${greetingMsg}"${res.ketLokasi ? ' • ' + res.ketLokasi : ''}`);
                     playQrBeepSound(false);
                     setTimeout(() => speakQrGreeting(greetingMsg), 160);
                     if (!isKiosk && typeof window.fetchDataAnalitik === 'function') {
@@ -15963,6 +16329,8 @@
                     fromKiosk: isKiosk,
                     kioskPin: QR_SCANNER_STATE.kioskPin || '',
                     tanggal: targetDate,
+                    gps: gpsPayload,
+                    isOnline: isOnlineCheck,
                     period: isKiosk ? null : periodOpt
                 });
             return true;
@@ -16269,6 +16637,17 @@
                 : 'Setiap siswa hanya dapat absen 1× per hari. Sapaan suara & pencatatan otomatis ke Data_Absensi aktif.';
         }
         if (absensiOpts) absensiOpts.style.display = m === 'attendance' ? 'flex' : 'none';
+        const gpsBar = document.getElementById('qr-gps-bar');
+        const gpsCfg = getActiveGpsSettingsFromSource();
+        const showGpsBar = (m === 'attendance' || m === 'kiosk-attendance') && (gpsCfg.mode !== 'Nonaktif' || gpsCfg.allowOnline);
+        if (gpsBar) {
+            gpsBar.style.display = showGpsBar ? 'flex' : 'none';
+            const onlineChk = document.getElementById('qr-gps-online-check');
+            if (onlineChk) onlineChk.checked = false;
+            if (showGpsBar) {
+                window.refreshQrGpsLocation(false);
+            }
+        }
         if (lastRes) lastRes.style.display = 'none';
         if (histWrap) histWrap.style.display = 'none';
 
