@@ -15659,6 +15659,7 @@
         if (textEl) textEl.textContent = '📍 Mengambil lokasi GPS perangkat...';
 
         const res = await getCurrentDeviceGpsPosition(Boolean(forceRefresh));
+        QR_SCANNER_STATE.gpsAttemptedInModal = true;
         if (!res.ok) {
             QR_SCANNER_STATE.lastGps = null;
             if (textEl) textEl.textContent = `⚠️ ${res.message}`;
@@ -15867,6 +15868,8 @@
         html5Qr: null,
         isScanning: false,
         alphaInitializedForBatch: false,
+        lastGps: null,
+        gpsAttemptedInModal: false,
         lastScanByStudent: {},
         scanHistory: [],
         randomCursor: 0,
@@ -16241,13 +16244,13 @@
             ? { lat: QR_SCANNER_STATE.lastGps.lat, lng: QR_SCANNER_STATE.lastGps.lng, accuracy: QR_SCANNER_STATE.lastGps.accuracy }
             : null;
 
-        if (!isOnlineCheck && gpsCfg.mode === 'Wajib Radius' && !gpsPayload) {
+        if (!gpsPayload && (!QR_SCANNER_STATE.gpsAttemptedInModal || (!isOnlineCheck && gpsCfg.mode === 'Wajib Radius'))) {
             QR_SCANNER_STATE.attendanceInFlight = true;
-            showQrBanner(false, 'Mengambil Lokasi GPS...', 'Memverifikasi posisi perangkat terhadap radius sekolah...');
-            window.refreshQrGpsLocation(true).then(freshGps => {
+            showQrBanner(false, 'Mengambil Lokasi GPS...', 'Memverifikasi posisi perangkat sebelum mencatat absensi...');
+            window.refreshQrGpsLocation(!QR_SCANNER_STATE.gpsAttemptedInModal ? false : true).then(freshGps => {
                 QR_SCANNER_STATE.attendanceInFlight = false;
                 QR_SCANNER_STATE.lastScanByStudent[cooldownKey] = 0;
-                if (!freshGps) {
+                if (!freshGps && !isOnlineCheck && gpsCfg.mode === 'Wajib Radius') {
                     playQrBeepSound(true);
                     showQrBanner(true, 'GPS Diperlukan', 'Aktifkan izin lokasi GPS di perangkat atau centang "Tandai Hadir Online".');
                     return;
@@ -16614,6 +16617,7 @@
         QR_SCANNER_STATE.loginInFlight = false;
         QR_SCANNER_STATE.attendanceInFlight = false;
         QR_SCANNER_STATE.alphaInitializedForBatch = false;
+        QR_SCANNER_STATE.gpsAttemptedInModal = false;
         QR_SCANNER_STATE.lastScanByStudent = {};
         if (m === 'attendance' || m === 'kiosk-attendance') {
             QR_SCANNER_STATE.scanHistory = [];
