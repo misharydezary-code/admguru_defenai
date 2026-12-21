@@ -5471,6 +5471,276 @@
     }
 
     /* =====================================================================
+       RAPOR RESMI A4 (FORMAT KURIKULUM MERDEKA - WAJIB / PILIHAN / KOKURIKULER / EKSKUL)
+       ===================================================================== */
+    .rapor-mapel-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid var(--border-color);
+        background: var(--muted-bg);
+        color: var(--text-main);
+        transition: all 0.15s ease;
+    }
+
+    .rapor-mapel-chip.is-wajib {
+        border-color: rgba(16, 185, 129, 0.45);
+        background: rgba(16, 185, 129, 0.12);
+        color: #10b981;
+    }
+
+    .rapor-mapel-chip.is-pilihan {
+        border-color: rgba(59, 130, 246, 0.45);
+        background: rgba(59, 130, 246, 0.12);
+        color: #3b82f6;
+    }
+
+    .rapor-preview-shell {
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 16px;
+    }
+
+    .rapor-print-preview {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+        overflow-x: auto;
+    }
+
+    .rapor-a4-page {
+        width: 210mm;
+        min-height: 297mm;
+        background: #ffffff;
+        color: #111827;
+        padding: 13mm 15mm 14mm 15mm;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.18);
+        border: 1px solid #cbd5e1;
+        box-sizing: border-box;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+        font-size: 9.2pt;
+        line-height: 1.38;
+    }
+
+    .rapor-a4-watermark {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    .rapor-a4-watermark img {
+        width: 95mm;
+        height: 95mm;
+        object-fit: contain;
+        opacity: 0.055;
+        filter: grayscale(100%);
+    }
+
+    .rapor-a4-content {
+        position: relative;
+        z-index: 1;
+    }
+
+    .rapor-a4-id-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 5mm;
+        font-size: 9pt;
+    }
+
+    .rapor-a4-id-table td {
+        padding: 0.8mm 1mm;
+        vertical-align: top;
+        color: #111827;
+    }
+
+    .rapor-a4-title {
+        text-align: center;
+        font-size: 11.5pt;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        margin: 2mm 0 4.5mm 0;
+        color: #0f172a;
+    }
+
+    .rapor-a4-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 5mm;
+        font-size: 8.6pt;
+    }
+
+    .rapor-a4-table th,
+    .rapor-a4-table td {
+        border: 0.8pt solid #1f2937;
+        padding: 1.7mm 2.3mm;
+        vertical-align: middle;
+        color: #111827;
+    }
+
+    .rapor-a4-table th {
+        background: #f8fafc;
+        font-weight: 700;
+        text-align: center;
+        font-size: 9pt;
+    }
+
+    .rapor-a4-group-row td {
+        font-weight: 700;
+        background: #f8fafc;
+        text-align: left;
+        padding: 1.6mm 2.3mm;
+    }
+
+    .rapor-a4-box-title {
+        text-align: center;
+        font-weight: 700;
+        font-size: 9.2pt;
+        border: 0.8pt solid #1f2937;
+        border-bottom: none;
+        padding: 1.6mm 2.5mm;
+        background: #f8fafc;
+        color: #0f172a;
+    }
+
+    .rapor-a4-box-body {
+        border: 0.8pt solid #1f2937;
+        padding: 2.5mm 3mm;
+        font-size: 8.7pt;
+        margin-bottom: 5mm;
+        color: #111827;
+    }
+
+    .rapor-a4-p3-top {
+        display: grid;
+        grid-template-columns: 56mm 1fr;
+        gap: 6mm;
+        align-items: start;
+        margin-bottom: 6mm;
+    }
+
+    .rapor-a4-sig-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 6mm;
+        margin-top: 8mm;
+        text-align: center;
+        font-size: 9pt;
+        color: #111827;
+    }
+
+    .rapor-a4-sig-space {
+        height: 18mm;
+    }
+
+    .rapor-a4-sig-name {
+        font-weight: 700;
+        text-decoration: underline;
+    }
+
+    .rapor-a4-footer {
+        position: relative;
+        z-index: 1;
+        border-top: 0.5pt solid #cbd5e1;
+        padding-top: 2mm;
+        margin-top: 4mm;
+        display: flex;
+        justify-content: space-between;
+        font-size: 7.5pt;
+        color: #334155;
+        font-style: italic;
+    }
+
+    @media print {
+        @page {
+            size: A4 portrait;
+            margin: 10mm;
+        }
+        html:has(body.printing-official-rapor),
+        body.printing-official-rapor {
+            height: auto !important;
+            overflow: visible !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            background-image: none !important;
+        }
+        body.printing-official-rapor .sidebar,
+        body.printing-official-rapor .topbar,
+        body.printing-official-rapor .mobile-bottom-nav,
+        body.printing-official-rapor .sidebar-overlay,
+        body.printing-official-rapor .archive-period-banner,
+        body.printing-official-rapor #penilaian-rapor .page-header,
+        body.printing-official-rapor #penilaian-rapor .bn-tabs-bar,
+        body.printing-official-rapor #rapor-pane-narasi,
+        body.printing-official-rapor #rapor-pane-cetak .filter-card,
+        body.printing-official-rapor #rapor-pane-cetak .jurnal-card,
+        body.printing-official-rapor #rapor-pane-cetak .rapor-preview-shell > div:first-child {
+            display: none !important;
+            visibility: hidden !important;
+        }
+        body.printing-official-rapor #main-app,
+        body.printing-official-rapor .app-container,
+        body.printing-official-rapor .main-content,
+        body.printing-official-rapor .content-area {
+            display: block !important;
+            position: static !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+        }
+        body.printing-official-rapor .view-section:not(#penilaian-rapor) {
+            display: none !important;
+        }
+        body.printing-official-rapor #penilaian-rapor,
+        body.printing-official-rapor #rapor-pane-cetak,
+        body.printing-official-rapor #rapor-print-preview,
+        body.printing-official-rapor .rapor-a4-page,
+        body.printing-official-rapor .rapor-a4-page * {
+            visibility: visible !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        body.printing-official-rapor .rapor-preview-shell {
+            border: none !important;
+            padding: 0 !important;
+            background: transparent !important;
+        }
+        body.printing-official-rapor .rapor-a4-page {
+            width: 100% !important;
+            min-height: 274mm !important;
+            margin: 0 !important;
+            padding: 4mm 5mm !important;
+            border: none !important;
+            box-shadow: none !important;
+            break-after: page;
+            page-break-after: always;
+        }
+        body.printing-official-rapor .rapor-a4-page:last-child {
+            break-after: auto;
+            page-break-after: auto;
+        }
+    }
+
+    /* =====================================================================
        QR CODE SCANNER (ABSENSI JURNAL & LOGIN SISWA + SAPAAN SUARA)
        ===================================================================== */
     .btn-qr-login {
