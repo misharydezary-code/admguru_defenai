@@ -4947,12 +4947,23 @@
     }
 
     @media print {
+        @page {
+            size: A4 portrait;
+            margin: 8mm;
+        }
+        html:has(body.printing-idcards),
         body.printing-idcards {
+            height: auto !important;
+            overflow: visible !important;
+            margin: 0 !important;
+            padding: 0 !important;
             background: #ffffff !important;
             background-image: none !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
         }
+        body.printing-idcards #modalWaliReport,
+        body.printing-idcards #modalWaliReport *,
         body.printing-idcards .sidebar,
         body.printing-idcards .topbar,
         body.printing-idcards .mobile-bottom-nav,
@@ -4963,12 +4974,17 @@
         body.printing-idcards #pelaksanaan-kartu #kartu-pelajar-summary,
         body.printing-idcards .idcard-pair-bar {
             display: none !important;
+            visibility: hidden !important;
         }
+        body.printing-idcards #main-app,
         body.printing-idcards .app-container,
         body.printing-idcards .main-content,
         body.printing-idcards .content-area {
             display: block !important;
+            visibility: visible !important;
+            position: static !important;
             height: auto !important;
+            max-height: none !important;
             overflow: visible !important;
             padding: 0 !important;
             margin: 0 !important;
@@ -4977,10 +4993,15 @@
         body.printing-idcards .view-section:not(#pelaksanaan-kartu) {
             display: none !important;
         }
+        body.printing-idcards #pelaksanaan-kartu,
+        body.printing-idcards #pelaksanaan-kartu * {
+            visibility: visible !important;
+        }
         body.printing-idcards #pelaksanaan-kartu {
             display: block !important;
             opacity: 1 !important;
             transform: none !important;
+            position: static !important;
         }
         body.printing-idcards .idcard-grid {
             display: grid !important;
@@ -5005,6 +5026,11 @@
         body.printing-idcards .idcard-cards-row {
             overflow: visible !important;
             gap: 4mm !important;
+        }
+        body.printing-idcards .idcard-card,
+        body.printing-idcards .idcard-card * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
         }
         body.printing-idcards .idcard-card {
             box-shadow: none !important;

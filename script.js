@@ -14810,14 +14810,28 @@
             cleaned = true;
             document.body.classList.remove('printing-idcards', 'printing-selected-idcards', 'printing-both-sides');
             window.removeEventListener('afterprint', cleanupPrintClasses);
+            window.removeEventListener('pointerdown', cleanupPrintClasses);
         };
         window.addEventListener('afterprint', cleanupPrintClasses);
         setTimeout(() => {
-            try {
-                window.print();
-            } finally {
-                setTimeout(cleanupPrintClasses, 1500);
-            }
+            window.addEventListener('pointerdown', cleanupPrintClasses, { once: true });
+            window.print();
         }, 120);
     };
+
+    window.addEventListener('beforeprint', () => {
+        const kartuSec = document.getElementById('pelaksanaan-kartu');
+        const waliModal = document.getElementById('modalWaliReport');
+        const waliOpen = waliModal && waliModal.classList.contains('active');
+        if (!waliOpen && kartuSec && kartuSec.classList.contains('active') && !document.body.classList.contains('printing-idcards')) {
+            const sideMode = document.getElementById('kartu-side-mode')?.value || 'front';
+            document.body.classList.add('printing-idcards');
+            if (sideMode === 'both') document.body.classList.add('printing-both-sides');
+            const cleanupAuto = () => {
+                document.body.classList.remove('printing-idcards', 'printing-selected-idcards', 'printing-both-sides');
+                window.removeEventListener('afterprint', cleanupAuto);
+            };
+            window.addEventListener('afterprint', cleanupAuto);
+        }
+    });
 
