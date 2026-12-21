@@ -112,9 +112,9 @@
         'perencanaan-cp': { section: 'Perencanaan', title: 'Capaian & Alur Tujuan Pembelajaran' },
         'pelaksanaan-datasiswa': { section: 'Pelaksanaan', title: 'Data Siswa & Kelas' },
         'pelaksanaan-kartu': { section: 'Pelaksanaan', title: 'Cetak Kartu Pelajar & QR Absensi' },
-        'pelaksanaan-jurnal': { section: 'Pelaksanaan', title: 'Jurnal Mengajar & Presensi' },
+        'pelaksanaan-jurnal': { section: 'Pelaksanaan', title: 'Jurnal Mengajar Harian' },
         'pelaksanaan-cetak-jurnal': { section: 'Pelaksanaan', title: 'Riwayat & Cetak Jurnal' },
-        'pelaksanaan-rekap': { section: 'Pelaksanaan', title: 'Rekapitulasi Presensi' },
+        'pelaksanaan-rekap': { section: 'Pelaksanaan', title: 'Presensi & Rekap Kehadiran' },
         'pelaksanaan-g7kaih': { section: 'Pelaksanaan', title: 'Observasi Karakter G7KAIH' },
         'penilaian-buku-nilai': { section: 'Penilaian', title: 'Buku Nilai & Asesmen' },
         'penilaian-rekap-nilai': { section: 'Penilaian', title: 'Rekapitulasi Nilai Rapor' },
@@ -821,18 +821,8 @@
                             window.refreshNilaiSilently({ includeNarasi: true });
                         }
                     } else if (targetId === 'pelaksanaan-rekap') {
-                        const rekapKelasSel = document.getElementById('rekap-kelas');
-                        const rekapStart = document.getElementById('rekap-start-date');
-                        const rekapEnd = document.getElementById('rekap-end-date');
-                        if (rekapStart && !rekapStart.value) rekapStart.value = getLocalYmdDate();
-                        if (rekapEnd && !rekapEnd.value) rekapEnd.value = getLocalYmdDate();
-                        if (rekapKelasSel && !rekapKelasSel.value) {
-                            if (Array.from(rekapKelasSel.options || []).some(o => o.value === 'Semua Kelas')) {
-                                rekapKelasSel.value = 'Semua Kelas';
-                            }
-                        }
-                        if (typeof window.loadRekapPresensi === 'function' && rekapKelasSel?.value) {
-                            window.loadRekapPresensi();
+                        if (typeof window.switchPresensiTab === 'function') {
+                            window.switchPresensiTab(window.appData.activePresensiTab || 'harian');
                         }
                     } else if (targetId === 'pelaksanaan-kartu') {
                         if (typeof window.initKartuPelajarView === 'function') {
@@ -1066,31 +1056,6 @@
                 const jam = document.getElementById('jurnal-jam').value;
                 const materi = document.getElementById('jurnal-materi').value;
 
-                // Kumpulkan data presensi siswa (pertahankan kelas asli tiap siswa)
-                const absensiData = [];
-                const studentItems = document.querySelectorAll('#pelaksanaan-jurnal .student-item');
-
-                studentItems.forEach(item => {
-                    const nis = item.getAttribute('data-nis');
-                    const realKelas = item.getAttribute('data-kelas') || kelas;
-                    const nama = item.querySelector('.student-name').textContent;
-                    let status = 'H'; // default
-
-                    const activeChip = item.querySelector('.attendance-chips .chip.active');
-                    if (activeChip) {
-                        if (activeChip.classList.contains('s')) status = 'S';
-                        else if (activeChip.classList.contains('i')) status = 'I';
-                        else if (activeChip.classList.contains('a')) status = 'A';
-                    }
-
-                    absensiData.push({ nis, nama, kelas: realKelas, status });
-                });
-
-                if (absensiData.length === 0) {
-                    Swal.fire('Peringatan', 'Tidak ada data siswa untuk disimpan. Pastikan kelas sudah dipilih.', 'warning');
-                    return;
-                }
-
                 let jurnalKelasLabel = kelas;
                 if (isAggregateKelasSelection(kelas)) {
                     const lvlOnly = String(kelas || '').replace(/^Semua Kelas\s*/i, '').trim() || 'Semua Kelas';
@@ -1117,9 +1082,10 @@
                     google.script.run
                         .withSuccessHandler(res => {
                             if (res.success) {
-                                Swal.fire('Berhasil!', res.message, 'success');
+                                Swal.fire('Berhasil!', res.message || 'Jurnal Mengajar berhasil disimpan.', 'success');
                                 formJurnal.reset();
-                                document.getElementById('jurnal-kelas').dispatchEvent(new Event('change')); // reset daftar siswa
+                                const tglEl = document.getElementById('jurnal-tanggal');
+                                if (tglEl) tglEl.value = getLocalYmdDate();
                             } else {
                                 Swal.fire('Gagal', res.message, 'error');
                             }
@@ -1127,14 +1093,14 @@
                         .withFailureHandler(err => {
                             Swal.fire('Error', err.message, 'error');
                         })
-                        .simpanJurnal(jurnalData, absensiData);
+                        .simpanJurnal(jurnalData, []);
                 } else {
                     console.log('Jurnal Data:', jurnalData);
-                    console.log('Absensi Data:', absensiData);
                     setTimeout(() => {
-                        Swal.fire('Mode Lokal', 'Jurnal berhasil disimulasikan.', 'success');
+                        Swal.fire('Mode Lokal', 'Jurnal Mengajar berhasil disimulasikan.', 'success');
                         formJurnal.reset();
-                        document.getElementById('jurnal-kelas').dispatchEvent(new Event('change'));
+                        const tglEl = document.getElementById('jurnal-tanggal');
+                        if (tglEl) tglEl.value = getLocalYmdDate();
                     }, 500);
                 }
             });
@@ -4949,8 +4915,8 @@
                     if (selectId === 'datasiswa-menu') {
                         window.appData.siswaPage = 1; // Reset page on menu change
                         renderDataSiswa(document.getElementById('datasiswa-kelas').value);
-                    } else if (selectId === 'jurnal-menu') {
-                        renderJurnalStudents(document.getElementById('jurnal-kelas').value);
+                    } else if (selectId === 'presensi-menu') {
+                        renderPresensiHarianStudents(document.getElementById('presensi-kelas')?.value || '');
                     } else if (selectId === 'g7-menu') {
                         window.appData.g7Page = 1;
                         renderG7Students(document.getElementById('g7-kelas').value);
@@ -4967,9 +4933,9 @@
         function populateKelasDropdowns() {
             const dropdowns = document.querySelectorAll('.dynamic-kelas-select');
             const levelFilterOptions = getAvailableLevelFilterOptions(window.appData.kelasList);
-            const supportAllKelasIds = new Set(['rekap-kelas', 'rekap-nilai-kelas', 'rapor-kelas', 'datasiswa-kelas', 'cetak-jurnal-kelas', 'kartu-kelas']);
+            const supportAllKelasIds = new Set(['presensi-kelas', 'rekap-kelas', 'rekap-nilai-kelas', 'rapor-kelas', 'datasiswa-kelas', 'cetak-jurnal-kelas', 'kartu-kelas']);
             const supportLevelFilterIds = new Set([
-                'datasiswa-kelas', 'kartu-kelas', 'jurnal-kelas', 'cetak-jurnal-kelas', 'rekap-kelas',
+                'datasiswa-kelas', 'kartu-kelas', 'presensi-kelas', 'jurnal-kelas', 'cetak-jurnal-kelas', 'rekap-kelas',
                 'g7-kelas', 'nilai-kelas', 'rekap-nilai-kelas', 'rapor-kelas'
             ]);
 
@@ -5014,8 +4980,8 @@
                     const selectedKelas = e.target.value;
                     const selectId = this.id;
 
-                    if (selectId === 'jurnal-kelas') {
-                        renderJurnalStudents(selectedKelas);
+                    if (selectId === 'presensi-kelas') {
+                        renderPresensiHarianStudents(selectedKelas);
                     } else if (selectId === 'g7-kelas') {
                         window.appData.g7Page = 1;
                         renderG7Students(selectedKelas);
@@ -6571,15 +6537,21 @@
             if (btnNext) btnNext.disabled = window.appData.siswaPage === totalPages;
         }
 
-        // 1. Render untuk Jurnal Mengajar
-        function renderJurnalStudents(kelas) {
+        // 1. Render untuk Presensi Harian & Scan QR (Satu Pintu di Presensi & Rekap)
+        function renderPresensiHarianStudents(kelas) {
             const container = document.getElementById('student-list-container');
             if (!container) return;
 
+            if (!kelas) {
+                container.innerHTML = '<div class="empty-state">Silakan pilih kelas terlebih dahulu untuk menampilkan daftar presensi harian.</div>';
+                if (typeof updateQrAbsensiCounterUI === 'function') updateQrAbsensiCounterUI();
+                return;
+            }
+
             let siswa = getSiswaByKelas(kelas);
 
-            // Filter by Menu (Jurnal)
-            const selectedMenu = document.getElementById('jurnal-menu')?.value;
+            // Filter by Menu (Presensi Harian)
+            const selectedMenu = document.getElementById('presensi-menu')?.value;
             if (selectedMenu) {
                 siswa = siswa.filter(s => s.menu && s.menu.trim() === selectedMenu);
             }
@@ -6589,6 +6561,7 @@
 
             if (siswa.length === 0) {
                 container.innerHTML = '<div class="empty-state">Tidak ada data siswa untuk kelas / filter ini.</div>';
+                if (typeof updateQrAbsensiCounterUI === 'function') updateQrAbsensiCounterUI();
                 return;
             }
 
@@ -6597,6 +6570,7 @@
             siswa.forEach(s => {
                 const initial = s.nama.substring(0, 1).toUpperCase();
                 const kelasTag = showKelasSub ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
+                // Default status Alfa (A) sebelum ada Scan QR / input S/I/A tersimpan
                 html += `
                 <div class="student-item" data-nis="${escapeHtml(s.nis || '')}" data-nama="${escapeHtml(s.nama || '')}" data-kelas="${escapeHtml(s.kelas || '')}">
                     <div class="student-info">
@@ -6608,10 +6582,10 @@
                         </div>
                     </div>
                     <div class="attendance-chips">
-                        <button type="button" class="chip active h">H</button>
+                        <button type="button" class="chip h">H</button>
                         <button type="button" class="chip s">S</button>
                         <button type="button" class="chip i">I</button>
-                        <button type="button" class="chip a">A</button>
+                        <button type="button" class="chip active a">A</button>
                     </div>
                 </div>
             `;
@@ -6624,24 +6598,73 @@
                     const parent = this.closest('.attendance-chips');
                     parent.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
                     this.classList.add('active');
+                    if (typeof updateQrAbsensiCounterUI === 'function') updateQrAbsensiCounterUI();
                 });
             });
+            if (typeof updateQrAbsensiCounterUI === 'function') updateQrAbsensiCounterUI();
 
-            // Tarik otomatis data Scan QR hari ini jika ada (siswa belum scan otomatis Alfa)
+            // Tarik otomatis data Scan QR & Presensi tersimpan hari ini (yang belum absen tetap Alfa)
             if (typeof window.loadAbsensiHarianToJurnal === 'function') {
                 window.loadAbsensiHarianToJurnal(false);
             }
         }
+        window.renderPresensiHarianStudents = renderPresensiHarianStudents;
+        window.renderJurnalStudents = renderPresensiHarianStudents;
 
-        document.getElementById('jurnal-tanggal')?.addEventListener('change', () => {
-            if (document.getElementById('jurnal-kelas')?.value && typeof window.loadAbsensiHarianToJurnal === 'function') {
+        window.switchPresensiTab = function (tabName) {
+            const targetTab = (tabName === 'rekap') ? 'rekap' : 'harian';
+            window.appData.activePresensiTab = targetTab;
+
+            const btnHarian = document.getElementById('tab-presensi-harian');
+            const btnRekap = document.getElementById('tab-presensi-rekap');
+            const paneHarian = document.getElementById('presensi-pane-harian');
+            const paneRekap = document.getElementById('presensi-pane-rekap');
+            const btnExport = document.getElementById('btn-export-rekap');
+
+            if (btnHarian) btnHarian.classList.toggle('active', targetTab === 'harian');
+            if (btnRekap) btnRekap.classList.toggle('active', targetTab === 'rekap');
+            if (paneHarian) paneHarian.style.display = targetTab === 'harian' ? 'block' : 'none';
+            if (paneRekap) paneRekap.style.display = targetTab === 'rekap' ? 'block' : 'none';
+            if (btnExport) btnExport.style.display = targetTab === 'rekap' ? 'inline-flex' : 'none';
+
+            if (targetTab === 'harian') {
+                const tglEl = document.getElementById('presensi-tanggal');
+                const kSel = document.getElementById('presensi-kelas');
+                if (tglEl && !tglEl.value) tglEl.value = getLocalYmdDate();
+                if (kSel && !kSel.value) {
+                    if (Array.from(kSel.options || []).some(o => o.value === 'Semua Kelas')) {
+                        kSel.value = 'Semua Kelas';
+                    } else if (kSel.options && kSel.options.length > 1) {
+                        kSel.selectedIndex = 1;
+                    }
+                }
+                renderPresensiHarianStudents(kSel ? kSel.value : '');
+            } else {
+                const rekapKelasSel = document.getElementById('rekap-kelas');
+                const rekapStart = document.getElementById('rekap-start-date');
+                const rekapEnd = document.getElementById('rekap-end-date');
+                if (rekapStart && !rekapStart.value) rekapStart.value = getLocalYmdDate();
+                if (rekapEnd && !rekapEnd.value) rekapEnd.value = getLocalYmdDate();
+                if (rekapKelasSel && !rekapKelasSel.value) {
+                    if (Array.from(rekapKelasSel.options || []).some(o => o.value === 'Semua Kelas')) {
+                        rekapKelasSel.value = 'Semua Kelas';
+                    }
+                }
+                if (typeof window.loadRekapPresensi === 'function' && rekapKelasSel?.value) {
+                    window.loadRekapPresensi(true);
+                }
+            }
+        };
+
+        document.getElementById('presensi-tanggal')?.addEventListener('change', () => {
+            if (document.getElementById('presensi-kelas')?.value && typeof window.loadAbsensiHarianToJurnal === 'function') {
                 window.loadAbsensiHarianToJurnal(false);
             }
         });
 
         window.loadAbsensiHarianToJurnal = function (showFeedback) {
-            const kelas = document.getElementById('jurnal-kelas')?.value;
-            const tanggal = document.getElementById('jurnal-tanggal')?.value || getLocalYmdDate();
+            const kelas = document.getElementById('presensi-kelas')?.value;
+            const tanggal = document.getElementById('presensi-tanggal')?.value || getLocalYmdDate();
             const container = document.getElementById('student-list-container');
             if (!kelas || !container) {
                 if (showFeedback) Swal.fire('Info', 'Pilih kelas terlebih dahulu untuk menyinkronkan data Scan QR.', 'info');
@@ -6655,8 +6678,17 @@
                     if (!res || !res.success) return;
                     const recs = Array.isArray(res.data) ? res.data : [];
                     if (recs.length === 0) {
+                        const items = Array.from(container.querySelectorAll('.student-item'));
+                        items.forEach(item => {
+                            item.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+                            const chipA = item.querySelector('.chip.a');
+                            if (chipA) chipA.classList.add('active');
+                            const oldBadge = item.querySelector('.qr-scan-badge');
+                            if (oldBadge) oldBadge.remove();
+                        });
+                        if (typeof window.updateQrAbsensiCounterUI === 'function') window.updateQrAbsensiCounterUI();
                         if (showFeedback) {
-                            Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: `Belum ada data absensi pada ${tanggal}`, showConfirmButton: false, timer: 2000 });
+                            Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: `Belum ada data scan pada ${tanggal} (otomatis Alfa)`, showConfirmButton: false, timer: 2200 });
                         }
                         return;
                     }
@@ -6705,13 +6737,13 @@
 
         window.saveManualPresensiOnly = function () {
             if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Presensi Manual')) return;
-            const kelas = document.getElementById('jurnal-kelas')?.value;
-            const tanggal = document.getElementById('jurnal-tanggal')?.value || getLocalYmdDate();
+            const kelas = document.getElementById('presensi-kelas')?.value;
+            const tanggal = document.getElementById('presensi-tanggal')?.value || getLocalYmdDate();
             if (!kelas) {
                 Swal.fire('Pilih Kelas', 'Silakan pilih kelas terlebih dahulu.', 'warning');
                 return;
             }
-            const items = document.querySelectorAll('#pelaksanaan-jurnal .student-item');
+            const items = document.querySelectorAll('#student-list-container .student-item');
             if (!items || items.length === 0) {
                 Swal.fire('Info', 'Daftar siswa masih kosong.', 'info');
                 return;
@@ -6737,8 +6769,8 @@
                     if (res && res.success) {
                         Swal.fire({ icon: 'success', title: 'Tersimpan', text: res.message || 'Status Hadir/Sakit/Izin/Alfa diperbarui.', timer: 1800, showConfirmButton: false });
                         if (typeof window.fetchDataAnalitik === 'function') window.fetchDataAnalitik(true);
-                        if (document.getElementById('pelaksanaan-rekap')?.classList.contains('active') && typeof window.loadRekapPresensi === 'function') {
-                            window.loadRekapPresensi();
+                        if (window.appData.activePresensiTab === 'rekap' && document.getElementById('pelaksanaan-rekap')?.classList.contains('active') && typeof window.loadRekapPresensi === 'function') {
+                            window.loadRekapPresensi(true);
                         }
                     } else {
                         Swal.fire('Gagal', (res && res.message) || 'Tidak dapat menyimpan presensi.', 'error');
@@ -7138,6 +7170,10 @@
         const tanggalInput = document.getElementById('jurnal-tanggal');
         if (tanggalInput) {
             tanggalInput.value = todayLocalStr;
+        }
+        const presensiTanggalInput = document.getElementById('presensi-tanggal');
+        if (presensiTanggalInput) {
+            presensiTanggalInput.value = todayLocalStr;
         }
         const g7TanggalInput = document.getElementById('g7-tanggal');
         if (g7TanggalInput) {
@@ -15395,8 +15431,8 @@
 
     function applyJurnalChipFromQrRecord(student, statusCode, timeRecorded) {
         if (!student) return;
-        const kelasSel = document.getElementById('jurnal-kelas');
-        const menuSel = document.getElementById('jurnal-menu');
+        const kelasSel = document.getElementById('presensi-kelas');
+        const menuSel = document.getElementById('presensi-menu');
         const container = document.getElementById('student-list-container');
         if (!container) return;
 
@@ -15468,7 +15504,7 @@
         if (QR_SCANNER_STATE.attendanceInFlight) return false;
         QR_SCANNER_STATE.lastScanByStudent[cooldownKey] = now;
 
-        const targetDate = (!isKiosk ? document.getElementById('jurnal-tanggal')?.value : '') || getLocalYmdDate();
+        const targetDate = (!isKiosk ? document.getElementById('presensi-tanggal')?.value : '') || getLocalYmdDate();
 
         if (typeof google !== 'undefined' && google.script && google.script.run) {
             QR_SCANNER_STATE.attendanceInFlight = true;
@@ -15513,7 +15549,7 @@
                     if (!isKiosk && typeof window.fetchDataAnalitik === 'function') {
                         window.fetchDataAnalitik(true);
                     }
-                    if (!isKiosk && document.getElementById('pelaksanaan-rekap')?.classList.contains('active') && typeof window.loadRekapPresensi === 'function') {
+                    if (!isKiosk && window.appData.activePresensiTab === 'rekap' && document.getElementById('pelaksanaan-rekap')?.classList.contains('active') && typeof window.loadRekapPresensi === 'function') {
                         window.loadRekapPresensi(true);
                     }
                 })
@@ -15561,7 +15597,7 @@
             return false;
         }
         const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        applyJurnalChipFromQrRecord(student, 'H', timeStr.slice(0, 5));
+        if (!isKiosk) applyJurnalChipFromQrRecord(student, 'H', timeStr.slice(0, 5));
         const greetingMsg = buildQrGreetingMessage(student.nama, 'attendance');
         QR_SCANNER_STATE.scanHistory.unshift({ _localKey: localKey, nama: student.nama, kelas: student.kelas, nis: student.nis, time: timeStr });
         renderQrHistoryList();
@@ -15840,7 +15876,7 @@
         if (titleEl) {
             titleEl.textContent = m === 'student-login'
                 ? 'Scan QR Login Portal Nilai Siswa'
-                : (m === 'kiosk-attendance' ? 'Pos Absensi QR Code Siswa' : 'Scan QR Absensi Portal Guru');
+                : (m === 'kiosk-attendance' ? 'Pos Absensi QR Code Siswa' : 'Scan QR Absensi & Presensi Harian');
         }
         if (subEl) {
             subEl.textContent = m === 'student-login'

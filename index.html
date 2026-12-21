@@ -227,7 +227,7 @@
                     <span class="icon">🖨️</span> Riwayat & Cetak
                 </a>
                 <a href="#" class="nav-item" data-target="pelaksanaan-rekap">
-                    <span class="icon">📅</span> Rekap Presensi
+                    <span class="icon">📅</span> Presensi &amp; Rekap
                 </a>
                 <a href="#" class="nav-item" data-target="pelaksanaan-g7kaih">
                     <span class="icon">🌟</span> Observasi G7KAIH
@@ -474,7 +474,7 @@
                             </div>
                             <div class="dash-stat-sub" id="dash-sub-nilai">Formatif • Sumatif • PSAS</div>
                         </div>
-                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-rekap-presensi')">
+                        <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-rekap')">
                             <div class="kpi-top-row">
                                 <div class="kpi-meta-col">
                                     <h3>Presensi</h3>
@@ -953,12 +953,12 @@
                     <div id="kartu-pelajar-grid" class="idcard-grid mt-24"></div>
                 </div>
 
-                <!-- View: Jurnal Mengajar -->
+                <!-- View: Jurnal Mengajar (Murni Jurnal Materi Ajar) -->
                 <div class="view-section" id="pelaksanaan-jurnal">
                     <div class="page-header">
                         <div>
                             <h1>Jurnal Mengajar Harian</h1>
-                            <p class="subtitle">Catat aktivitas pembelajaran dan kehadiran siswa hari ini.</p>
+                            <p class="subtitle">Catat aktivitas pembelajaran harian (tanggal, kelas, jam, dan materi ajar).</p>
                         </div>
                         <button class="btn-primary" id="btn-simpan-jurnal">
                             <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1004,35 +1004,6 @@
                                     required></textarea>
                             </div>
                         </form>
-                    </div>
-
-                    <div class="jurnal-card mt-24">
-                        <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
-                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                <h3 style="margin: 0;">Presensi Siswa</h3>
-                                <button type="button" class="btn-qr-absensi" onclick="openQrScannerModal('attendance')">
-                                    📷 Scan QR Absensi
-                                </button>
-                                <button type="button" class="btn-secondary" style="padding: 5px 10px; font-size: 11.5px; flex: 0 0 auto;" onclick="loadAbsensiHarianToJurnal(true)" title="Tarik data Scan QR hari ini &amp; tandai siswa belum absen sebagai Alfa (A)">
-                                    🔄 Muat Scan QR Hari Ini
-                                </button>
-                                <button type="button" class="btn-secondary" style="padding: 5px 10px; font-size: 11.5px; flex: 0 0 auto; border-color: rgba(16,185,129,0.45); color: #10b981;" onclick="saveManualPresensiOnly()" title="Simpan perubahan status Hadir/Sakit/Izin/Alfa ke Data_Absensi tanpa wajib isi form Jurnal">
-                                    💾 Simpan Presensi (H/S/I/A)
-                                </button>
-                            </div>
-                            <div class="legend">
-                                <span class="legend-item"><span class="dot dot-h"></span> Hadir</span>
-                                <span class="legend-item"><span class="dot dot-s"></span> Sakit</span>
-                                <span class="legend-item"><span class="dot dot-i"></span> Izin</span>
-                                <span class="legend-item"><span class="dot dot-a"></span> Alpha</span>
-                            </div>
-                        </div>
-
-                        <!-- List Siswa -->
-                        <div class="student-list" id="student-list-container">
-                            <div class="empty-state">Silakan pilih kelas terlebih dahulu untuk memuat daftar siswa.
-                            </div>
-                        </div>
                     </div>
                 </div>
 
@@ -1091,14 +1062,14 @@
                     </div>
                 </div>
 
-                <!-- View: Rekap Presensi -->
+                <!-- View: Presensi & Rekap (Satu Pintu: Scan QR, Manual S/I/A, & Rekapitulasi) -->
                 <div class="view-section" id="pelaksanaan-rekap">
                     <div class="page-header">
                         <div>
-                            <h1>Rekap Presensi Siswa</h1>
-                            <p class="subtitle">Pantau tingkat kehadiran siswa berdasarkan rentang waktu tertentu.</p>
+                            <h1>Presensi &amp; Rekap Kehadiran</h1>
+                            <p class="subtitle">Satu pintu untuk Scan QR, input manual Hadir/Sakit/Izin/Alfa, dan Rekapitulasi periode.</p>
                         </div>
-                        <button class="btn-primary" id="btn-export-rekap" onclick="exportExcelRekap()">
+                        <button class="btn-primary" id="btn-export-rekap" onclick="exportExcelRekap()" style="display: none;">
                             <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4">
@@ -1108,37 +1079,99 @@
                         </button>
                     </div>
 
-                    <div class="filter-card">
-                        <div class="form-group">
-                            <label>Pilih Kelas</label>
-                            <select id="rekap-kelas" class="dynamic-kelas-select" required>
-                                <option value="" disabled selected>Pilih Kelas...</option>
-                            </select>
+                    <div class="buku-nilai-tabs">
+                        <button type="button" class="bn-tab-btn active" id="tab-presensi-harian" onclick="switchPresensiTab('harian')">
+                            ✅ Presensi Harian &amp; Scan QR
+                        </button>
+                        <button type="button" class="bn-tab-btn" id="tab-presensi-rekap" onclick="switchPresensiTab('rekap')">
+                            📊 Rekapitulasi &amp; Export
+                        </button>
+                    </div>
+
+                    <!-- Tab 1: Presensi Harian & Scan QR -->
+                    <div id="presensi-pane-harian">
+                        <div class="filter-card">
+                            <div class="form-group">
+                                <label>Tanggal</label>
+                                <input type="date" id="presensi-tanggal" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Pilih Kelas</label>
+                                <select id="presensi-kelas" class="dynamic-kelas-select" required>
+                                    <option value="" disabled selected>Pilih Kelas...</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Filter Menu (Opsional)</label>
+                                <select id="presensi-menu" class="dynamic-menu-select">
+                                    <option value="">Semua Menu</option>
+                                </select>
+                            </div>
                         </div>
-                        <div class="form-group">
-                            <label>Tanggal Awal</label>
-                            <input type="date" id="rekap-start-date" required>
-                        </div>
-                        <div class="form-group">
-                            <label>Tanggal Akhir</label>
-                            <input type="date" id="rekap-end-date" required>
-                        </div>
-                        <div class="form-group" style="justify-content: flex-end;">
-                            <button class="btn-primary" id="btn-tampilkan-rekap"
-                                style="width: 100%; justify-content: center;">Tampilkan Rekap</button>
+
+                        <div class="jurnal-card mt-24">
+                            <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <h3 style="margin: 0;">Daftar Presensi Harian</h3>
+                                    <button type="button" class="btn-qr-absensi" onclick="openQrScannerModal('attendance')">
+                                        📷 Scan QR Absensi
+                                    </button>
+                                    <button type="button" class="btn-secondary" style="padding: 5px 10px; font-size: 11.5px; flex: 0 0 auto;" onclick="loadAbsensiHarianToJurnal(true)" title="Tarik data Scan QR hari ini &amp; tandai siswa belum absen sebagai Alfa (A)">
+                                        🔄 Muat Data Hari Ini
+                                    </button>
+                                    <button type="button" class="btn-primary" style="padding: 6px 12px; font-size: 12px;" onclick="saveManualPresensiOnly()" title="Simpan perubahan status Hadir/Sakit/Izin/Alfa ke Google Sheet Data_Absensi">
+                                        💾 Simpan Presensi (H/S/I/A)
+                                    </button>
+                                </div>
+                                <div class="legend">
+                                    <span class="legend-item"><span class="dot dot-h"></span> Hadir</span>
+                                    <span class="legend-item"><span class="dot dot-s"></span> Sakit</span>
+                                    <span class="legend-item"><span class="dot dot-i"></span> Izin</span>
+                                    <span class="legend-item"><span class="dot dot-a"></span> Alpha</span>
+                                </div>
+                            </div>
+                            <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 10px;">
+                                💡 Siswa yang sudah scan QR otomatis bertanda <b>H ✓ QR</b>, sedangkan siswa yang tidak scan otomatis berstatus <b>Alfa (A)</b>. Klik <b>S</b> (Sakit), <b>I</b> (Izin), atau <b>A</b> (Alfa) untuk penyesuaian manual, lalu klik <b>Simpan Presensi</b>.
+                            </div>
+                            <div class="student-list" id="student-list-container">
+                                <div class="empty-state">Silakan pilih kelas terlebih dahulu untuk memuat daftar siswa.</div>
+                            </div>
                         </div>
                     </div>
 
-                    <div style="margin-bottom: 24px;">
-                        <div class="g7-chips">
-                            <button class="g7-chip" onclick="setRekapQuickFilter('hari-ini')">Hari Ini</button>
-                            <button class="g7-chip" onclick="setRekapQuickFilter('minggu-ini')">Minggu Ini</button>
-                            <button class="g7-chip" onclick="setRekapQuickFilter('bulan-ini')">Bulan Ini</button>
-                            <button class="g7-chip" onclick="setRekapQuickFilter('tahun-ini')">Tahun Ini</button>
+                    <!-- Tab 2: Rekapitulasi Periode -->
+                    <div id="presensi-pane-rekap" style="display: none;">
+                        <div class="filter-card">
+                            <div class="form-group">
+                                <label>Pilih Kelas</label>
+                                <select id="rekap-kelas" class="dynamic-kelas-select" required>
+                                    <option value="" disabled selected>Pilih Kelas...</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Tanggal Awal</label>
+                                <input type="date" id="rekap-start-date" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Tanggal Akhir</label>
+                                <input type="date" id="rekap-end-date" required>
+                            </div>
+                            <div class="form-group" style="justify-content: flex-end;">
+                                <button class="btn-primary" id="btn-tampilkan-rekap"
+                                    style="width: 100%; justify-content: center;">Tampilkan Rekap</button>
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="jurnal-card">
+                        <div style="margin: 12px 0 14px 0;">
+                            <div class="g7-chips">
+                                <button class="g7-chip" onclick="setRekapQuickFilter('hari-ini')">Hari Ini</button>
+                                <button class="g7-chip" onclick="setRekapQuickFilter('minggu-ini')">Minggu Ini</button>
+                                <button class="g7-chip" onclick="setRekapQuickFilter('bulan-ini')">Bulan Ini</button>
+                                <button class="g7-chip" onclick="setRekapQuickFilter('tahun-ini')">Tahun Ini</button>
+                            </div>
+                        </div>
+
+                        <div class="jurnal-card">
                         <div class="table-responsive">
                             <table class="data-table">
                                 <thead>
@@ -1175,6 +1208,7 @@
                                 <button class="btn-secondary" id="rekap-next" style="padding: 6px 12px;"
                                     disabled>Selanjutnya</button>
                             </div>
+                        </div>
                         </div>
                     </div>
                 </div>
