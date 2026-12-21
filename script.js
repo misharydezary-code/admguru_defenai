@@ -14574,9 +14574,20 @@
         const countEl = document.getElementById('kartu-selected-count');
         if (countEl) countEl.textContent = String(visibleSelected);
 
+        const sumSelEl = document.getElementById('kartu-summary-selected');
+        if (sumSelEl) sumSelEl.textContent = String(visibleSelected);
+        const sumTotEl = document.getElementById('kartu-summary-total');
+        if (sumTotEl) sumTotEl.textContent = String(visibleStudents.length);
+
+        const allChecked = visibleStudents.length > 0 && visibleSelected === visibleStudents.length;
+        const masterCb = document.getElementById('kartu-select-all-checkbox');
+        if (masterCb) {
+            masterCb.checked = allChecked;
+            masterCb.indeterminate = visibleSelected > 0 && visibleSelected < visibleStudents.length;
+        }
+
         const toggleBtn = document.getElementById('btn-kartu-toggle-all');
         if (toggleBtn) {
-            const allChecked = visibleStudents.length > 0 && visibleSelected === visibleStudents.length;
             toggleBtn.innerHTML = allChecked ? '✖️ Batal Pilih' : '☑️ Pilih Semua';
         }
     }
@@ -14594,18 +14605,20 @@
         updateKartuSelectionUI(getKartuFilteredStudents());
     };
 
-    window.toggleSelectAllKartuPelajar = function () {
+    window.toggleSelectAllKartuPelajar = function (forceState) {
         const students = getKartuFilteredStudents();
         if (!students.length) return;
         if (!(window.appData.selectedKartuKeys instanceof Set)) {
             window.appData.selectedKartuKeys = new Set();
         }
         const selectedSet = window.appData.selectedKartuKeys;
-        const allSelected = students.every(s => selectedSet.has(getKartuStudentKey(s)));
+        const shouldSelect = typeof forceState === 'boolean'
+            ? forceState
+            : !students.every(s => selectedSet.has(getKartuStudentKey(s)));
         students.forEach(s => {
             const key = getKartuStudentKey(s);
-            if (allSelected) selectedSet.delete(key);
-            else selectedSet.add(key);
+            if (shouldSelect) selectedSet.add(key);
+            else selectedSet.delete(key);
         });
         window.renderKartuPelajar();
     };
@@ -14629,9 +14642,9 @@
         const schoolLogo = String(settings['Link Logo'] || '').trim();
         const logoThumbUrl = schoolLogo ? normalizeWaliFotoUrl(schoolLogo) : '';
 
-        const summaryEl = document.getElementById('kartu-pelajar-summary');
-        if (summaryEl && summaryEl.firstElementChild) {
-            summaryEl.firstElementChild.textContent = `Menampilkan ${students.length} kartu siswa • Dimensi standar ATM 85,6 × 53,98 mm (Landscape)`;
+        const summaryTextEl = document.getElementById('kartu-summary-text');
+        if (summaryTextEl) {
+            summaryTextEl.textContent = `Dimensi ATM 85,6 × 53,98 mm (Landscape)`;
         }
 
         updateKartuSelectionUI(students);

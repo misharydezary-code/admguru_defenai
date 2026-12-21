@@ -910,7 +910,13 @@
                     </div>
 
                     <div id="kartu-pelajar-summary" style="margin-top: 10px; font-size: 11.5px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                        <span>Memuat data siswa...</span>
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <label class="idcard-select-all-pill" title="Centang atau hapus centang semua kartu yang sedang ditampilkan">
+                                <input type="checkbox" id="kartu-select-all-checkbox" onchange="toggleSelectAllKartuPelajar(this.checked)">
+                                <span>Pilih Semua Kartu (<span id="kartu-summary-selected">0</span>/<span id="kartu-summary-total">0</span>)</span>
+                            </label>
+                            <span id="kartu-summary-text">Memuat data siswa...</span>
+                        </div>
                         <span>💡 Tip cetak PDF: Pilih <b>Save as PDF</b> pada dialog Cetak, aktifkan <b>Background graphics</b>, ukuran kertas <b>A4</b>.</span>
                     </div>
 
