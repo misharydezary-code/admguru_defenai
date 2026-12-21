@@ -10,6 +10,13 @@
     }
     window.escapeHtml = escapeHtml;
 
+    function getLocalYmdDate(d) {
+        const dt = d instanceof Date ? d : new Date();
+        const z = n => String(n).padStart(2, '0');
+        return `${dt.getFullYear()}-${z(dt.getMonth() + 1)}-${z(dt.getDate())}`;
+    }
+    window.getLocalYmdDate = getLocalYmdDate;
+
     const AUTH_SESSION_KEY = 'admguru-auth-session';
     const ACTIVE_VIEW_KEY = 'admguru-active-view';
     const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
@@ -805,6 +812,20 @@
                         }
                         if (typeof window.refreshNilaiSilently === 'function') {
                             window.refreshNilaiSilently({ includeNarasi: true });
+                        }
+                    } else if (targetId === 'pelaksanaan-rekap') {
+                        const rekapKelasSel = document.getElementById('rekap-kelas');
+                        const rekapStart = document.getElementById('rekap-start-date');
+                        const rekapEnd = document.getElementById('rekap-end-date');
+                        if (rekapStart && !rekapStart.value) rekapStart.value = getLocalYmdDate();
+                        if (rekapEnd && !rekapEnd.value) rekapEnd.value = getLocalYmdDate();
+                        if (rekapKelasSel && !rekapKelasSel.value) {
+                            if (Array.from(rekapKelasSel.options || []).some(o => o.value === 'Semua Kelas')) {
+                                rekapKelasSel.value = 'Semua Kelas';
+                            }
+                        }
+                        if (typeof window.loadRekapPresensi === 'function' && rekapKelasSel?.value) {
+                            window.loadRekapPresensi();
                         }
                     } else if (targetId === 'pelaksanaan-kartu') {
                         if (typeof window.initKartuPelajarView === 'function') {
@@ -6613,7 +6634,7 @@
 
         window.loadAbsensiHarianToJurnal = function (showFeedback) {
             const kelas = document.getElementById('jurnal-kelas')?.value;
-            const tanggal = document.getElementById('jurnal-tanggal')?.value || new Date().toISOString().slice(0, 10);
+            const tanggal = document.getElementById('jurnal-tanggal')?.value || getLocalYmdDate();
             const container = document.getElementById('student-list-container');
             if (!kelas || !container) {
                 if (showFeedback) Swal.fire('Info', 'Pilih kelas terlebih dahulu untuk menyinkronkan data Scan QR.', 'info');
@@ -6678,7 +6699,7 @@
         window.saveManualPresensiOnly = function () {
             if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Presensi Manual')) return;
             const kelas = document.getElementById('jurnal-kelas')?.value;
-            const tanggal = document.getElementById('jurnal-tanggal')?.value || new Date().toISOString().slice(0, 10);
+            const tanggal = document.getElementById('jurnal-tanggal')?.value || getLocalYmdDate();
             if (!kelas) {
                 Swal.fire('Pilih Kelas', 'Silakan pilih kelas terlebih dahulu.', 'warning');
                 return;
@@ -6708,6 +6729,10 @@
                 .withSuccessHandler(res => {
                     if (res && res.success) {
                         Swal.fire({ icon: 'success', title: 'Tersimpan', text: res.message || 'Status Hadir/Sakit/Izin/Alfa diperbarui.', timer: 1800, showConfirmButton: false });
+                        if (typeof window.fetchDataAnalitik === 'function') window.fetchDataAnalitik(true);
+                        if (document.getElementById('pelaksanaan-rekap')?.classList.contains('active') && typeof window.loadRekapPresensi === 'function') {
+                            window.loadRekapPresensi();
+                        }
                     } else {
                         Swal.fire('Gagal', (res && res.message) || 'Tidak dapat menyimpan presensi.', 'error');
                     }
@@ -7101,15 +7126,20 @@
             if (kelas) renderNilaiStudents(kelas);
         });
 
-        // Set default tanggal hari ini
+        // Set default tanggal hari ini (waktu lokal perangkat agar sinkron dengan scan & rekap)
+        const todayLocalStr = getLocalYmdDate();
         const tanggalInput = document.getElementById('jurnal-tanggal');
         if (tanggalInput) {
-            tanggalInput.valueAsDate = new Date();
+            tanggalInput.value = todayLocalStr;
         }
         const g7TanggalInput = document.getElementById('g7-tanggal');
         if (g7TanggalInput) {
-            g7TanggalInput.valueAsDate = new Date();
+            g7TanggalInput.value = todayLocalStr;
         }
+        const rekapStartInit = document.getElementById('rekap-start-date');
+        const rekapEndInit = document.getElementById('rekap-end-date');
+        if (rekapStartInit && !rekapStartInit.value) rekapStartInit.value = todayLocalStr;
+        if (rekapEndInit && !rekapEndInit.value) rekapEndInit.value = todayLocalStr;
 
         // Event listener simpan pengaturan
         const btnSimpanPengaturan = document.getElementById('btn-simpan-pengaturan');
@@ -7733,53 +7763,65 @@
                 startDateInput.value = formatYMD(start);
                 endDateInput.value = formatYMD(end);
             }
+            if (typeof window.loadRekapPresensi === 'function' && document.getElementById('rekap-kelas')?.value) {
+                window.loadRekapPresensi();
+            }
         };
+
+        window.loadRekapPresensi = function (silentWarn) {
+            const kelas = document.getElementById('rekap-kelas')?.value;
+            const startDate = document.getElementById('rekap-start-date')?.value;
+            const endDate = document.getElementById('rekap-end-date')?.value;
+
+            if (!kelas || !startDate || !endDate) {
+                if (!silentWarn) Swal.fire('Peringatan', 'Harap lengkapi pilihan kelas dan rentang tanggal.', 'warning');
+                return;
+            }
+
+            if (new Date(startDate) > new Date(endDate)) {
+                if (!silentWarn) Swal.fire('Peringatan', 'Tanggal awal tidak boleh melebihi tanggal akhir.', 'warning');
+                return;
+            }
+
+            const tbody = document.getElementById('rekap-table-body');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 24px;">Memuat data presensi...</td></tr>';
+
+            if (typeof google !== 'undefined' && google.script) {
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res && res.success) {
+                            renderTableRekap(res.data);
+                        } else {
+                            if (!silentWarn) Swal.fire('Gagal', (res && res.message) || 'Gagal memuat rekap.', 'error');
+                            if (tbody) tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 24px; color:var(--text-muted);">Gagal memuat data.</td></tr>';
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        if (!silentWarn) Swal.fire('Error', (err && err.message) || err, 'error');
+                        if (tbody) tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 24px; color:var(--text-muted);">Gagal memuat data.</td></tr>';
+                    })
+                    .getRekapAbsensi(kelas, startDate, endDate, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
+            } else {
+                setTimeout(() => {
+                    const mockData = [
+                        { nis: '12345', nama: 'Siswa A', kelas: kelas === 'Semua Kelas' ? 'X 1' : kelas, H: 5, S: 1, I: 0, A: 0 },
+                        { nis: '12346', nama: 'Siswa B', kelas: kelas === 'Semua Kelas' ? 'X 1' : kelas, H: 6, S: 0, I: 0, A: 0 }
+                    ];
+                    renderTableRekap(mockData);
+                }, 300);
+            }
+        };
+
+        document.getElementById('rekap-kelas')?.addEventListener('change', () => {
+            if (document.getElementById('rekap-kelas')?.value && document.getElementById('rekap-start-date')?.value && document.getElementById('rekap-end-date')?.value) {
+                window.loadRekapPresensi(true);
+            }
+        });
 
         const btnTampilkanRekap = document.getElementById('btn-tampilkan-rekap');
         if (btnTampilkanRekap) {
             btnTampilkanRekap.addEventListener('click', () => {
-                const kelas = document.getElementById('rekap-kelas').value;
-                const startDate = document.getElementById('rekap-start-date').value;
-                const endDate = document.getElementById('rekap-end-date').value;
-
-                if (!kelas || !startDate || !endDate) {
-                    Swal.fire('Peringatan', 'Harap lengkapi pilihan kelas dan rentang tanggal.', 'warning');
-                    return;
-                }
-
-                if (new Date(startDate) > new Date(endDate)) {
-                    Swal.fire('Peringatan', 'Tanggal awal tidak boleh melebihi tanggal akhir.', 'warning');
-                    return;
-                }
-
-                const tbody = document.getElementById('rekap-table-body');
-                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px;">Memuat data...</td></tr>';
-
-                if (typeof google !== 'undefined' && google.script) {
-                    google.script.run
-                        .withSuccessHandler(res => {
-                            if (res.success) {
-                                renderTableRekap(res.data);
-                            } else {
-                                Swal.fire('Gagal', res.message, 'error');
-                                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px; color:var(--text-muted);">Gagal memuat data.</td></tr>';
-                            }
-                        })
-                        .withFailureHandler(err => {
-                            Swal.fire('Error', err.message, 'error');
-                            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 24px; color:var(--text-muted);">Gagal memuat data.</td></tr>';
-                        })
-                        .getRekapAbsensi(kelas, startDate, endDate, typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null);
-                } else {
-                    // Mock data
-                    setTimeout(() => {
-                        const mockData = [
-                            { nis: '12345', nama: 'Siswa A', H: 5, S: 1, I: 0, A: 0 },
-                            { nis: '12346', nama: 'Siswa B', H: 6, S: 0, I: 0, A: 0 },
-                        ];
-                        renderTableRekap(mockData);
-                    }, 500);
-                }
+                window.loadRekapPresensi(false);
             });
         }
 
@@ -15420,7 +15462,7 @@
         if (QR_SCANNER_STATE.attendanceInFlight) return false;
         QR_SCANNER_STATE.lastScanByStudent[cooldownKey] = now;
 
-        const targetDate = (!isKiosk ? document.getElementById('jurnal-tanggal')?.value : '') || new Date().toISOString().slice(0, 10);
+        const targetDate = (!isKiosk ? document.getElementById('jurnal-tanggal')?.value : '') || getLocalYmdDate();
 
         if (typeof google !== 'undefined' && google.script && google.script.run) {
             QR_SCANNER_STATE.attendanceInFlight = true;
@@ -15462,6 +15504,12 @@
                     showQrBanner(false, `${stu.nama} (${stu.kelas || '-'}) — HADIR`, `🔊 "${greetingMsg}"`);
                     playQrBeepSound(false);
                     setTimeout(() => speakQrGreeting(greetingMsg), 160);
+                    if (!isKiosk && typeof window.fetchDataAnalitik === 'function') {
+                        window.fetchDataAnalitik(true);
+                    }
+                    if (!isKiosk && document.getElementById('pelaksanaan-rekap')?.classList.contains('active') && typeof window.loadRekapPresensi === 'function') {
+                        window.loadRekapPresensi(true);
+                    }
                 })
                 .withFailureHandler(err => {
                     QR_SCANNER_STATE.attendanceInFlight = false;
