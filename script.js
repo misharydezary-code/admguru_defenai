@@ -4459,18 +4459,27 @@
             const parsedSiswa = [];
             const uniqueKelas = new Set();
 
+            // Deteksi opsional jika ada kolom header NISN / Foto secara eksplisit
+            const colIdxNisn = Array.isArray(headers) ? headers.findIndex(h => String(h || '').trim().toLowerCase() === 'nisn') : -1;
+            const colIdxFoto = Array.isArray(headers) ? headers.findIndex(h => /foto/i.test(String(h || '').trim())) : -1;
+            const isUrlLink = (val) => /^(https?:\/\/|www\.)/i.test(val) || /googleusercontent\.com|drive\.google\.com|blogspot\.com/i.test(val);
+
             rows.forEach(row => {
-                // Asumsi urutan kolom: Kelas(0), NIS(1), Nama(2), L/P(3), Menu(4), Prestasi(5 opsional), NISN(6 opsional)
+                // Asumsi urutan kolom: Kelas(0), NIS(1), Nama(2), L/P(3), Menu(4), Prestasi(5 opsional), NISN/Foto(6 opsional)
                 const kelas = row[0] ? row[0].toString().trim() : '';
                 const nis = row[1] ? row[1].toString().trim() : '';
                 const nama = row[2] ? row[2].toString().trim() : '';
                 const jk = row[3] ? row[3].toString().trim() : '';
                 const menu = row[4] ? row[4].toString().trim() : '';
                 const prestasi = row[5] ? row[5].toString().trim() : '';
-                const nisn = row[6] ? row[6].toString().trim() : '';
+                const rawCol6 = row[6] ? row[6].toString().trim() : '';
+                const rawExplicitNisn = (colIdxNisn >= 0 && row[colIdxNisn] !== undefined) ? String(row[colIdxNisn] || '').trim() : rawCol6;
+                const nisn = isUrlLink(rawExplicitNisn) ? '' : rawExplicitNisn;
+                const rawExplicitFoto = (colIdxFoto >= 0 && row[colIdxFoto] !== undefined) ? String(row[colIdxFoto] || '').trim() : '';
+                const foto = rawExplicitFoto || (isUrlLink(rawCol6) ? rawCol6 : '');
 
                 if (kelas && nama) {
-                    parsedSiswa.push({ kelas, nis, nama, jk, menu, prestasi, nisn });
+                    parsedSiswa.push({ kelas, nis, nama, jk, menu, prestasi, nisn, foto });
                     uniqueKelas.add(kelas);
                 }
             });
@@ -14647,8 +14656,14 @@
         grid.innerHTML = students.map(s => {
             const key = getKartuStudentKey(s);
             const isSelected = selectedSet.has(key);
+            const rawNisn = String(s.nisn || '').trim();
+            const isNisnUrl = /^(https?:\/\/|www\.)/i.test(rawNisn) || /googleusercontent\.com|drive\.google\.com|blogspot\.com/i.test(rawNisn);
+            const safeNisn = isNisnUrl ? '' : rawNisn;
+
             const profilRec = typeof findWaliProfilRecord === 'function' ? findWaliProfilRecord(s.nis, s.nama, s.kelas) : null;
-            const rawFoto = (profilRec && typeof getWaliPhotoFromRecord === 'function' ? getWaliPhotoFromRecord(profilRec) : '') || String(s.foto || '').trim();
+            const rawFoto = (profilRec && typeof getWaliPhotoFromRecord === 'function' ? getWaliPhotoFromRecord(profilRec) : '')
+                || String(s.foto || '').trim()
+                || (isNisnUrl ? rawNisn : '');
             const fotoUrl = rawFoto && typeof normalizeWaliFotoUrl === 'function' ? normalizeWaliFotoUrl(rawFoto) : rawFoto;
             const qrPayload = window.buildStudentQrPayload(s);
             const qrSvg = generateStudentQrSvg(qrPayload);
@@ -14678,7 +14693,7 @@
                                 </tr>
                                 <tr>
                                     <td class="idcard-meta-label">NISN</td>
-                                    <td class="idcard-meta-val">: ${escapeHtml(s.nisn || '-')}</td>
+                                    <td class="idcard-meta-val">: ${escapeHtml(safeNisn || '-')}</td>
                                 </tr>
                                 <tr>
                                     <td class="idcard-meta-label">Berlaku</td>
