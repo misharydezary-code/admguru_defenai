@@ -15045,7 +15045,7 @@
         setTimeout(() => speakQrGreeting(sampleMsg), 150);
     };
 
-    function showQrBanner(isError, titleText, subText) {
+    function showQrBanner(isError, titleText, subText, actionHtml) {
         const box = document.getElementById('qr-last-result');
         if (!box) return;
         box.className = `qr-last-result ${isError ? 'is-error' : ''}`;
@@ -15055,6 +15055,7 @@
             <div style="min-width: 0; flex: 1;">
                 <div style="font-size: 13px; font-weight: 700; color: ${isError ? '#ef4444' : '#047857'};">${escapeHtml(titleText)}</div>
                 <div style="font-size: 11.5px; color: var(--text-main); margin-top: 2px;">${escapeHtml(subText || '')}</div>
+                ${actionHtml ? `<div style="margin-top: 7px; display: flex; gap: 6px; flex-wrap: wrap;">${actionHtml}</div>` : ''}
             </div>
         `;
     }
@@ -15352,9 +15353,8 @@
             if (!QR_SCANNER_STATE.html5Qr) {
                 QR_SCANNER_STATE.html5Qr = new Html5Qrcode(regionId);
             }
-            const cams = await populateQrCameras();
             const selVal = document.getElementById('qr-camera-select')?.value;
-            const cameraConfig = (cams.length > 0 && selVal) ? selVal : { facingMode: 'environment' };
+            const cameraConfig = selVal ? selVal : { facingMode: 'environment' };
             await QR_SCANNER_STATE.html5Qr.start(
                 cameraConfig,
                 { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.333 },
@@ -15363,11 +15363,22 @@
             );
             QR_SCANNER_STATE.isScanning = true;
             if (btn) btn.innerHTML = '⏹️ Matikan Kamera';
+            populateQrCameras();
         } catch (err) {
             QR_SCANNER_STATE.isScanning = false;
             if (btn) btn.innerHTML = '▶️ Coba Lagi Kamera';
             const msg = String((err && err.message) || err || '');
-            showQrBanner(true, 'Kamera Tidak Dapat Diakses', `${msg ? msg + '. ' : ''}Anda tetap dapat memakai "🖼️ Scan dari Foto" atau USB Barcode Scanner.`);
+            let inIframe = false;
+            try { inIframe = window.self !== window.top; } catch (_e) { inIframe = true; }
+            const isPermDenied = /NotAllowedError|Permission|denied|izin/i.test(msg);
+            const directUrl = window.location.href;
+            const helpActions = (inIframe && isPermDenied)
+                ? `<a href="${escapeHtml(directUrl)}" target="_blank" rel="noopener noreferrer" class="btn-primary" style="text-decoration:none; padding:5px 10px; font-size:11.5px;">🔗 Buka di Tab Penuh (Kamera Langsung)</a>`
+                : '';
+            const extraHint = (inIframe && isPermDenied)
+                ? 'Halaman Blog/iframe belum memiliki izin kamera. Klik "Buka di Tab Penuh" untuk memakai kamera langsung, atau gunakan "🖼️ Scan dari Foto" / USB Scanner.'
+                : `${msg ? msg + '. ' : ''}Izinkan kamera pada browser atau gunakan "🖼️ Scan dari Foto" / USB Barcode Scanner.`;
+            showQrBanner(true, 'Kamera Tidak Dapat Diakses', extraHint, helpActions);
         }
     };
 
@@ -15443,16 +15454,14 @@
         updateQrAbsensiCounterUI();
         if (modal) modal.classList.add('active');
 
-        // Warm-up daftar suara browser setelah user gesture klik tombol Scan
+        // Warm-up daftar suara & mulai kamera langsung pada user gesture klik
         try {
             if (window.speechSynthesis && window.speechSynthesis.getVoices) {
                 window.speechSynthesis.getVoices();
             }
         } catch (_e) {}
 
-        setTimeout(() => {
-            window.startQrCamera();
-        }, 180);
+        window.startQrCamera();
     };
 
     window.closeQrScannerModal = function () {
