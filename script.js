@@ -105,6 +105,11 @@
             localStorage.setItem('admguru-theme', isLight ? 'light' : 'dark');
         } catch (_e) {}
         syncThemeToggleUI();
+        if (window.appData && Array.isArray(window.appData.currentRekap) && window.appData.currentRekap.length > 0
+            && document.getElementById('pelaksanaan-rekap')?.classList.contains('active')
+            && typeof window.renderRekapStatsAndWA === 'function') {
+            window.renderRekapStatsAndWA(window.appData.currentRekap);
+        }
     }
 
     const VIEW_HEADER_META = {
@@ -166,6 +171,11 @@
             document.body.classList.add('light-mode');
         }
         syncThemeToggleUI();
+        if (window.appData && Array.isArray(window.appData.currentRekap) && window.appData.currentRekap.length > 0
+            && document.getElementById('pelaksanaan-rekap')?.classList.contains('active')
+            && typeof window.renderRekapStatsAndWA === 'function') {
+            window.renderRekapStatsAndWA(window.appData.currentRekap);
+        }
         updateTopbarTitle('dashboard');
     });
 
@@ -7884,7 +7894,14 @@
                 document.getElementById('rekap-pages').textContent = 'Halaman 1 dari 1';
                 document.getElementById('rekap-prev').disabled = true;
                 document.getElementById('rekap-next').disabled = true;
+                if (typeof window.renderRekapStatsAndWA === 'function') {
+                    window.renderRekapStatsAndWA([]);
+                }
                 return;
+            }
+
+            if (data && typeof window.renderRekapStatsAndWA === 'function') {
+                window.renderRekapStatsAndWA(currentData);
             }
 
             const limit = 10;
@@ -7932,6 +7949,374 @@
             document.getElementById('rekap-prev').disabled = window.appData.rekapPage <= 1;
             document.getElementById('rekap-next').disabled = window.appData.rekapPage >= totalPages;
         }
+
+        function sortKelasRekapLabel(a, b) {
+            const romanMap = { X: 10, XI: 11, XII: 12 };
+            const parseK = (v) => {
+                const parts = String(v || '').trim().split(/\s+/);
+                const lvl = romanMap[String(parts[0] || '').toUpperCase()] || 99;
+                const num = parseInt(parts.slice(1).join(' '), 10);
+                return { lvl, num: isNaN(num) ? 999 : num, raw: String(v || '') };
+            };
+            const pa = parseK(a), pb = parseK(b);
+            if (pa.lvl !== pb.lvl) return pa.lvl - pb.lvl;
+            if (pa.num !== pb.num) return pa.num - pb.num;
+            return pa.raw.localeCompare(pb.raw, 'id', { numeric: true });
+        }
+
+        function groupRekapDataByClass(rows) {
+            const groups = {};
+            (rows || []).forEach(r => {
+                const kls = String(r.kelas || '-').trim() || '-';
+                if (!groups[kls]) {
+                    groups[kls] = {
+                        kelas: kls,
+                        students: [],
+                        H: 0, S: 0, I: 0, A: 0,
+                        listH: [], listS: [], listI: [], listA: []
+                    };
+                }
+                const g = groups[kls];
+                const h = Number(r.H || 0), s = Number(r.S || 0), i = Number(r.I || 0), a = Number(r.A || 0);
+                g.students.push(r);
+                g.H += h; g.S += s; g.I += i; g.A += a;
+                if (h > 0) g.listH.push({ nama: r.nama, count: h });
+                if (s > 0) g.listS.push({ nama: r.nama, count: s });
+                if (i > 0) g.listI.push({ nama: r.nama, count: i });
+                if (a > 0) g.listA.push({ nama: r.nama, count: a });
+            });
+            return Object.keys(groups).sort(sortKelasRekapLabel).map(k => {
+                const g = groups[k];
+                const sortNm = (x, y) => String(x.nama || '').localeCompare(String(y.nama || ''), 'id');
+                g.listH.sort(sortNm); g.listS.sort(sortNm); g.listI.sort(sortNm); g.listA.sort(sortNm);
+                return g;
+            });
+        }
+
+        function renderRekapStatsAndWA(rows) {
+            const statsCard = document.getElementById('rekap-stats-card');
+            const waCard = document.getElementById('rekap-wa-card');
+            const kpisEl = document.getElementById('rekap-stats-kpis');
+            const waListEl = document.getElementById('rekap-wa-class-list');
+            const periodLabelEl = document.getElementById('rekap-stats-period-label');
+            const distTitleEl = document.getElementById('rekap-distribusi-chart-title');
+
+            const list = Array.isArray(rows) ? rows : [];
+            if (list.length === 0) {
+                if (statsCard) statsCard.style.display = 'none';
+                if (waCard) waCard.style.display = 'none';
+                if (window.appData.rekapKategoriChart) { window.appData.rekapKategoriChart.destroy(); window.appData.rekapKategoriChart = null; }
+                if (window.appData.rekapDistribusiChart) { window.appData.rekapDistribusiChart.destroy(); window.appData.rekapDistribusiChart = null; }
+                return;
+            }
+
+            if (statsCard) statsCard.style.display = 'block';
+            if (waCard) waCard.style.display = 'block';
+
+            let totH = 0, totS = 0, totI = 0, totA = 0;
+            list.forEach(r => {
+                totH += Number(r.H || 0);
+                totS += Number(r.S || 0);
+                totI += Number(r.I || 0);
+                totA += Number(r.A || 0);
+            });
+            const totAll = totH + totS + totI + totA;
+            const pct = (v) => totAll > 0 ? Math.round((v / totAll) * 100) : 0;
+
+            const kelasFilter = document.getElementById('rekap-kelas')?.value || 'Semua Kelas';
+            const startDate = document.getElementById('rekap-start-date')?.value || '';
+            const endDate = document.getElementById('rekap-end-date')?.value || '';
+            const fmtD = (ymd) => {
+                const p = String(ymd || '').split('-');
+                return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : (ymd || '-');
+            };
+            const dateDesc = startDate && endDate
+                ? (startDate === endDate ? fmtD(startDate) : `${fmtD(startDate)} s.d. ${fmtD(endDate)}`)
+                : '-';
+            const classGroups = groupRekapDataByClass(list);
+
+            if (periodLabelEl) {
+                periodLabelEl.textContent = `Filter: ${kelasFilter} • ${dateDesc} • ${list.length} siswa (${classGroups.length} kelas)`;
+            }
+
+            if (kpisEl) {
+                kpisEl.innerHTML = `
+                    <div class="rekap-stat-pill">
+                        <span class="rsp-label">Total Catatan Masuk</span>
+                        <span class="rsp-value">${totAll}</span>
+                        <span class="rsp-sub">${list.length} siswa • ${classGroups.length} kelas</span>
+                    </div>
+                    <div class="rekap-stat-pill" style="border-color: rgba(16,185,129,0.35);">
+                        <span class="rsp-label" style="color:#10b981;">Hadir (H)</span>
+                        <span class="rsp-value" style="color:#10b981;">${totH}</span>
+                        <span class="rsp-sub">${pct(totH)}% dari total</span>
+                    </div>
+                    <div class="rekap-stat-pill" style="border-color: rgba(245,158,11,0.35);">
+                        <span class="rsp-label" style="color:#f59e0b;">Sakit (S)</span>
+                        <span class="rsp-value" style="color:#f59e0b;">${totS}</span>
+                        <span class="rsp-sub">${pct(totS)}% dari total</span>
+                    </div>
+                    <div class="rekap-stat-pill" style="border-color: rgba(59,130,246,0.35);">
+                        <span class="rsp-label" style="color:#3b82f6;">Izin (I)</span>
+                        <span class="rsp-value" style="color:#3b82f6;">${totI}</span>
+                        <span class="rsp-sub">${pct(totI)}% dari total</span>
+                    </div>
+                    <div class="rekap-stat-pill" style="border-color: rgba(239,68,68,0.35);">
+                        <span class="rsp-label" style="color:#ef4444;">Alfa (A)</span>
+                        <span class="rsp-value" style="color:#ef4444;">${totA}</span>
+                        <span class="rsp-sub">${pct(totA)}% dari total</span>
+                    </div>
+                `;
+            }
+
+            // Render Grafik Chart.js
+            if (typeof Chart !== 'undefined') {
+                const isLight = document.body.classList.contains('light-mode');
+                const tickColor = isLight ? '#475569' : '#cbd5e1';
+                const gridColor = isLight ? 'rgba(148,163,184,0.2)' : 'rgba(148,163,184,0.14)';
+
+                const katCanvas = document.getElementById('rekap-kategori-chart');
+                if (katCanvas) {
+                    if (window.appData.rekapKategoriChart) {
+                        window.appData.rekapKategoriChart.destroy();
+                        window.appData.rekapKategoriChart = null;
+                    }
+                    window.appData.rekapKategoriChart = new Chart(katCanvas.getContext('2d'), {
+                        type: 'bar',
+                        data: {
+                            labels: ['Hadir (H)', 'Sakit (S)', 'Izin (I)', 'Alfa (A)'],
+                            datasets: [{
+                                label: 'Jumlah Presensi',
+                                data: [totH, totS, totI, totA],
+                                backgroundColor: [
+                                    'rgba(16, 185, 129, 0.85)',
+                                    'rgba(245, 158, 11, 0.85)',
+                                    'rgba(59, 130, 246, 0.85)',
+                                    'rgba(239, 68, 68, 0.85)'
+                                ],
+                                borderRadius: 6,
+                                maxBarThickness: 54
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: { legend: { display: false } },
+                            scales: {
+                                x: { ticks: { color: tickColor }, grid: { display: false } },
+                                y: { beginAtZero: true, ticks: { color: tickColor, precision: 0 }, grid: { color: gridColor } }
+                            }
+                        }
+                    });
+                }
+
+                const distCanvas = document.getElementById('rekap-distribusi-chart');
+                if (distCanvas) {
+                    if (window.appData.rekapDistribusiChart) {
+                        window.appData.rekapDistribusiChart.destroy();
+                        window.appData.rekapDistribusiChart = null;
+                    }
+                    if (classGroups.length > 1) {
+                        if (distTitleEl) distTitleEl.textContent = 'Sebaran Kategori Kehadiran per Kelas';
+                        window.appData.rekapDistribusiChart = new Chart(distCanvas.getContext('2d'), {
+                            type: 'bar',
+                            data: {
+                                labels: classGroups.map(g => g.kelas),
+                                datasets: [
+                                    { label: 'Hadir', data: classGroups.map(g => g.H), backgroundColor: 'rgba(16, 185, 129, 0.85)', borderRadius: 4 },
+                                    { label: 'Sakit', data: classGroups.map(g => g.S), backgroundColor: 'rgba(245, 158, 11, 0.85)', borderRadius: 4 },
+                                    { label: 'Izin', data: classGroups.map(g => g.I), backgroundColor: 'rgba(59, 130, 246, 0.85)', borderRadius: 4 },
+                                    { label: 'Alfa', data: classGroups.map(g => g.A), backgroundColor: 'rgba(239, 68, 68, 0.85)', borderRadius: 4 }
+                                ]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                plugins: {
+                                    legend: { position: 'bottom', labels: { color: tickColor, boxWidth: 11, font: { size: 11 } } }
+                                },
+                                scales: {
+                                    x: { stacked: true, ticks: { color: tickColor }, grid: { display: false } },
+                                    y: { stacked: true, beginAtZero: true, ticks: { color: tickColor, precision: 0 }, grid: { color: gridColor } }
+                                }
+                            }
+                        });
+                    } else {
+                        if (distTitleEl) distTitleEl.textContent = `Proporsi Kehadiran (${classGroups[0]?.kelas || '-'})`;
+                        window.appData.rekapDistribusiChart = new Chart(distCanvas.getContext('2d'), {
+                            type: 'doughnut',
+                            data: {
+                                labels: ['Hadir', 'Sakit', 'Izin', 'Alfa'],
+                                datasets: [{
+                                    data: [totH, totS, totI, totA],
+                                    backgroundColor: ['#10b981', '#f59e0b', '#3b82f6', '#ef4444'],
+                                    borderWidth: 0
+                                }]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                cutout: '58%',
+                                plugins: {
+                                    legend: { position: 'right', labels: { color: tickColor, boxWidth: 12, font: { size: 11.5 } } }
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+
+            // Render kartu Salin Laporan WA per Kelas
+            if (waListEl) {
+                waListEl.innerHTML = classGroups.map(g => {
+                    const totG = g.H + g.S + g.I + g.A;
+                    const pH = totG > 0 ? Math.round((g.H / totG) * 100) : 0;
+                    const kAttr = escapeHtml(g.kelas);
+                    return `
+                        <div class="rekap-wa-class-card" data-wa-kelas="${kAttr}">
+                            <div class="rekap-wa-class-head">
+                                <span class="rekap-wa-class-title">🏫 Kelas ${kAttr}</span>
+                                <span class="rekap-wa-class-summary">${g.students.length} siswa • Hadir ${pH}%</span>
+                            </div>
+                            <div class="rekap-wa-actions">
+                                <button type="button" class="btn-wa-copy btn-wa-all" onclick="copyClassRekapWa('${kAttr}', 'ALL')" title="Salin laporan lengkap H/S/I/A kelas ${kAttr}">
+                                    📋 Lengkap
+                                </button>
+                                <button type="button" class="btn-wa-copy btn-wa-h ${g.listH.length === 0 ? 'is-zero' : ''}" onclick="copyClassRekapWa('${kAttr}', 'H')">
+                                    ✅ Hadir (${g.listH.length})
+                                </button>
+                                <button type="button" class="btn-wa-copy btn-wa-s ${g.listS.length === 0 ? 'is-zero' : ''}" onclick="copyClassRekapWa('${kAttr}', 'S')">
+                                    🤒 Sakit (${g.listS.length})
+                                </button>
+                                <button type="button" class="btn-wa-copy btn-wa-i ${g.listI.length === 0 ? 'is-zero' : ''}" onclick="copyClassRekapWa('${kAttr}', 'I')">
+                                    📝 Izin (${g.listI.length})
+                                </button>
+                                <button type="button" class="btn-wa-copy btn-wa-a ${g.listA.length === 0 ? 'is-zero' : ''}" onclick="copyClassRekapWa('${kAttr}', 'A')">
+                                    ❌ Alfa (${g.listA.length})
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+        window.renderRekapStatsAndWA = renderRekapStatsAndWA;
+
+        function copyTextToClipboard(text, toastTitle) {
+            const onSuccess = () => {
+                Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: toastTitle || 'Laporan WA disalin!', showConfirmButton: false, timer: 2200 });
+            };
+            const fallbackCopy = () => {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.left = '-9999px';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    const ok = document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    if (ok) { onSuccess(); return true; }
+                } catch (_e) {}
+                Swal.fire('Gagal Menyalin', 'Browser memblokir akses clipboard.', 'warning');
+                return false;
+            };
+            if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(text).then(onSuccess).catch(() => fallbackCopy());
+            } else {
+                fallbackCopy();
+            }
+        }
+
+        function buildClassRekapWaText(group, category) {
+            const p = window.appData.pengaturan || {};
+            const sekolah = p['Nama Sekolah'] || 'Sekolah';
+            const startDate = document.getElementById('rekap-start-date')?.value || '';
+            const endDate = document.getElementById('rekap-end-date')?.value || '';
+            const fmtD = (ymd) => {
+                const parts = String(ymd || '').split('-');
+                return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : (ymd || '-');
+            };
+            const isSingleDay = Boolean(startDate && endDate && startDate === endDate);
+            const dateLine = startDate && endDate
+                ? (isSingleDay ? `Tanggal : ${fmtD(startDate)}` : `Periode : ${fmtD(startDate)} s.d. ${fmtD(endDate)}`)
+                : 'Periode : -';
+            const formatList = (items) => {
+                if (!items || items.length === 0) return '_(Tidak ada siswa)_';
+                return items.map((it, idx) => {
+                    const suffix = (!isSingleDay && it.count > 1) ? ` (${it.count}x)` : '';
+                    return `${idx + 1}. ${it.nama}${suffix}`;
+                }).join('\n');
+            };
+
+            const catMeta = {
+                H: { title: 'HADIR', emoji: '✅', items: group.listH },
+                S: { title: 'SAKIT', emoji: '🤒', items: group.listS },
+                I: { title: 'IZIN', emoji: '📝', items: group.listI },
+                A: { title: 'ALFA', emoji: '❌', items: group.listA }
+            };
+
+            if (catMeta[category]) {
+                const meta = catMeta[category];
+                return [
+                    `*LAPORAN PRESENSI (${meta.title}) - KELAS ${group.kelas}*`,
+                    sekolah,
+                    dateLine,
+                    `Jumlah ${meta.title} : ${meta.items.length} siswa`,
+                    '',
+                    `${meta.emoji} *Daftar Siswa ${meta.title}:*`,
+                    formatList(meta.items)
+                ].join('\n');
+            }
+
+            const totG = group.H + group.S + group.I + group.A;
+            const pH = totG > 0 ? Math.round((group.H / totG) * 100) : 0;
+            return [
+                `*LAPORAN PRESENSI LENGKAP - KELAS ${group.kelas}*`,
+                sekolah,
+                dateLine,
+                `Ringkasan : ${group.students.length} siswa | H: ${group.H} | S: ${group.S} | I: ${group.I} | A: ${group.A} (${pH}% Hadir)`,
+                '',
+                `✅ *HADIR (${group.listH.length})*`,
+                formatList(group.listH),
+                '',
+                `🤒 *SAKIT (${group.listS.length})*`,
+                formatList(group.listS),
+                '',
+                `📝 *IZIN (${group.listI.length})*`,
+                formatList(group.listI),
+                '',
+                `❌ *ALFA (${group.listA.length})*`,
+                formatList(group.listA)
+            ].join('\n');
+        }
+        window.buildClassRekapWaText = buildClassRekapWaText;
+
+        window.copyClassRekapWa = function (kelas, category) {
+            const currentData = window.appData.currentRekap || [];
+            const groups = groupRekapDataByClass(currentData);
+            const target = groups.find(g => g.kelas === kelas);
+            if (!target) {
+                Swal.fire('Info', `Data rekap untuk kelas ${kelas} tidak ditemukan.`, 'info');
+                return;
+            }
+            const catCode = String(category || 'ALL').toUpperCase();
+            const text = buildClassRekapWaText(target, catCode);
+            const labelMap = { ALL: 'Lengkap', H: 'Hadir', S: 'Sakit', I: 'Izin', A: 'Alfa' };
+            copyTextToClipboard(text, `WA ${labelMap[catCode] || catCode} Kelas ${kelas} disalin!`);
+        };
+
+        window.copyAllRekapWaReport = function () {
+            const currentData = window.appData.currentRekap || [];
+            if (currentData.length === 0) {
+                Swal.fire('Info', 'Belum ada data rekap presensi untuk disalin.', 'info');
+                return;
+            }
+            const groups = groupRekapDataByClass(currentData);
+            const fullText = groups.map(g => buildClassRekapWaText(g, 'ALL')).join('\n\n────────────────────────\n\n');
+            copyTextToClipboard(fullText, `Laporan WA seluruh (${groups.length} kelas) disalin!`);
+        };
 
         const btnRekapPrev = document.getElementById('rekap-prev');
         const btnRekapNext = document.getElementById('rekap-next');

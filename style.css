@@ -5539,3 +5539,163 @@
         box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
         background: rgba(16, 185, 129, 0.08);
     }
+
+    /* Statistik & Laporan WA Rekap Presensi */
+    .rekap-stats-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+
+    .rekap-stat-pill {
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    .rekap-stat-pill .rsp-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+    }
+
+    .rekap-stat-pill .rsp-value {
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: var(--text-main);
+    }
+
+    .rekap-stat-pill .rsp-sub {
+        font-size: 11px;
+        color: var(--text-muted);
+    }
+
+    .rekap-charts-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .rekap-chart-box {
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        padding: 12px 14px;
+    }
+
+    .rekap-chart-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-main);
+        margin-bottom: 8px;
+    }
+
+    .rekap-wa-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+        gap: 10px;
+    }
+
+    .rekap-wa-class-card {
+        background: var(--muted-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        padding: 11px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .rekap-wa-class-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .rekap-wa-class-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text-main);
+    }
+
+    .rekap-wa-class-summary {
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+    }
+
+    .rekap-wa-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .btn-wa-copy {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 9px;
+        border-radius: 7px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid var(--border-color);
+        background: var(--card-bg);
+        color: var(--text-main);
+        transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-wa-copy:hover {
+        transform: translateY(-1px);
+        border-color: var(--primary-color);
+    }
+
+    .btn-wa-copy.is-zero {
+        opacity: 0.65;
+    }
+
+    .btn-wa-copy.btn-wa-all {
+        background: rgba(16, 185, 129, 0.14);
+        border-color: rgba(16, 185, 129, 0.45);
+        color: #10b981;
+    }
+
+    .btn-wa-copy.btn-wa-h {
+        background: rgba(16, 185, 129, 0.12);
+        border-color: rgba(16, 185, 129, 0.35);
+        color: #10b981;
+    }
+
+    .btn-wa-copy.btn-wa-s {
+        background: rgba(245, 158, 11, 0.12);
+        border-color: rgba(245, 158, 11, 0.35);
+        color: #f59e0b;
+    }
+
+    .btn-wa-copy.btn-wa-i {
+        background: rgba(59, 130, 246, 0.12);
+        border-color: rgba(59, 130, 246, 0.35);
+        color: #3b82f6;
+    }
+
+    .btn-wa-copy.btn-wa-a {
+        background: rgba(239, 68, 68, 0.12);
+        border-color: rgba(239, 68, 68, 0.35);
+        color: #ef4444;
+    }
+
+    @media (max-width: 960px) {
+        .rekap-stats-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .rekap-charts-grid {
+            grid-template-columns: 1fr;
+        }
+    }
