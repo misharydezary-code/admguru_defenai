@@ -97,6 +97,7 @@
         'dashboard': { section: 'Ringkasan', title: 'Dashboard Utama' },
         'perencanaan-cp': { section: 'Perencanaan', title: 'Capaian & Alur Tujuan Pembelajaran' },
         'pelaksanaan-datasiswa': { section: 'Pelaksanaan', title: 'Data Siswa & Kelas' },
+        'pelaksanaan-kartu': { section: 'Pelaksanaan', title: 'Cetak Kartu Pelajar & QR Absensi' },
         'pelaksanaan-jurnal': { section: 'Pelaksanaan', title: 'Jurnal Mengajar & Presensi' },
         'pelaksanaan-cetak-jurnal': { section: 'Pelaksanaan', title: 'Riwayat & Cetak Jurnal' },
         'pelaksanaan-rekap': { section: 'Pelaksanaan', title: 'Rekapitulasi Presensi' },
@@ -768,6 +769,10 @@
                         if (typeof window.refreshNilaiSilently === 'function') {
                             window.refreshNilaiSilently({ includeNarasi: true });
                         }
+                    } else if (targetId === 'pelaksanaan-kartu') {
+                        if (typeof window.initKartuPelajarView === 'function') {
+                            window.initKartuPelajarView();
+                        }
                     } else if (targetId === 'guru-wali') {
                         if (typeof initGuruWaliView === 'function') {
                             initGuruWaliView();
@@ -841,6 +846,8 @@
                         updateTopbarTitle(savedView);
                         if (savedView === 'guru-wali' && typeof initGuruWaliView === 'function') {
                             initGuruWaliView();
+                        } else if (savedView === 'pelaksanaan-kartu' && typeof window.initKartuPelajarView === 'function') {
+                            setTimeout(() => window.initKartuPelajarView(), 120);
                         } else if (savedView === 'pengaturan' && typeof loadUserData === 'function') {
                             loadUserData();
                         } else if (savedView === 'analitik-progress' && typeof initAnalitikFilters === 'function') {
@@ -4478,6 +4485,9 @@
             populateKelasDropdowns();
             populateMenuDropdown();
             updateDashboardStats();
+            if (document.getElementById('pelaksanaan-kartu')?.classList.contains('active') && typeof window.renderKartuPelajar === 'function') {
+                window.renderKartuPelajar();
+            }
         }
 
         window.navigateDashboardTo = function (targetId, openAtpModal, filterKelas, filterMapel) {
@@ -4846,6 +4856,8 @@
                     } else if (selectId === 'rekap-nilai-menu') {
                         window.appData.rekapNilaiPage = 1;
                         renderRekapNilaiTable();
+                    } else if (selectId === 'kartu-menu' && typeof window.renderKartuPelajar === 'function') {
+                        window.renderKartuPelajar();
                     }
                 };
             });
@@ -4854,9 +4866,9 @@
         function populateKelasDropdowns() {
             const dropdowns = document.querySelectorAll('.dynamic-kelas-select');
             const levelFilterOptions = getAvailableLevelFilterOptions(window.appData.kelasList);
-            const supportAllKelasIds = new Set(['rekap-kelas', 'rekap-nilai-kelas', 'rapor-kelas', 'datasiswa-kelas', 'cetak-jurnal-kelas']);
+            const supportAllKelasIds = new Set(['rekap-kelas', 'rekap-nilai-kelas', 'rapor-kelas', 'datasiswa-kelas', 'cetak-jurnal-kelas', 'kartu-kelas']);
             const supportLevelFilterIds = new Set([
-                'datasiswa-kelas', 'jurnal-kelas', 'cetak-jurnal-kelas', 'rekap-kelas',
+                'datasiswa-kelas', 'kartu-kelas', 'jurnal-kelas', 'cetak-jurnal-kelas', 'rekap-kelas',
                 'g7-kelas', 'nilai-kelas', 'rekap-nilai-kelas', 'rapor-kelas'
             ]);
 
@@ -4919,6 +4931,10 @@
                     } else if (selectId === 'rekap-nilai-kelas') {
                         window.appData.rekapNilaiPage = 1;
                         renderRekapNilaiTable();
+                    } else if (selectId === 'kartu-kelas') {
+                        if (typeof window.renderKartuPelajar === 'function') {
+                            window.renderKartuPelajar();
+                        }
                     } else {
                         const waliFilterSheetMap = {
                             'filter-wali-profil-kelas': 'Wali_Profil_Murid',
@@ -4970,6 +4986,8 @@
                 }
             });
         }
+        window.populateMenuDropdown = populateMenuDropdown;
+        window.populateKelasDropdowns = populateKelasDropdowns;
 
         // ==========================================
         // OBSERVASI G7KAIH LOGIC
@@ -14462,5 +14480,329 @@
         if (submitBtn) {
             submitBtn.innerHTML = '<span class="icon">💾</span> Simpan Pengguna';
         }
+    };
+
+    // =========================================================================
+    // KARTU PELAJAR CR80 LANDSCAPE (85.6mm x 53.98mm) + QR CODE ABSENSI
+    // =========================================================================
+    window.buildStudentQrPayload = function (student) {
+        if (!student) return '';
+        const nis = String(student.nis || '').trim();
+        if (nis) return `ADMGURU|NIS|${nis}`;
+        const kelas = String(student.kelas || '').trim();
+        const nama = String(student.nama || '').trim();
+        return `ADMGURU|NAMA|${kelas}|${nama}`;
+    };
+
+    window.parseStudentQrPayload = function (rawText) {
+        const raw = String(rawText || '').trim();
+        if (!raw) return null;
+        if (raw.startsWith('ADMGURU|NIS|')) {
+            return { type: 'nis', nis: raw.slice('ADMGURU|NIS|'.length).trim(), raw };
+        }
+        if (raw.startsWith('ADMGURU|NAMA|')) {
+            const parts = raw.slice('ADMGURU|NAMA|'.length).split('|');
+            return { type: 'nama', kelas: (parts[0] || '').trim(), nama: (parts.slice(1).join('|') || '').trim(), raw };
+        }
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.nis) return { type: 'nis', nis: String(parsed.nis).trim(), raw };
+        } catch (_e) {}
+        if (/^[0-9A-Za-z._-]+$/.test(raw)) {
+            return { type: 'nis', nis: raw, raw };
+        }
+        return null;
+    };
+
+    function getKartuStudentKey(student) {
+        const nis = String(student?.nis || '').trim();
+        if (nis) return `nis:${nis}`;
+        return `nm:${String(student?.kelas || '').trim()}::${String(student?.nama || '').trim()}`;
+    }
+
+    function generateStudentQrSvg(payload) {
+        if (!payload) return '';
+        try {
+            if (typeof qrcode === 'function') {
+                const qr = qrcode(0, 'M');
+                qr.addData(payload);
+                qr.make();
+                return qr.createSvgTag({ cellSize: 3, margin: 0, scalable: true });
+            }
+        } catch (err) {
+            console.warn('Gagal membuat QR Code:', err);
+        }
+        return '<svg viewBox="0 0 40 40"><rect width="40" height="40" fill="#f1f5f9"/><text x="20" y="22" font-size="7" text-anchor="middle" fill="#64748b">QR</text></svg>';
+    }
+
+    function getKartuFilteredStudents() {
+        const kelasVal = document.getElementById('kartu-kelas')?.value || 'Semua Kelas';
+        const menuVal = String(document.getElementById('kartu-menu')?.value || '').trim();
+        const searchVal = String(document.getElementById('kartu-search')?.value || '').trim().toLowerCase();
+
+        let list = typeof window.getSiswaByKelas === 'function'
+            ? window.getSiswaByKelas(kelasVal === 'Semua Kelas' ? '' : kelasVal)
+            : (window.appData.siswa || []).slice();
+        if (menuVal) {
+            list = list.filter(s => String(s.menu || '').trim() === menuVal);
+        }
+        if (searchVal) {
+            list = list.filter(s =>
+                String(s.nama || '').toLowerCase().includes(searchVal) ||
+                String(s.nis || '').toLowerCase().includes(searchVal) ||
+                String(s.nisn || '').toLowerCase().includes(searchVal) ||
+                String(s.kelas || '').toLowerCase().includes(searchVal)
+            );
+        }
+        return list;
+    }
+
+    function updateKartuSelectionUI(visibleStudents) {
+        const selectedSet = window.appData.selectedKartuKeys instanceof Set
+            ? window.appData.selectedKartuKeys
+            : (window.appData.selectedKartuKeys = new Set());
+        const visibleSelected = visibleStudents.filter(s => selectedSet.has(getKartuStudentKey(s))).length;
+        const countEl = document.getElementById('kartu-selected-count');
+        if (countEl) countEl.textContent = String(visibleSelected);
+
+        const toggleBtn = document.getElementById('btn-kartu-toggle-all');
+        if (toggleBtn) {
+            const allChecked = visibleStudents.length > 0 && visibleSelected === visibleStudents.length;
+            toggleBtn.innerHTML = allChecked ? '✖️ Batal Pilih' : '☑️ Pilih Semua';
+        }
+    }
+
+    window.toggleKartuSelection = function (key, isChecked) {
+        if (!(window.appData.selectedKartuKeys instanceof Set)) {
+            window.appData.selectedKartuKeys = new Set();
+        }
+        if (isChecked) window.appData.selectedKartuKeys.add(key);
+        else window.appData.selectedKartuKeys.delete(key);
+
+        const pairEl = document.querySelector(`.idcard-pair[data-kartu-key="${CSS?.escape ? CSS.escape(key) : key.replace(/"/g, '\\"')}"]`);
+        if (pairEl) pairEl.classList.toggle('is-selected', Boolean(isChecked));
+        updateKartuSelectionUI(getKartuFilteredStudents());
+    };
+
+    window.toggleSelectAllKartuPelajar = function () {
+        const students = getKartuFilteredStudents();
+        if (!students.length) return;
+        if (!(window.appData.selectedKartuKeys instanceof Set)) {
+            window.appData.selectedKartuKeys = new Set();
+        }
+        const selectedSet = window.appData.selectedKartuKeys;
+        const allSelected = students.every(s => selectedSet.has(getKartuStudentKey(s)));
+        students.forEach(s => {
+            const key = getKartuStudentKey(s);
+            if (allSelected) selectedSet.delete(key);
+            else selectedSet.add(key);
+        });
+        window.renderKartuPelajar();
+    };
+
+    const IDCARD_SILHOUETTE_SVG = `
+        <svg viewBox="0 0 64 64" width="38" height="38" fill="currentColor" aria-hidden="true">
+            <circle cx="32" cy="23" r="11"></circle>
+            <path d="M12 56c0-11 9-18 20-18s20 7 20 18z"></path>
+        </svg>
+    `;
+
+    window.renderKartuPelajar = function () {
+        const grid = document.getElementById('kartu-pelajar-grid');
+        if (!grid) return;
+
+        const students = getKartuFilteredStudents();
+        const sideMode = document.getElementById('kartu-side-mode')?.value || 'front';
+        const accent = document.getElementById('kartu-accent')?.value || '#0b57d0';
+        const settings = window.appData.pengaturan || {};
+        const schoolName = String(settings['Nama Sekolah'] || 'SMART TEACHER SCHOOL').trim();
+        const schoolLogo = String(settings['Link Logo'] || '').trim();
+        const logoThumbUrl = schoolLogo ? normalizeWaliFotoUrl(schoolLogo) : '';
+
+        const summaryEl = document.getElementById('kartu-pelajar-summary');
+        if (summaryEl && summaryEl.firstElementChild) {
+            summaryEl.firstElementChild.textContent = `Menampilkan ${students.length} kartu siswa • Dimensi standar ATM 85,6 × 53,98 mm (Landscape)`;
+        }
+
+        updateKartuSelectionUI(students);
+
+        if (students.length === 0) {
+            grid.innerHTML = `<div class="empty-state" style="width:100%;">Tidak ada data siswa yang cocok dengan filter saat ini.</div>`;
+            return;
+        }
+
+        if (!(window.appData.selectedKartuKeys instanceof Set)) {
+            window.appData.selectedKartuKeys = new Set();
+        }
+        const selectedSet = window.appData.selectedKartuKeys;
+
+        const headerLogoHtml = logoThumbUrl
+            ? `<img src="${escapeHtml(logoThumbUrl)}" class="idcard-school-logo" referrerpolicy="no-referrer" alt="Logo" onerror="this.style.display='none'">`
+            : `<div class="idcard-school-logo">🏫</div>`;
+
+        const backLogoHtml = logoThumbUrl
+            ? `<div class="idcard-back-logo-wrap"><img src="${escapeHtml(logoThumbUrl)}" referrerpolicy="no-referrer" alt="Logo"></div>`
+            : `<div class="idcard-back-logo-wrap">🏫</div>`;
+
+        grid.innerHTML = students.map(s => {
+            const key = getKartuStudentKey(s);
+            const isSelected = selectedSet.has(key);
+            const profilRec = typeof findWaliProfilRecord === 'function' ? findWaliProfilRecord(s.nis, s.nama, s.kelas) : null;
+            const rawFoto = (profilRec && typeof getWaliPhotoFromRecord === 'function' ? getWaliPhotoFromRecord(profilRec) : '') || String(s.foto || '').trim();
+            const fotoUrl = rawFoto && typeof normalizeWaliFotoUrl === 'function' ? normalizeWaliFotoUrl(rawFoto) : rawFoto;
+            const qrPayload = window.buildStudentQrPayload(s);
+            const qrSvg = generateStudentQrSvg(qrPayload);
+
+            const photoHtml = fotoUrl
+                ? `<img src="${escapeHtml(fotoUrl)}" alt="${escapeHtml(s.nama)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"><div class="idcard-photo-silhouette" style="display:none;">${IDCARD_SILHOUETTE_SVG}</div>`
+                : `<div class="idcard-photo-silhouette">${IDCARD_SILHOUETTE_SVG}</div>`;
+
+            const frontCardHtml = `
+                <div class="idcard-card idcard-front" style="--idcard-accent: ${escapeHtml(accent)};">
+                    <div class="idcard-header">
+                        ${headerLogoHtml}
+                        <div class="idcard-header-text">
+                            <div class="idcard-school-name">${escapeHtml(schoolName)}</div>
+                            <div class="idcard-doc-title">KARTU PELAJAR</div>
+                        </div>
+                    </div>
+                    <div class="idcard-body">
+                        <div class="idcard-photo-box">${photoHtml}</div>
+                        <div class="idcard-info">
+                            <div class="idcard-student-name">${escapeHtml(s.nama || '-')}</div>
+                            <div class="idcard-student-kelas">Kelas ${escapeHtml(s.kelas || '-')}</div>
+                            <table class="idcard-meta-table">
+                                <tr>
+                                    <td class="idcard-meta-label">NIS</td>
+                                    <td class="idcard-meta-val">: ${escapeHtml(s.nis || '-')}</td>
+                                </tr>
+                                <tr>
+                                    <td class="idcard-meta-label">NISN</td>
+                                    <td class="idcard-meta-val">: ${escapeHtml(s.nisn || '-')}</td>
+                                </tr>
+                                <tr>
+                                    <td class="idcard-meta-label">Berlaku</td>
+                                    <td class="idcard-meta-val">: Selama menjadi siswa</td>
+                                </tr>
+                            </table>
+                        </div>
+                        <div class="idcard-qr-col">
+                            <div class="idcard-qr-box" title="${escapeHtml(qrPayload)}">${qrSvg}</div>
+                            <div class="idcard-qr-caption">QR ABSENSI</div>
+                        </div>
+                    </div>
+                    <div class="idcard-footer">KARTU IDENTITAS &amp; ABSENSI DIGITAL</div>
+                </div>
+            `;
+
+            const backCardHtml = sideMode === 'both' ? `
+                <div class="idcard-card idcard-back" style="--idcard-accent: ${escapeHtml(accent)};">
+                    <div>
+                        ${backLogoHtml}
+                        <div class="idcard-back-school">${escapeHtml(schoolName)}</div>
+                    </div>
+                    <div class="idcard-back-desc">
+                        Kartu ini adalah identitas siswa sekaligus kartu absensi digital.<br><br>
+                        Bila menemukan kartu ini, mohon dikembalikan ke sekolah.
+                    </div>
+                    <div class="idcard-back-note">Desain mengikuti identitas sekolah • QR Code Absensi</div>
+                </div>
+            ` : '';
+
+            return `
+                <div class="idcard-pair ${isSelected ? 'is-selected' : ''}" data-kartu-key="${escapeHtml(key)}">
+                    <div class="idcard-pair-bar">
+                        <label class="idcard-select-label">
+                            <input type="checkbox" ${isSelected ? 'checked' : ''} data-kartu-key="${escapeHtml(key)}" onchange="toggleKartuSelection(this.getAttribute('data-kartu-key'), this.checked)">
+                            <span>${escapeHtml(s.nama)}</span>
+                        </label>
+                        <span>${escapeHtml(s.kelas)} • NIS ${escapeHtml(s.nis || '-')}</span>
+                    </div>
+                    <div class="idcard-cards-row">
+                        ${frontCardHtml}
+                        ${backCardHtml}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    };
+
+    window.refreshKartuPelajarPhotos = function (silent) {
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+            window.renderKartuPelajar();
+            return;
+        }
+        if (!silent) {
+            Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: 'Memuat foto profil siswa...', showConfirmButton: false, timer: 1400 });
+        }
+        google.script.run
+            .withSuccessHandler(res => {
+                if (res && res.success) {
+                    if (!window.appData.guruWali) window.appData.guruWali = { cache: {} };
+                    if (!window.appData.guruWali.cache) window.appData.guruWali.cache = {};
+                    window.appData.guruWali.cache['Wali_Profil_Murid'] = Array.isArray(res.data) ? res.data : [];
+                    window.__kartuPhotoLoadedOnce = true;
+                }
+                window.renderKartuPelajar();
+            })
+            .withFailureHandler(() => {
+                window.renderKartuPelajar();
+            })
+            .getGuruWaliData('Wali_Profil_Murid', '');
+    };
+
+    window.initKartuPelajarView = function () {
+        const kelasSel = document.getElementById('kartu-kelas');
+        if (kelasSel && kelasSel.options.length <= 1 && (window.appData.kelasList || []).length > 0) {
+            if (typeof window.populateKelasDropdowns === 'function') window.populateKelasDropdowns();
+            if (typeof window.populateMenuDropdown === 'function') window.populateMenuDropdown();
+        }
+        if (kelasSel && !kelasSel.value) {
+            kelasSel.value = 'Semua Kelas';
+        }
+        window.renderKartuPelajar();
+
+        const cachedProfil = window.appData.guruWali?.cache?.['Wali_Profil_Murid'] || [];
+        if (cachedProfil.length === 0 && !window.__kartuPhotoLoadedOnce) {
+            window.__kartuPhotoLoadedOnce = true;
+            window.refreshKartuPelajarPhotos(true);
+        }
+    };
+
+    window.printKartuPelajar = function (onlySelected) {
+        const students = getKartuFilteredStudents();
+        if (!students.length) {
+            Swal.fire({ icon: 'info', title: 'Tidak Ada Kartu', text: 'Tidak ada data siswa yang ditampilkan untuk dicetak.' });
+            return;
+        }
+        const selectedSet = window.appData.selectedKartuKeys instanceof Set ? window.appData.selectedKartuKeys : new Set();
+        if (onlySelected) {
+            const count = students.filter(s => selectedSet.has(getKartuStudentKey(s))).length;
+            if (count === 0) {
+                Swal.fire({ icon: 'warning', title: 'Belum Ada yang Dipilih', text: 'Centang minimal 1 kartu siswa atau klik "Cetak Semua / PDF".' });
+                return;
+            }
+        }
+
+        const sideMode = document.getElementById('kartu-side-mode')?.value || 'front';
+        document.body.classList.add('printing-idcards');
+        if (onlySelected) document.body.classList.add('printing-selected-idcards');
+        if (sideMode === 'both') document.body.classList.add('printing-both-sides');
+
+        let cleaned = false;
+        const cleanupPrintClasses = () => {
+            if (cleaned) return;
+            cleaned = true;
+            document.body.classList.remove('printing-idcards', 'printing-selected-idcards', 'printing-both-sides');
+            window.removeEventListener('afterprint', cleanupPrintClasses);
+        };
+        window.addEventListener('afterprint', cleanupPrintClasses);
+        setTimeout(() => {
+            try {
+                window.print();
+            } finally {
+                setTimeout(cleanupPrintClasses, 1500);
+            }
+        }, 120);
     };
 

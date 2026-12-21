@@ -24,6 +24,8 @@
     <!-- html2pdf untuk Export PDF -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- QR Code Generator lokal di browser untuk Kartu Pelajar & Absensi -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 
     <!-- Animate.css -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" />
@@ -184,6 +186,9 @@
                 <div class="nav-section">Pelaksanaan</div>
                 <a href="#" class="nav-item" data-target="pelaksanaan-datasiswa">
                     <span class="icon">👥</span> Data Siswa
+                </a>
+                <a href="#" class="nav-item" data-target="pelaksanaan-kartu">
+                    <span class="icon">🪪</span> Kartu Pelajar
                 </a>
                 <a href="#" class="nav-item" data-target="pelaksanaan-jurnal">
                     <span class="icon">📝</span> Jurnal Mengajar
@@ -844,6 +849,72 @@
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <!-- View: Cetak Kartu Pelajar (CR80 Landscape + QR Absensi) -->
+                <div class="view-section" id="pelaksanaan-kartu">
+                    <div class="page-header">
+                        <div>
+                            <h1>Cetak Kartu Pelajar &amp; QR Absensi</h1>
+                            <p class="subtitle">Ukuran standar kartu ATM / CR80 Landscape (85,6 × 53,98 mm) siap cetak kertas A4 atau ID Card.</p>
+                        </div>
+                        <div class="action-group" style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" class="btn-secondary" onclick="refreshKartuPelajarPhotos()" title="Sinkronkan ulang link foto dari Profil Murid Guru Wali">
+                                🔄 Muat Foto Profil
+                            </button>
+                            <button type="button" class="btn-secondary" id="btn-kartu-toggle-all" onclick="toggleSelectAllKartuPelajar()">
+                                ☑️ Pilih Semua
+                            </button>
+                            <button type="button" class="btn-secondary" id="btn-kartu-print-selected" onclick="printKartuPelajar(true)">
+                                🖨️ Cetak Terpilih (<span id="kartu-selected-count">0</span>)
+                            </button>
+                            <button type="button" class="btn-primary" onclick="printKartuPelajar(false)">
+                                🖨️ Cetak Semua / PDF
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="filter-card">
+                        <div class="form-group">
+                            <label>Pilih Kelas</label>
+                            <select id="kartu-kelas" class="dynamic-kelas-select">
+                                <option value="Semua Kelas">Semua Kelas</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Menu</label>
+                            <select id="kartu-menu" class="dynamic-menu-select">
+                                <option value="">Semua Menu</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Cari Nama / NIS</label>
+                            <input type="text" id="kartu-search" placeholder="Ketik nama atau NIS..." oninput="renderKartuPelajar()">
+                        </div>
+                        <div class="form-group">
+                            <label>Tampilan Sisi</label>
+                            <select id="kartu-side-mode" onchange="renderKartuPelajar()">
+                                <option value="front">Depan Saja</option>
+                                <option value="both">Depan + Belakang (2 Sisi)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Warna Tema Kartu</label>
+                            <select id="kartu-accent" onchange="renderKartuPelajar()">
+                                <option value="#0b57d0">Biru Royal</option>
+                                <option value="#4338ca">Indigo</option>
+                                <option value="#047857">Hijau Zamrud</option>
+                                <option value="#0f172a">Navy Klasik</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="kartu-pelajar-summary" style="margin-top: 10px; font-size: 11.5px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                        <span>Memuat data siswa...</span>
+                        <span>💡 Tip cetak PDF: Pilih <b>Save as PDF</b> pada dialog Cetak, aktifkan <b>Background graphics</b>, ukuran kertas <b>A4</b>.</span>
+                    </div>
+
+                    <div id="kartu-pelajar-grid" class="idcard-grid mt-24"></div>
                 </div>
 
                 <!-- View: Jurnal Mengajar -->
