@@ -14588,7 +14588,8 @@
         if (isChecked) window.appData.selectedKartuKeys.add(key);
         else window.appData.selectedKartuKeys.delete(key);
 
-        const pairEl = document.querySelector(`.idcard-pair[data-kartu-key="${CSS?.escape ? CSS.escape(key) : key.replace(/"/g, '\\"')}"]`);
+        const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(key) : key.replace(/"/g, '\\"');
+        const pairEl = document.querySelector(`.idcard-pair[data-kartu-key="${escapedKey}"]`);
         if (pairEl) pairEl.classList.toggle('is-selected', Boolean(isChecked));
         updateKartuSelectionUI(getKartuFilteredStudents());
     };
