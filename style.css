@@ -5381,6 +5381,36 @@
         flex-wrap: wrap;
     }
 
+    .qr-facing-group {
+        display: inline-grid;
+        grid-template-columns: 1fr 1fr;
+        padding: 3px;
+        gap: 3px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--muted-bg);
+        flex-shrink: 0;
+    }
+
+    .qr-facing-btn {
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 5px 9px;
+        border-radius: 6px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: var(--transition);
+    }
+
+    .qr-facing-btn.active {
+        background: var(--primary-color);
+        color: #ffffff;
+        box-shadow: 0 1px 4px rgba(79, 70, 229, 0.28);
+    }
+
     .qr-camera-select {
         flex: 1 1 160px;
         min-width: 0;

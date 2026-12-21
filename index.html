@@ -4341,8 +4341,16 @@
                 <!-- Area Kamera Scanner -->
                 <div class="qr-camera-section">
                     <div class="qr-camera-controls">
-                        <select id="qr-camera-select" class="qr-camera-select">
-                            <option value="">Memuat daftar kamera...</option>
+                        <div class="qr-facing-group" role="group" aria-label="Pilih Kamera Depan atau Belakang">
+                            <button type="button" id="btn-qr-facing-user" class="qr-facing-btn" onclick="setQrFacingMode('user')" title="Gunakan Kamera Depan">
+                                🤳 Depan
+                            </button>
+                            <button type="button" id="btn-qr-facing-env" class="qr-facing-btn" onclick="setQrFacingMode('environment')" title="Gunakan Kamera Belakang">
+                                📷 Belakang
+                            </button>
+                        </div>
+                        <select id="qr-camera-select" class="qr-camera-select" onchange="onQrCameraSelectChange()">
+                            <option value="">Otomatis (Sesuai Pilihan)</option>
                         </select>
                         <button type="button" id="btn-qr-cam-toggle" class="btn-primary" style="padding: 6px 12px; font-size: 12px;" onclick="toggleQrCamera()">
                             ▶️ Nyalakan Kamera

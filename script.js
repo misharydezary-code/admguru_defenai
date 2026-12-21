@@ -14872,6 +14872,7 @@
     // SCAN QR CODE (ABSENSI JURNAL & LOGIN SISWA) + NOTIFIKASI SAPAAN SUARA
     // =========================================================================
     const QR_VOICE_PREF_KEY = 'admguru-qr-voice-prefs';
+    const QR_FACING_PREF_KEY = 'admguru-qr-facing';
     const SPEECH_GREETING_TEMPLATES = {
         assalamualaikum: 'Assalamualaikum, {nama}. Selamat datang dan semangat belajar hari ini!',
         selamat_datang: 'Selamat datang, {nama}. Kehadiranmu sudah tercatat dengan baik.',
@@ -14880,6 +14881,7 @@
     };
     const QR_SCANNER_STATE = {
         mode: 'attendance',
+        facingMode: null,
         html5Qr: null,
         isScanning: false,
         alphaInitializedForBatch: false,
@@ -14891,6 +14893,50 @@
             templateKey: 'random',
             customText: 'Assalamualaikum {nama}, selamat datang dan semangat hari ini!'
         }
+    };
+
+    function getDefaultQrFacingMode() {
+        try {
+            const saved = localStorage.getItem(QR_FACING_PREF_KEY);
+            if (saved === 'user' || saved === 'environment') return saved;
+        } catch (_e) {}
+        const isSmartphone = (typeof window.innerWidth === 'number' && window.innerWidth <= 900) ||
+            (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+        return isSmartphone ? 'user' : 'environment';
+    }
+
+    function syncQrFacingButtonsUI() {
+        const mode = QR_SCANNER_STATE.facingMode || getDefaultQrFacingMode();
+        QR_SCANNER_STATE.facingMode = mode;
+        const btnUser = document.getElementById('btn-qr-facing-user');
+        const btnEnv = document.getElementById('btn-qr-facing-env');
+        if (btnUser) btnUser.classList.toggle('active', mode === 'user');
+        if (btnEnv) btnEnv.classList.toggle('active', mode === 'environment');
+    }
+
+    window.setQrFacingMode = function (mode) {
+        const nextMode = mode === 'user' ? 'user' : 'environment';
+        QR_SCANNER_STATE.facingMode = nextMode;
+        try { localStorage.setItem(QR_FACING_PREF_KEY, nextMode); } catch (_e) {}
+        const sel = document.getElementById('qr-camera-select');
+        if (sel) sel.value = '';
+        syncQrFacingButtonsUI();
+        if (QR_SCANNER_STATE.isScanning || document.getElementById('modalScanQr')?.classList.contains('active')) {
+            window.startQrCamera(true);
+        }
+    };
+
+    window.onQrCameraSelectChange = function () {
+        const sel = document.getElementById('qr-camera-select');
+        if (!sel || !sel.value) return;
+        const label = sel.options && sel.selectedIndex >= 0 ? String(sel.options[sel.selectedIndex].textContent || '') : '';
+        if (/front|depan|user|facetime|selfie/i.test(label)) {
+            QR_SCANNER_STATE.facingMode = 'user';
+        } else if (/back|rear|belakang|environment/i.test(label)) {
+            QR_SCANNER_STATE.facingMode = 'environment';
+        }
+        syncQrFacingButtonsUI();
+        window.startQrCamera(false);
     };
 
     function loadQrVoicePreferences() {
@@ -15329,9 +15375,18 @@
                 sel.innerHTML = '<option value="">Kamera tidak ditemukan (gunakan foto / USB scanner)</option>';
                 return [];
             }
-            sel.innerHTML = cams.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label || ('Kamera ' + c.id))}</option>`).join('');
-            const rearCam = cams.find(c => /back|rear|belakang|environment/i.test(String(c.label || '')));
-            if (rearCam) sel.value = rearCam.id;
+            const curVal = sel.value;
+            sel.innerHTML = '<option value="">Otomatis (' + (QR_SCANNER_STATE.facingMode === 'user' ? 'Kamera Depan' : 'Kamera Belakang') + ')</option>' +
+                cams.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label || ('Kamera ' + c.id))}</option>`).join('');
+            if (curVal && cams.some(c => c.id === curVal)) {
+                sel.value = curVal;
+            } else {
+                const wantFront = QR_SCANNER_STATE.facingMode === 'user';
+                const matchedCam = cams.find(c => wantFront
+                    ? /front|depan|user|facetime|selfie/i.test(String(c.label || ''))
+                    : /back|rear|belakang|environment/i.test(String(c.label || '')));
+                if (matchedCam) sel.value = matchedCam.id;
+            }
             return cams;
         } catch (_err) {
             sel.innerHTML = '<option value="">Izin kamera diperlukan / gunakan foto</option>';
@@ -15339,7 +15394,7 @@
         }
     }
 
-    window.startQrCamera = async function () {
+    window.startQrCamera = async function (preferFacingConstraint) {
         const regionId = 'qr-scanner-region';
         const btn = document.getElementById('btn-qr-cam-toggle');
         if (typeof Html5Qrcode === 'undefined') {
@@ -15349,18 +15404,41 @@
         if (QR_SCANNER_STATE.isScanning) {
             await window.stopQrCamera();
         }
+        const targetFacing = QR_SCANNER_STATE.facingMode || getDefaultQrFacingMode();
+        QR_SCANNER_STATE.facingMode = targetFacing;
+        syncQrFacingButtonsUI();
+
         try {
             if (!QR_SCANNER_STATE.html5Qr) {
                 QR_SCANNER_STATE.html5Qr = new Html5Qrcode(regionId);
             }
-            const selVal = document.getElementById('qr-camera-select')?.value;
-            const cameraConfig = selVal ? selVal : { facingMode: 'environment' };
-            await QR_SCANNER_STATE.html5Qr.start(
-                cameraConfig,
-                { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.333 },
-                (decodedText) => window.handleQrDecodedText(decodedText),
-                () => {}
-            );
+            const selVal = preferFacingConstraint ? '' : document.getElementById('qr-camera-select')?.value;
+            const cameraConfig = selVal ? selVal : { facingMode: targetFacing };
+            const scanOpts = { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.333 };
+            try {
+                await QR_SCANNER_STATE.html5Qr.start(
+                    cameraConfig,
+                    scanOpts,
+                    (decodedText) => window.handleQrDecodedText(decodedText),
+                    () => {}
+                );
+            } catch (firstErr) {
+                const fMsg = String((firstErr && firstErr.message) || firstErr || '');
+                // Jika perangkat hanya punya 1 kamera (Overconstrained/NotFound), coba otomatis sisi satunya
+                if (!selVal && !/NotAllowedError|Permission|denied|izin/i.test(fMsg)) {
+                    const altFacing = targetFacing === 'user' ? 'environment' : 'user';
+                    await QR_SCANNER_STATE.html5Qr.start(
+                        { facingMode: altFacing },
+                        scanOpts,
+                        (decodedText) => window.handleQrDecodedText(decodedText),
+                        () => {}
+                    );
+                    QR_SCANNER_STATE.facingMode = altFacing;
+                    syncQrFacingButtonsUI();
+                } else {
+                    throw firstErr;
+                }
+            }
             QR_SCANNER_STATE.isScanning = true;
             if (btn) btn.innerHTML = '⏹️ Matikan Kamera';
             populateQrCameras();
@@ -15451,6 +15529,8 @@
         if (histWrap) histWrap.style.display = 'none';
 
         syncQrVoiceToolbarUI();
+        QR_SCANNER_STATE.facingMode = getDefaultQrFacingMode();
+        syncQrFacingButtonsUI();
         updateQrAbsensiCounterUI();
         if (modal) modal.classList.add('active');
 
