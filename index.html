@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>SMART Teacher - Sistem Manajemen Administrasi Rapih dan Tertib</title>
 
     <!-- Google Fonts -->
@@ -3443,6 +3443,30 @@
 
             </div>
         </main>
+
+        <!-- Bottom Navigation Bar (Khusus Smartphone) -->
+        <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Navigasi Cepat Smartphone">
+            <button type="button" class="mobile-nav-btn active" data-target="dashboard">
+                <span class="mnav-icon">📊</span>
+                <span class="mnav-label">Beranda</span>
+            </button>
+            <button type="button" class="mobile-nav-btn" data-target="pelaksanaan-jurnal">
+                <span class="mnav-icon">📝</span>
+                <span class="mnav-label">Jurnal</span>
+            </button>
+            <button type="button" class="mobile-nav-btn" data-target="penilaian-buku-nilai">
+                <span class="mnav-icon">📈</span>
+                <span class="mnav-label">Nilai</span>
+            </button>
+            <button type="button" class="mobile-nav-btn" data-target="penilaian-rekap-nilai">
+                <span class="mnav-icon">📑</span>
+                <span class="mnav-label">Rekap</span>
+            </button>
+            <button type="button" class="mobile-nav-btn" id="mobile-nav-more" aria-label="Semua Menu">
+                <span class="mnav-icon">☰</span>
+                <span class="mnav-label">Menu</span>
+            </button>
+        </nav>
     </div>
 
     <!-- Modal Pratinjau & Edit Laporan Resmi Guru Wali (Word / Cetak) -->

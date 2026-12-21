@@ -110,6 +110,23 @@
         'portal-siswa': { section: 'Portal', title: 'Portal Nilai Siswa' }
     };
 
+    function syncMobileBottomNav(targetId) {
+        const btns = document.querySelectorAll('#mobile-bottom-nav .mobile-nav-btn[data-target]');
+        if (!btns || !btns.length) return;
+        let matched = false;
+        btns.forEach(btn => {
+            const isMatch = btn.getAttribute('data-target') === targetId;
+            btn.classList.toggle('active', isMatch);
+            if (isMatch) matched = true;
+        });
+        const moreBtn = document.getElementById('mobile-nav-more');
+        if (moreBtn) {
+            moreBtn.classList.toggle('active', !matched && Boolean(targetId));
+        }
+        const bar = document.getElementById('mobile-bottom-nav');
+        if (bar) bar.classList.remove('nav-hidden');
+    }
+
     function updateTopbarTitle(targetId) {
         const meta = VIEW_HEADER_META[targetId] || VIEW_HEADER_META['dashboard'];
         const bcEl = document.getElementById('topbar-breadcrumb');
@@ -121,6 +138,7 @@
         if (titleEl) {
             titleEl.textContent = meta.title;
         }
+        syncMobileBottomNav(targetId);
     }
     window.updateTopbarTitle = updateTopbarTitle;
 
@@ -632,6 +650,59 @@
         if (hamburgerBtn) hamburgerBtn.addEventListener('click', toggleSidebar);
         if (sidebarOverlay) sidebarOverlay.addEventListener('click', toggleSidebar);
 
+        // Mobile Bottom Navigation & Autohide-on-Scroll Logic
+        const mobileNavMore = document.getElementById('mobile-nav-more');
+        if (mobileNavMore) {
+            mobileNavMore.addEventListener('click', () => {
+                toggleSidebar();
+            });
+        }
+        document.querySelectorAll('#mobile-bottom-nav .mobile-nav-btn[data-target]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const targetId = btn.getAttribute('data-target');
+                const matchedNav = document.querySelector(`.sidebar .nav-item[data-target="${targetId}"]`);
+                if (matchedNav) matchedNav.click();
+            });
+        });
+
+        (function initMobileBottomNavAutoHide() {
+            const contentArea = document.getElementById('content-area');
+            const bottomBar = document.getElementById('mobile-bottom-nav');
+            if (!contentArea || !bottomBar) return;
+
+            let lastScrollTop = 0;
+            function handleScroll(currentTop) {
+                if (window.innerWidth > 768) {
+                    bottomBar.classList.remove('nav-hidden');
+                    lastScrollTop = currentTop;
+                    return;
+                }
+                if (sidebar && sidebar.classList.contains('open')) {
+                    bottomBar.classList.remove('nav-hidden');
+                    lastScrollTop = currentTop;
+                    return;
+                }
+                const delta = currentTop - lastScrollTop;
+                if (currentTop <= 20) {
+                    bottomBar.classList.remove('nav-hidden');
+                    lastScrollTop = currentTop;
+                } else if (delta > 8 && currentTop > 44) {
+                    bottomBar.classList.add('nav-hidden');
+                    lastScrollTop = currentTop;
+                } else if (delta < -6) {
+                    bottomBar.classList.remove('nav-hidden');
+                    lastScrollTop = currentTop;
+                }
+            }
+
+            contentArea.addEventListener('scroll', () => {
+                handleScroll(contentArea.scrollTop || 0);
+            }, { passive: true });
+            window.addEventListener('scroll', () => {
+                handleScroll(window.scrollY || document.documentElement.scrollTop || 0);
+            }, { passive: true });
+        })();
+
         navItems.forEach(item => {
             item.addEventListener('click', (e) => {
                 const targetId = item.getAttribute('data-target');
@@ -652,7 +723,7 @@
                     }
                 }
 
-                if (window.innerWidth <= 768 && sidebar && sidebar.classList.contains('open')) {
+                if (window.innerWidth <= 900 && sidebar && sidebar.classList.contains('open')) {
                     toggleSidebar();
                 }
 
