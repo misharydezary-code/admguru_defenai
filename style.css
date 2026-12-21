@@ -4460,3 +4460,24 @@
     ::-webkit-scrollbar-thumb:hover {
         background: rgba(148, 163, 184, 0.6);
     }
+
+    .btn-ai-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 7px 13px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        color: #ffffff !important;
+        background: linear-gradient(135deg, #0ea5e9, #6366f1);
+        transition: var(--transition);
+        white-space: nowrap;
+    }
+
+    .btn-ai-link:hover {
+        filter: brightness(1.08);
+        transform: translateY(-1px);
+        box-shadow: 0 3px 10px rgba(99, 102, 241, 0.28);
+    }
