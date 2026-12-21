@@ -217,6 +217,9 @@
                 <a href="#" class="nav-item" data-target="pelaksanaan-datasiswa">
                     <span class="icon">👥</span> Data Siswa
                 </a>
+                <a href="#" class="nav-item" data-target="pelaksanaan-dataguru">
+                    <span class="icon">👩‍🏫</span> Data Guru
+                </a>
                 <a href="#" class="nav-item" data-target="pelaksanaan-kartu">
                     <span class="icon">🪪</span> Kartu Pelajar &amp; Guru
                 </a>
@@ -897,6 +900,199 @@
                                 </div>
                                 <button class="btn-secondary" id="datasiswa-next"
                                     style="padding: 4px 12px;">Selanjutnya</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View: Data Guru & Tenaga Kependidikan (Terintegrasi Google Spreadsheet) -->
+                <div class="view-section" id="pelaksanaan-dataguru">
+                    <div class="page-header">
+                        <div>
+                            <h1>Data Guru &amp; Tenaga Kependidikan</h1>
+                            <p class="subtitle">Kelola biodata lengkap guru &amp; tendik, foto profil, mata pelajaran, serta akun login Email (terintegrasi Google Spreadsheet).</p>
+                        </div>
+                        <div class="action-group" style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" class="btn-secondary" onclick="navigateDashboardTo('pelaksanaan-kartu'); if(typeof switchKartuTab==='function') switchKartuTab('guru');">
+                                🪪 Cetak Kartu Guru (Portrait)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Form Tambah / Edit Data Guru & Tendik (Khusus Admin) -->
+                    <div class="jurnal-card" id="guru-form-card">
+                        <div class="card-header"
+                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px;">
+                            <h3 id="user-form-title">Tambah Data Guru / Tenaga Kependidikan</h3>
+                            <span style="font-size: 12.5px; color: var(--text-muted);">Login menggunakan Email + Password acak (6 angka + huruf kecil &amp; besar)</span>
+                        </div>
+
+                        <form id="form-user-management" onsubmit="handleUserFormSubmit(event)">
+                            <input type="hidden" id="user-is-edit" value="false">
+                            <input type="hidden" id="user-old-username" value="">
+                            <input type="hidden" id="user-username" value="">
+
+                            <div class="wali-grid-2">
+                                <div class="form-group">
+                                    <label>Nama Lengkap &amp; Gelar <span style="color:#ef4444;">*</span></label>
+                                    <input type="text" id="user-nama" placeholder="Misal: Ahmad Fauzi, S.Pd."
+                                        required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Hak Akses / Role <span style="color:#ef4444;">*</span></label>
+                                    <select id="user-role" onchange="onUserRoleSelectChange()" required>
+                                        <option value="Guru" selected>Guru (Mengajar, Penilaian, Rapor &amp; Guru Wali)</option>
+                                        <option value="Tenaga Kependidikan">Tenaga Kependidikan (Kesiswaan, Kartu, Presensi &amp; Rekap)</option>
+                                        <option value="Admin">Admin (Akses Penuh Seluruh Menu &amp; Pengaturan)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="wali-grid-2 mt-16">
+                                <div class="form-group">
+                                    <label>Email (Akses Login) <span style="color:#ef4444;">*</span></label>
+                                    <input type="text" id="user-email" placeholder="Misal: ahmad@sekolah.sch.id"
+                                        required autocomplete="off">
+                                    <small style="color:var(--text-muted); font-size:11px;">Dipakai sebagai username login (akun <code>admin</code> lama tetap didukung).</small>
+                                </div>
+                                <div class="form-group">
+                                    <label>Password Login <span style="color:#ef4444;">*</span></label>
+                                    <div style="display: flex; align-items: center; gap: 6px;">
+                                        <div style="position: relative; display: flex; align-items: center; flex: 1;">
+                                            <input type="text" id="user-password" placeholder="Klik Acak atau ketik password"
+                                                required style="padding-right: 36px; width: 100%; font-family: monospace;">
+                                            <button type="button"
+                                                onclick="togglePasswordVisibility('user-password', this)"
+                                                style="position: absolute; right: 8px; background: transparent; border: none; cursor: pointer; font-size: 15px; color: var(--text-muted);"
+                                                title="Lihat/Sembunyikan Password">
+                                                👁️
+                                            </button>
+                                        </div>
+                                        <button type="button" class="btn-secondary" onclick="fillGeneratedStaffPassword()" style="padding: 8px 11px; font-size: 12px; white-space: nowrap;" title="Buat password baru (6 angka acak + huruf kecil & besar)">
+                                            🎲 Acak
+                                        </button>
+                                    </div>
+                                    <small style="color:var(--text-muted); font-size:11px;">Format acak: 6 angka random + huruf kecil &amp; besar (mis. <code>4k92B817</code>)</small>
+                                </div>
+                            </div>
+
+                            <div class="wali-grid-2 mt-16">
+                                <div class="form-group">
+                                    <label>No. Telp / WhatsApp</label>
+                                    <input type="tel" id="user-telp" placeholder="Misal: 081234567890">
+                                </div>
+                                <div class="form-group">
+                                    <label id="user-mapel-label">Mata Pelajaran yang Diampu</label>
+                                    <input type="text" id="user-mapel" list="list-mapel-guru" placeholder="Pilih atau ketik Mata Pelajaran (mis. Biologi)">
+                                    <datalist id="list-mapel-guru"></datalist>
+                                </div>
+                            </div>
+
+                            <div class="wali-grid-2 mt-16">
+                                <div class="form-group">
+                                    <label>NIK (Nomor Induk Kependudukan)</label>
+                                    <input type="text" id="user-nik" inputmode="numeric" maxlength="20" placeholder="16 digit NIK">
+                                </div>
+                                <div class="form-group">
+                                    <label>NUPTK</label>
+                                    <input type="text" id="user-nuptk" inputmode="numeric" maxlength="20" placeholder="16 digit NUPTK (opsional untuk Tendik)">
+                                </div>
+                            </div>
+
+                            <div class="form-group mt-16">
+                                <label>Foto Profil Guru / Tendik (Untuk Kartu Identitas Portrait)</label>
+                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <div id="user-foto-preview" class="staff-foto-preview" title="Pratinjau Foto Guru/Tendik">
+                                        <span>👤</span>
+                                    </div>
+                                    <input type="url" id="user-foto" placeholder="Tempel link foto (Drive/Blogger/HTTPS) atau Upload Foto..." oninput="previewStaffFotoInput(this.value)" style="flex: 1; min-width: 220px;">
+                                    <input type="file" id="user-foto-file" accept="image/*" style="display: none;" onchange="uploadStaffFotoFile(this)">
+                                    <button type="button" class="btn-secondary" onclick="document.getElementById('user-foto-file')?.click()" style="padding: 8px 12px; font-size: 12px; white-space: nowrap;">
+                                        📷 Upload Foto
+                                    </button>
+                                </div>
+                                <small style="color:var(--text-muted); font-size:11px;">Otomatis tampil di bagian atas Kartu Identitas Guru (Portrait).</small>
+                            </div>
+
+                            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                <button type="button" class="btn-secondary" onclick="resetUserForm()">Batal /
+                                    Reset</button>
+                                <button type="submit" class="btn-primary" id="btn-submit-user">
+                                    <span class="icon">💾</span> Simpan Data &amp; Akun
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Card Tabel Data Guru & Tendik -->
+                    <div class="jurnal-card mt-24" id="guru-table-card">
+                        <div class="card-header"
+                            style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                            <div>
+                                <h3>Daftar Data Guru, Tenaga Kependidikan &amp; Akun</h3>
+                                <p class="subtitle" style="margin: 0;">Tersinkron dengan sheet <code>Data_Pengguna</code> di Google Spreadsheet.</p>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                <select id="filter-user-role" onchange="window.appData.userPage = 1; renderUserTable();"
+                                    style="padding: 6px 10px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main);">
+                                    <option value="">Semua Hak Akses</option>
+                                    <option value="Guru">Guru</option>
+                                    <option value="Tenaga Kependidikan">Tenaga Kependidikan</option>
+                                    <option value="Admin">Admin</option>
+                                </select>
+                                <input type="text" id="filter-user-search" placeholder="Cari nama, email, NIK, NUPTK, mapel..."
+                                    onkeyup="window.appData.userPage = 1; renderUserTable();"
+                                    style="padding: 6px 12px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main); min-width: 210px;">
+                                <button type="button" class="btn-secondary" onclick="exportDataGuruExcel()"
+                                    title="Export Excel Data Guru & Tendik"
+                                    style="display: flex; align-items: center; gap: 4px; padding: 6px 12px;">
+                                    <span>📥</span> Excel
+                                </button>
+                                <button class="btn-secondary" onclick="loadUserData(true)"
+                                    title="Segarkan Data Guru & Tendik"
+                                    style="display: flex; align-items: center; gap: 4px; padding: 6px 12px;">
+                                    <span>🔄</span> Segarkan
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="table-container mt-16">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 40px; text-align: center;">No</th>
+                                        <th>Nama &amp; No. Telp</th>
+                                        <th>NIK / NUPTK</th>
+                                        <th>Mapel / Bidang Tugas</th>
+                                        <th>Email (Akses Login)</th>
+                                        <th id="th-guru-password">Password</th>
+                                        <th style="width: 130px; text-align: center;">Hak Akses</th>
+                                        <th id="th-guru-aksi" style="width: 120px; text-align: center;">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tbody-data-pengguna">
+                                    <tr>
+                                        <td colspan="8"
+                                            style="text-align: center; padding: 24px; color: var(--text-muted);">
+                                            Memuat data guru &amp; tenaga kependidikan...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Pagination Data Guru (Batas 10 Data) -->
+                        <div class="pagination"
+                            style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px;">
+                            <span class="pagination-info" id="user-pagination-info">Menampilkan 0-0 dari 0
+                                data</span>
+                            <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
+                                <button class="btn-secondary" id="user-prev-btn" onclick="changeUserPage(-1)"
+                                    style="padding: 6px 12px;" disabled>Sebelumnya</button>
+                                <span class="pagination-pages" id="user-pagination-pages"
+                                    style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
+                                <button class="btn-secondary" id="user-next-btn" onclick="changeUserPage(1)"
+                                    style="padding: 6px 12px;" disabled>Selanjutnya</button>
                             </div>
                         </div>
                     </div>
@@ -2352,183 +2548,21 @@
                         </div>
                     </div>
 
-                    <!-- PANE 2: Data Guru, Tenaga Kependidikan & Akun Login -->
+                    <!-- PANE 2: Pintasan ke Halaman Data Guru & Tendik -->
                     <div id="pane-pengaturan-pengguna" class="pengaturan-pane" style="display: none;">
-                        <!-- Form Tambah / Edit Data Guru & Tendik -->
-                        <div class="jurnal-card">
-                            <div class="card-header"
-                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px;">
-                                <h3 id="user-form-title">Tambah Data Guru / Tenaga Kependidikan</h3>
-                                <span style="font-size: 12.5px; color: var(--text-muted);">Login menggunakan Email + Password acak (6 angka + huruf kecil &amp; besar)</span>
-                            </div>
-
-                            <form id="form-user-management" onsubmit="handleUserFormSubmit(event)">
-                                <input type="hidden" id="user-is-edit" value="false">
-                                <input type="hidden" id="user-old-username" value="">
-                                <input type="hidden" id="user-username" value="">
-
-                                <div class="wali-grid-2">
-                                    <div class="form-group">
-                                        <label>Nama Lengkap &amp; Gelar <span style="color:#ef4444;">*</span></label>
-                                        <input type="text" id="user-nama" placeholder="Misal: Ahmad Fauzi, S.Pd."
-                                            required>
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Hak Akses / Role <span style="color:#ef4444;">*</span></label>
-                                        <select id="user-role" onchange="onUserRoleSelectChange()" required>
-                                            <option value="Guru" selected>Guru (Mengajar, Penilaian, Rapor &amp; Guru Wali)</option>
-                                            <option value="Tenaga Kependidikan">Tenaga Kependidikan (Kesiswaan, Kartu, Presensi &amp; Rekap)</option>
-                                            <option value="Admin">Admin (Akses Penuh Seluruh Menu &amp; Pengaturan)</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div class="wali-grid-2 mt-16">
-                                    <div class="form-group">
-                                        <label>Email (Akses Login) <span style="color:#ef4444;">*</span></label>
-                                        <input type="text" id="user-email" placeholder="Misal: ahmad@sekolah.sch.id"
-                                            required autocomplete="off">
-                                        <small style="color:var(--text-muted); font-size:11px;">Dipakai sebagai username login (akun <code>admin</code> lama tetap didukung).</small>
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Password Login <span style="color:#ef4444;">*</span></label>
-                                        <div style="display: flex; align-items: center; gap: 6px;">
-                                            <div style="position: relative; display: flex; align-items: center; flex: 1;">
-                                                <input type="text" id="user-password" placeholder="Klik Acak atau ketik password"
-                                                    required style="padding-right: 36px; width: 100%; font-family: monospace;">
-                                                <button type="button"
-                                                    onclick="togglePasswordVisibility('user-password', this)"
-                                                    style="position: absolute; right: 8px; background: transparent; border: none; cursor: pointer; font-size: 15px; color: var(--text-muted);"
-                                                    title="Lihat/Sembunyikan Password">
-                                                    👁️
-                                                </button>
-                                            </div>
-                                            <button type="button" class="btn-secondary" onclick="fillGeneratedStaffPassword()" style="padding: 8px 11px; font-size: 12px; white-space: nowrap;" title="Buat password baru (6 angka acak + huruf kecil & besar)">
-                                                🎲 Acak
-                                            </button>
-                                        </div>
-                                        <small style="color:var(--text-muted); font-size:11px;">Format acak: 6 angka random + huruf kecil &amp; besar (mis. <code>4k92B817</code>)</small>
-                                    </div>
-                                </div>
-
-                                <div class="wali-grid-2 mt-16">
-                                    <div class="form-group">
-                                        <label>No. Telp / WhatsApp</label>
-                                        <input type="tel" id="user-telp" placeholder="Misal: 081234567890">
-                                    </div>
-                                    <div class="form-group">
-                                        <label id="user-mapel-label">Mata Pelajaran yang Diampu</label>
-                                        <input type="text" id="user-mapel" list="list-mapel-guru" placeholder="Pilih atau ketik Mata Pelajaran (mis. Biologi)">
-                                        <datalist id="list-mapel-guru"></datalist>
-                                    </div>
-                                </div>
-
-                                <div class="wali-grid-2 mt-16">
-                                    <div class="form-group">
-                                        <label>NIK (Nomor Induk Kependudukan)</label>
-                                        <input type="text" id="user-nik" inputmode="numeric" maxlength="20" placeholder="16 digit NIK">
-                                    </div>
-                                    <div class="form-group">
-                                        <label>NUPTK</label>
-                                        <input type="text" id="user-nuptk" inputmode="numeric" maxlength="20" placeholder="16 digit NUPTK (opsional untuk Tendik)">
-                                    </div>
-                                </div>
-
-                                <div class="form-group mt-16">
-                                    <label>Foto Profil Guru / Tendik (Untuk Kartu Identitas Portrait)</label>
-                                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                                        <div id="user-foto-preview" class="staff-foto-preview" title="Pratinjau Foto Guru/Tendik">
-                                            <span>👤</span>
-                                        </div>
-                                        <input type="url" id="user-foto" placeholder="Tempel link foto (Drive/Blogger/HTTPS) atau Upload Foto..." oninput="previewStaffFotoInput(this.value)" style="flex: 1; min-width: 220px;">
-                                        <input type="file" id="user-foto-file" accept="image/*" style="display: none;" onchange="uploadStaffFotoFile(this)">
-                                        <button type="button" class="btn-secondary" onclick="document.getElementById('user-foto-file')?.click()" style="padding: 8px 12px; font-size: 12px; white-space: nowrap;">
-                                            📷 Upload Foto
-                                        </button>
-                                    </div>
-                                    <small style="color:var(--text-muted); font-size:11px;">Otomatis tampil di bagian atas Kartu Identitas Guru (Portrait).</small>
-                                </div>
-
-                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
-                                    <button type="button" class="btn-secondary" onclick="resetUserForm()">Batal /
-                                        Reset</button>
-                                    <button type="submit" class="btn-primary" id="btn-submit-user">
-                                        <span class="icon">💾</span> Simpan Data &amp; Akun
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-
-                        <!-- Card Tabel Data Guru & Tendik -->
-                        <div class="jurnal-card mt-24">
-                            <div class="card-header"
-                                style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-                                <div>
-                                    <h3>Daftar Data Guru, Tenaga Kependidikan &amp; Akun</h3>
-                                    <p class="subtitle" style="margin: 0;">Kelola biodata guru/tendik, mata pelajaran, serta kredensial login berbasis Email.</p>
-                                </div>
-                                <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                                    <select id="filter-user-role" onchange="window.appData.userPage = 1; renderUserTable();"
-                                        style="padding: 6px 10px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main);">
-                                        <option value="">Semua Hak Akses</option>
-                                        <option value="Guru">Guru</option>
-                                        <option value="Tenaga Kependidikan">Tenaga Kependidikan</option>
-                                        <option value="Admin">Admin</option>
-                                    </select>
-                                    <input type="text" id="filter-user-search" placeholder="Cari nama, email, NIK, NUPTK, mapel..."
-                                        onkeyup="window.appData.userPage = 1; renderUserTable();"
-                                        style="padding: 6px 12px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main); min-width: 210px;">
-                                    <button type="button" class="btn-secondary" onclick="exportDataGuruExcel()"
-                                        title="Export Excel Data Guru & Tendik"
-                                        style="display: flex; align-items: center; gap: 4px; padding: 6px 12px;">
-                                        <span>📥</span> Excel
-                                    </button>
-                                    <button class="btn-secondary" onclick="loadUserData(true)"
-                                        title="Segarkan Data Pengguna"
-                                        style="display: flex; align-items: center; gap: 4px; padding: 6px 12px;">
-                                        <span>🔄</span> Segarkan
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div class="table-container mt-16">
-                                <table class="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th style="width: 40px; text-align: center;">No</th>
-                                            <th>Nama &amp; No. Telp</th>
-                                            <th>NIK / NUPTK</th>
-                                            <th>Mapel / Bidang Tugas</th>
-                                            <th>Email (Akses Login)</th>
-                                            <th>Password</th>
-                                            <th style="width: 130px; text-align: center;">Hak Akses</th>
-                                            <th style="width: 120px; text-align: center;">Aksi</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="tbody-data-pengguna">
-                                        <tr>
-                                            <td colspan="8"
-                                                style="text-align: center; padding: 24px; color: var(--text-muted);">
-                                                Memuat data guru &amp; tenaga kependidikan...
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            <!-- Pagination Data Pengguna (Batas 10 Data) -->
-                            <div class="pagination"
-                                style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px;">
-                                <span class="pagination-info" id="user-pagination-info">Menampilkan 0-0 dari 0
-                                    data</span>
-                                <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center;">
-                                    <button class="btn-secondary" id="user-prev-btn" onclick="changeUserPage(-1)"
-                                        style="padding: 6px 12px;" disabled>Sebelumnya</button>
-                                    <span class="pagination-pages" id="user-pagination-pages"
-                                        style="font-size: 14px; font-weight: 500;">Halaman 1 dari 1</span>
-                                    <button class="btn-secondary" id="user-next-btn" onclick="changeUserPage(1)"
-                                        style="padding: 6px 12px;" disabled>Selanjutnya</button>
-                                </div>
+                        <div class="jurnal-card" style="text-align: center; padding: 32px 20px;">
+                            <div style="font-size: 36px; margin-bottom: 10px;">👩‍🏫</div>
+                            <h3 style="margin-bottom: 6px;">Halaman Data Guru, Tendik &amp; Akun Login</h3>
+                            <p class="subtitle" style="max-width: 520px; margin: 0 auto 18px auto;">
+                                Seluruh input biodata guru (Nama, Email Login, No. Telp, NIK, NUPTK, Mata Pelajaran, Foto) dan akun Tenaga Kependidikan kini tersedia langsung di menu samping <b>Pelaksanaan &rsaquo; Data Guru</b> di bawah menu Data Siswa.
+                            </p>
+                            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                                <button type="button" class="btn-primary" onclick="navigateDashboardTo('pelaksanaan-dataguru')">
+                                    👩‍🏫 Buka Halaman Data Guru
+                                </button>
+                                <button type="button" class="btn-secondary" onclick="navigateDashboardTo('pelaksanaan-kartu'); if(typeof switchKartuTab==='function') switchKartuTab('guru');">
+                                    🪪 Cetak Kartu Guru (Portrait)
+                                </button>
                             </div>
                         </div>
                     </div>

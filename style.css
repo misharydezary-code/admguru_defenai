@@ -5332,14 +5332,28 @@
     }
 
     .idcard-portrait .idcard-header {
-        justify-content: center;
-        text-align: center;
-        padding: 2.2mm 3mm;
-        min-height: 10.5mm;
+        justify-content: flex-start;
+        text-align: left;
+        padding: 2mm 2.8mm;
+        gap: 2mm;
+        min-height: 11mm;
     }
 
     .idcard-portrait .idcard-header-text {
         align-items: center;
+        text-align: center;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .idcard-portrait .idcard-school-name {
+        font-size: 5.9pt;
+        line-height: 1.15;
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
         text-align: center;
     }
 

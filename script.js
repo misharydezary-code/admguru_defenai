@@ -116,6 +116,7 @@
         'dashboard': { section: 'Ringkasan', title: 'Dashboard Utama' },
         'perencanaan-cp': { section: 'Perencanaan', title: 'Capaian & Alur Tujuan Pembelajaran' },
         'pelaksanaan-datasiswa': { section: 'Pelaksanaan', title: 'Data Siswa & Kelas' },
+        'pelaksanaan-dataguru': { section: 'Pelaksanaan', title: 'Data Guru & Tenaga Kependidikan' },
         'pelaksanaan-kartu': { section: 'Pelaksanaan', title: 'Cetak Kartu Pelajar & Identitas Guru' },
         'pelaksanaan-jurnal': { section: 'Pelaksanaan', title: 'Jurnal Mengajar Harian' },
         'pelaksanaan-cetak-jurnal': { section: 'Pelaksanaan', title: 'Riwayat & Cetak Jurnal' },
@@ -579,6 +580,7 @@
         const TENDIK_ALLOWED_VIEWS = new Set([
             'dashboard',
             'pelaksanaan-datasiswa',
+            'pelaksanaan-dataguru',
             'pelaksanaan-kartu',
             'pelaksanaan-cetak-jurnal',
             'pelaksanaan-rekap',
@@ -886,6 +888,10 @@
                     } else if (targetId === 'pelaksanaan-rekap') {
                         if (typeof window.switchPresensiTab === 'function') {
                             window.switchPresensiTab(window.appData.activePresensiTab || 'harian');
+                        }
+                    } else if (targetId === 'pelaksanaan-dataguru') {
+                        if (typeof window.initDataGuruView === 'function') {
+                            window.initDataGuruView();
                         }
                     } else if (targetId === 'pelaksanaan-kartu') {
                         if (typeof window.initKartuPelajarView === 'function') {
@@ -14878,14 +14884,27 @@
             btnPengguna?.classList.add('active');
             if (paneSekolah) paneSekolah.style.display = 'none';
             if (panePengguna) panePengguna.style.display = 'block';
+        }
+    };
+
+    window.initDataGuruView = function () {
+        const isAdmin = String(window.appData?.currentUser?.role || '').trim().toLowerCase() === 'admin';
+        const formCard = document.getElementById('guru-form-card');
+        const thPwd = document.getElementById('th-guru-password');
+        const thAksi = document.getElementById('th-guru-aksi');
+        if (formCard) formCard.style.display = isAdmin ? 'block' : 'none';
+        if (thPwd) thPwd.style.display = isAdmin ? '' : 'none';
+        if (thAksi) thAksi.style.display = isAdmin ? '' : 'none';
+
+        if (isAdmin) {
             if (typeof window.populateMapelGuruDatalist === 'function') window.populateMapelGuruDatalist();
             const pwdInput = document.getElementById('user-password');
             const isEdit = document.getElementById('user-is-edit')?.value === 'true';
             if (!isEdit && pwdInput && !pwdInput.value && typeof window.fillGeneratedStaffPassword === 'function') {
                 window.fillGeneratedStaffPassword();
             }
-            loadUserData();
         }
+        window.loadUserData(false);
     };
 
     window.generateRandomStaffPassword = function () {
@@ -14957,10 +14976,16 @@
 
     window.loadUserData = function (forceRefresh = false) {
         const tbody = document.getElementById('tbody-data-pengguna');
+        const isAdmin = String(window.appData?.currentUser?.role || '').trim().toLowerCase() === 'admin';
+        const thPwd = document.getElementById('th-guru-password');
+        const thAksi = document.getElementById('th-guru-aksi');
+        if (thPwd) thPwd.style.display = isAdmin ? '' : 'none';
+        if (thAksi) thAksi.style.display = isAdmin ? '' : 'none';
+
         if (tbody) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="8" style="text-align: center; padding: 24px; color: var(--text-muted);">
+                    <td colspan="${isAdmin ? 8 : 6}" style="text-align: center; padding: 24px; color: var(--text-muted);">
                         <span class="icon">⏳</span> Mengambil data guru &amp; tenaga kependidikan dari spreadsheet...
                     </td>
                 </tr>
@@ -14968,46 +14993,43 @@
         }
 
         if (typeof google !== 'undefined' && google.script && google.script.run) {
-            console.log('Mengambil data pengguna dari Google Apps Script...');
-            google.script.run
-                .withSuccessHandler(res => {
-                    console.log('Respon getDataPengguna:', res);
-                    if (res && res.success) {
-                        window.appData.usersCache = res.data || [];
-                        if (typeof window.populateMapelGuruDatalist === 'function') window.populateMapelGuruDatalist();
-                        renderUserTable();
-                    } else {
-                        if (tbody) {
-                            tbody.innerHTML = `
-                                <tr>
-                                    <td colspan="8" style="text-align: center; padding: 24px; color: #ef4444;">
-                                        <div><strong>Gagal Memuat Data Guru &amp; Tendik:</strong> ${escapeHtml(res?.message || 'Terjadi kesalahan sistem.')}</div>
-                                        <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
-                                            <span>🔄</span> Coba Lagi
-                                        </button>
-                                    </td>
-                                </tr>
-                            `;
-                        }
-                    }
-                })
-                .withFailureHandler(err => {
-                    console.error('Error getDataPengguna:', err);
-                    if (tbody) {
-                        tbody.innerHTML = `
-                            <tr>
-                                <td colspan="8" style="text-align: center; padding: 24px; color: #ef4444;">
-                                    <div><strong>Gagal Terhubung ke Backend:</strong> ${escapeHtml(err.message || String(err))}</div>
-                                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Pastikan Anda telah menyalin dan menyimpan file <code>code.gs</code> terbaru ke Google Apps Script Editor.</div>
-                                    <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
-                                        <span>🔄</span> Coba Muat Ulang
-                                    </button>
-                                </td>
-                            </tr>
-                        `;
-                    }
-                })
-                .getDataPengguna();
+            const onOk = (res) => {
+                if (res && res.success) {
+                    window.appData.usersCache = res.data || [];
+                    if (typeof window.populateMapelGuruDatalist === 'function') window.populateMapelGuruDatalist();
+                    renderUserTable();
+                } else if (tbody) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="${isAdmin ? 8 : 6}" style="text-align: center; padding: 24px; color: #ef4444;">
+                                <div><strong>Gagal Memuat Data Guru &amp; Tendik:</strong> ${escapeHtml(res?.message || 'Terjadi kesalahan sistem.')}</div>
+                                <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
+                                    <span>🔄</span> Coba Lagi
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }
+            };
+            const onErr = (err) => {
+                console.error('Error loadUserData:', err);
+                if (tbody) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="${isAdmin ? 8 : 6}" style="text-align: center; padding: 24px; color: #ef4444;">
+                                <div><strong>Gagal Terhubung ke Backend:</strong> ${escapeHtml(err.message || String(err))}</div>
+                                <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Pastikan Anda telah menyalin dan deploy ulang file <code>Code.gs</code> terbaru ke Google Apps Script Editor.</div>
+                                <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
+                                    <span>🔄</span> Coba Muat Ulang
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }
+            };
+            const runner = google.script.run.withSuccessHandler(onOk).withFailureHandler(onErr);
+            if (isAdmin) runner.getDataPengguna();
+            else runner.getGuruKartuDirectory();
         } else {
             window.appData.usersCache = [
                 { username: 'admin', email: '', password: '••••••••', nama: 'Administrator', role: 'Admin', telp: '', nik: '', nuptk: '', mapel: '', timestamp: '2026-08-18' },
@@ -15071,10 +15093,11 @@
         if (prevBtn) prevBtn.disabled = (currentPage <= 1);
         if (nextBtn) nextBtn.disabled = (currentPage >= totalPages);
 
+        const isAdminRole = String(window.appData?.currentUser?.role || '').trim().toLowerCase() === 'admin';
         if (totalUsers === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="8" style="text-align: center; padding: 24px; color: var(--text-muted);">
+                    <td colspan="${isAdminRole ? 8 : 6}" style="text-align: center; padding: 24px; color: var(--text-muted);">
                         Belum ada data guru / tenaga kependidikan yang sesuai.
                     </td>
                 </tr>
@@ -15104,6 +15127,30 @@
                 ? `<div class="staff-table-avatar"><img src="${escapeHtml(normFoto)}" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='inline';"><span style="display:none;">${initChar}</span></div>`
                 : `<div class="staff-table-avatar">${initChar}</div>`;
 
+            const pwdCellHtml = isAdminRole ? `
+                    <td>
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                            <span id="${pwdMaskId}" style="font-family: monospace; font-size: 12.5px; color: var(--text-muted);">${maskedPwd}</span>
+                            <button type="button" onclick="toggleTableRowPassword('${pwdMaskId}', decodeURIComponent('${encodeURIComponent(pwdVal)}'), this)" title="Lihat/Sembunyikan" style="background: transparent; border: none; cursor: pointer; font-size: 14px; padding: 2px;">
+                                👁️
+                            </button>
+                        </div>
+                    </td>` : '';
+            const aksiCellHtml = isAdminRole ? `
+                    <td style="text-align: center;">
+                        <div style="display: flex; gap: 5px; justify-content: center;">
+                            <button type="button" class="btn-secondary" onclick="copyStaffLoginWa(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px; color: #10b981;" title="Salin Akun Login (Email & Password)">
+                                📋
+                            </button>
+                            <button type="button" class="btn-secondary" onclick="editUser(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px;" title="Edit Data">
+                                ✏️
+                            </button>
+                            <button type="button" class="btn-secondary" onclick="deleteUser(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px; color: #ef4444;" title="Hapus Pengguna">
+                                🗑️
+                            </button>
+                        </div>
+                    </td>` : '';
+
             html += `
                 <tr>
                     <td style="text-align: center; font-weight: 500;">${rowNumber}</td>
@@ -15126,28 +15173,9 @@
                     <td>
                         <div style="font-weight: 600; color: var(--text-main); font-family: monospace; font-size: 12px;">${escapeHtml(loginKey)}</div>
                     </td>
-                    <td>
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <span id="${pwdMaskId}" style="font-family: monospace; font-size: 12.5px; color: var(--text-muted);">${maskedPwd}</span>
-                            <button type="button" onclick="toggleTableRowPassword('${pwdMaskId}', decodeURIComponent('${encodeURIComponent(pwdVal)}'), this)" title="Lihat/Sembunyikan" style="background: transparent; border: none; cursor: pointer; font-size: 14px; padding: 2px;">
-                                👁️
-                            </button>
-                        </div>
-                    </td>
+                    ${pwdCellHtml}
                     <td style="text-align: center;">${roleBadge}</td>
-                    <td style="text-align: center;">
-                        <div style="display: flex; gap: 5px; justify-content: center;">
-                            <button type="button" class="btn-secondary" onclick="copyStaffLoginWa(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px; color: #10b981;" title="Salin Akun Login (Email & Password)">
-                                📋
-                            </button>
-                            <button type="button" class="btn-secondary" onclick="editUser(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px;" title="Edit Data">
-                                ✏️
-                            </button>
-                            <button type="button" class="btn-secondary" onclick="deleteUser(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px; color: #ef4444;" title="Hapus Pengguna">
-                                🗑️
-                            </button>
-                        </div>
-                    </td>
+                    ${aksiCellHtml}
                 </tr>
             `;
         });
