@@ -10,10 +10,17 @@
     }
     window.escapeHtml = escapeHtml;
 
-    function getLocalYmdDate(d) {
+    // Standarkan seluruh tanggal ke zona waktu sekolah WIB (Asia/Jakarta, UTC+7)
+    // agar selalu sinkron dengan Google Apps Script & Google Sheets meski jam perangkat berbeda zona waktu.
+    function getWibNowDate(d) {
         const dt = d instanceof Date ? d : new Date();
+        const utcMs = dt.getTime() + (dt.getTimezoneOffset() * 60000);
+        return new Date(utcMs + (7 * 3600000));
+    }
+    function getLocalYmdDate(d) {
+        const wib = getWibNowDate(d);
         const z = n => String(n).padStart(2, '0');
-        return `${dt.getFullYear()}-${z(dt.getMonth() + 1)}-${z(dt.getDate())}`;
+        return `${wib.getFullYear()}-${z(wib.getMonth() + 1)}-${z(wib.getDate())}`;
     }
     window.getLocalYmdDate = getLocalYmdDate;
 
@@ -7735,17 +7742,16 @@
         window.setRekapQuickFilter = function (mode) {
             const startDateInput = document.getElementById('rekap-start-date');
             const endDateInput = document.getElementById('rekap-end-date');
-            const today = new Date();
+            const today = getWibNowDate();
             let start, end;
 
             if (mode === 'hari-ini') {
-                start = end = new Date();
+                start = end = new Date(today.getTime());
             } else if (mode === 'minggu-ini') {
                 const day = today.getDay(); // 0 = Sunday, 1 = Monday
-                const diff = today.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
-                start = new Date(today.setDate(diff));
-                end = new Date(start);
-                end.setDate(end.getDate() + 6);
+                const diff = today.getDate() - day + (day === 0 ? -6 : 1);
+                start = new Date(today.getFullYear(), today.getMonth(), diff);
+                end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
             } else if (mode === 'bulan-ini') {
                 start = new Date(today.getFullYear(), today.getMonth(), 1);
                 end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
