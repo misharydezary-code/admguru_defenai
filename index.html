@@ -118,8 +118,8 @@
                 <form id="login-form">
                     <div id="login-staff-fields">
                         <div class="form-group">
-                            <label id="login-username-label">Username</label>
-                            <input type="text" id="login-username" required placeholder="Masukkan username (admin)">
+                            <label id="login-username-label">Email / Username</label>
+                            <input type="text" id="login-username" required placeholder="Masukkan email Anda (atau username admin)">
                         </div>
                     </div>
 
@@ -208,12 +208,12 @@
                     <span class="icon">📊</span> Dashboard
                 </a>
 
-                <div class="nav-section">Perencanaan</div>
+                <div class="nav-section" id="nav-section-perencanaan">Perencanaan</div>
                 <a href="#" class="nav-item" data-target="perencanaan-cp">
                     <span class="icon">📋</span> CP & ATP
                 </a>
 
-                <div class="nav-section">Pelaksanaan</div>
+                <div class="nav-section" id="nav-section-pelaksanaan">Pelaksanaan</div>
                 <a href="#" class="nav-item" data-target="pelaksanaan-datasiswa">
                     <span class="icon">👥</span> Data Siswa
                 </a>
@@ -233,7 +233,7 @@
                     <span class="icon">🌟</span> Observasi G7KAIH
                 </a>
 
-                <div class="nav-section">Penilaian</div>
+                <div class="nav-section" id="nav-section-penilaian">Penilaian</div>
                 <a href="#" class="nav-item" data-target="penilaian-buku-nilai">
                     <span class="icon">📈</span> Buku Nilai
                 </a>
@@ -244,12 +244,12 @@
                     <span class="icon">🎓</span> Rapor & Narasi
                 </a>
 
-                <div class="nav-section">Guru Wali</div>
+                <div class="nav-section" id="nav-section-guru-wali">Guru Wali</div>
                 <a href="#" class="nav-item" data-target="guru-wali">
                     <span class="icon">🧑‍🏫</span> Administrasi Guru Wali
                 </a>
 
-                <div class="nav-section">Analitik</div>
+                <div class="nav-section" id="nav-section-analitik">Analitik</div>
                 <a href="#" class="nav-item" data-target="analitik-progress">
                     <span class="icon">📊</span> Analitik & Progress
                 </a>
@@ -1918,8 +1918,8 @@
                     <div class="page-header">
                         <div>
                             <h1>Pengaturan Admin</h1>
-                            <p class="subtitle">Kelola identitas aplikasi, data profil sekolah, serta manajemen hak
-                                akses pengguna (Admin & Guru).</p>
+                            <p class="subtitle">Kelola identitas sekolah, Data Guru &amp; Tenaga Kependidikan, serta hak
+                                akses login pengguna.</p>
                         </div>
                     </div>
 
@@ -1931,7 +1931,7 @@
                         </button>
                         <button class="wali-tab-btn" id="tab-btn-setting-pengguna"
                             onclick="switchPengaturanTab('pengguna')">
-                            <span>👥</span> Manajemen Data Pengguna (Admin & Guru)
+                            <span>👩‍🏫</span> Data Guru, Tendik &amp; Akun Login
                         </button>
                     </div>
 
@@ -2278,59 +2278,85 @@
                         </div>
                     </div>
 
-                    <!-- PANE 2: Manajemen Data Pengguna (Admin & Guru) -->
+                    <!-- PANE 2: Data Guru, Tenaga Kependidikan & Akun Login -->
                     <div id="pane-pengaturan-pengguna" class="pengaturan-pane" style="display: none;">
-                        <!-- Form Tambah / Edit Pengguna -->
+                        <!-- Form Tambah / Edit Data Guru & Tendik -->
                         <div class="jurnal-card">
                             <div class="card-header"
-                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-                                <h3 id="user-form-title">Tambah Akun Pengguna Baru</h3>
-                                <span style="font-size: 13px; color: var(--text-muted);">Akses Admin & Guru</span>
+                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px;">
+                                <h3 id="user-form-title">Tambah Data Guru / Tenaga Kependidikan</h3>
+                                <span style="font-size: 12.5px; color: var(--text-muted);">Login menggunakan Email + Password acak (6 angka + huruf kecil &amp; besar)</span>
                             </div>
 
                             <form id="form-user-management" onsubmit="handleUserFormSubmit(event)">
                                 <input type="hidden" id="user-is-edit" value="false">
                                 <input type="hidden" id="user-old-username" value="">
+                                <input type="hidden" id="user-username" value="">
 
                                 <div class="wali-grid-2">
                                     <div class="form-group">
-                                        <label>Username <span style="color:#ef4444;">*</span></label>
-                                        <input type="text" id="user-username" placeholder="Misal: bpk_ahmad / guru_ips"
-                                            required autocomplete="off">
-                                        <small style="color:var(--text-muted); font-size:11px;">Digunakan untuk login
-                                            (huruf kecil/angka tanpa spasi)</small>
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Password <span style="color:#ef4444;">*</span></label>
-                                        <div style="position: relative; display: flex; align-items: center;">
-                                            <input type="password" id="user-password" placeholder="Masukkan password"
-                                                required style="padding-right: 40px; width: 100%;">
-                                            <button type="button"
-                                                onclick="togglePasswordVisibility('user-password', this)"
-                                                style="position: absolute; right: 10px; background: transparent; border: none; cursor: pointer; font-size: 16px; color: var(--text-muted);"
-                                                title="Lihat/Sembunyikan Password">
-                                                👁️
-                                            </button>
-                                        </div>
-                                        <small style="color:var(--text-muted); font-size:11px;">Password login
-                                            pengguna</small>
-                                    </div>
-                                </div>
-
-                                <div class="wali-grid-2 mt-16">
-                                    <div class="form-group">
-                                        <label>Nama Lengkap & Gelar <span style="color:#ef4444;">*</span></label>
+                                        <label>Nama Lengkap &amp; Gelar <span style="color:#ef4444;">*</span></label>
                                         <input type="text" id="user-nama" placeholder="Misal: Ahmad Fauzi, S.Pd."
                                             required>
                                     </div>
                                     <div class="form-group">
                                         <label>Hak Akses / Role <span style="color:#ef4444;">*</span></label>
-                                        <select id="user-role" required>
-                                            <option value="Guru" selected>Guru (Akses Mengajar, Nilai, Rapor, Guru Wali)
-                                            </option>
-                                            <option value="Admin">Admin (Akses Penuh Seluruh Menu & Pengaturan Akun)
-                                            </option>
+                                        <select id="user-role" onchange="onUserRoleSelectChange()" required>
+                                            <option value="Guru" selected>Guru (Mengajar, Penilaian, Rapor &amp; Guru Wali)</option>
+                                            <option value="Tenaga Kependidikan">Tenaga Kependidikan (Kesiswaan, Kartu, Presensi &amp; Rekap)</option>
+                                            <option value="Admin">Admin (Akses Penuh Seluruh Menu &amp; Pengaturan)</option>
                                         </select>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>Email (Akses Login) <span style="color:#ef4444;">*</span></label>
+                                        <input type="text" id="user-email" placeholder="Misal: ahmad@sekolah.sch.id"
+                                            required autocomplete="off">
+                                        <small style="color:var(--text-muted); font-size:11px;">Dipakai sebagai username login (akun <code>admin</code> lama tetap didukung).</small>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Password Login <span style="color:#ef4444;">*</span></label>
+                                        <div style="display: flex; align-items: center; gap: 6px;">
+                                            <div style="position: relative; display: flex; align-items: center; flex: 1;">
+                                                <input type="text" id="user-password" placeholder="Klik Acak atau ketik password"
+                                                    required style="padding-right: 36px; width: 100%; font-family: monospace;">
+                                                <button type="button"
+                                                    onclick="togglePasswordVisibility('user-password', this)"
+                                                    style="position: absolute; right: 8px; background: transparent; border: none; cursor: pointer; font-size: 15px; color: var(--text-muted);"
+                                                    title="Lihat/Sembunyikan Password">
+                                                    👁️
+                                                </button>
+                                            </div>
+                                            <button type="button" class="btn-secondary" onclick="fillGeneratedStaffPassword()" style="padding: 8px 11px; font-size: 12px; white-space: nowrap;" title="Buat password baru (6 angka acak + huruf kecil & besar)">
+                                                🎲 Acak
+                                            </button>
+                                        </div>
+                                        <small style="color:var(--text-muted); font-size:11px;">Format acak: 6 angka random + huruf kecil &amp; besar (mis. <code>4k92B817</code>)</small>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>No. Telp / WhatsApp</label>
+                                        <input type="tel" id="user-telp" placeholder="Misal: 081234567890">
+                                    </div>
+                                    <div class="form-group">
+                                        <label id="user-mapel-label">Mata Pelajaran yang Diampu</label>
+                                        <input type="text" id="user-mapel" list="list-mapel-guru" placeholder="Pilih atau ketik Mata Pelajaran (mis. Biologi)">
+                                        <datalist id="list-mapel-guru"></datalist>
+                                    </div>
+                                </div>
+
+                                <div class="wali-grid-2 mt-16">
+                                    <div class="form-group">
+                                        <label>NIK (Nomor Induk Kependudukan)</label>
+                                        <input type="text" id="user-nik" inputmode="numeric" maxlength="20" placeholder="16 digit NIK">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>NUPTK</label>
+                                        <input type="text" id="user-nuptk" inputmode="numeric" maxlength="20" placeholder="16 digit NUPTK (opsional untuk Tendik)">
                                     </div>
                                 </div>
 
@@ -2338,25 +2364,36 @@
                                     <button type="button" class="btn-secondary" onclick="resetUserForm()">Batal /
                                         Reset</button>
                                     <button type="submit" class="btn-primary" id="btn-submit-user">
-                                        <span class="icon">💾</span> Simpan Pengguna
+                                        <span class="icon">💾</span> Simpan Data &amp; Akun
                                     </button>
                                 </div>
                             </form>
                         </div>
 
-                        <!-- Card Tabel Data Pengguna -->
+                        <!-- Card Tabel Data Guru & Tendik -->
                         <div class="jurnal-card mt-24">
                             <div class="card-header"
                                 style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                                 <div>
-                                    <h3>Daftar Pengguna Aplikasi</h3>
-                                    <p class="subtitle" style="margin: 0;">Kelola akun admin dan guru yang memiliki
-                                        akses ke sistem.</p>
+                                    <h3>Daftar Data Guru, Tenaga Kependidikan &amp; Akun</h3>
+                                    <p class="subtitle" style="margin: 0;">Kelola biodata guru/tendik, mata pelajaran, serta kredensial login berbasis Email.</p>
                                 </div>
-                                <div style="display: flex; gap: 10px; align-items: center;">
-                                    <input type="text" id="filter-user-search" placeholder="Cari nama / username..."
+                                <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                    <select id="filter-user-role" onchange="window.appData.userPage = 1; renderUserTable();"
+                                        style="padding: 6px 10px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main);">
+                                        <option value="">Semua Hak Akses</option>
+                                        <option value="Guru">Guru</option>
+                                        <option value="Tenaga Kependidikan">Tenaga Kependidikan</option>
+                                        <option value="Admin">Admin</option>
+                                    </select>
+                                    <input type="text" id="filter-user-search" placeholder="Cari nama, email, NIK, NUPTK, mapel..."
                                         onkeyup="window.appData.userPage = 1; renderUserTable();"
-                                        style="padding: 6px 12px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main);">
+                                        style="padding: 6px 12px; font-size: 13px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--muted-bg); color: var(--text-main); min-width: 210px;">
+                                    <button type="button" class="btn-secondary" onclick="exportDataGuruExcel()"
+                                        title="Export Excel Data Guru & Tendik"
+                                        style="display: flex; align-items: center; gap: 4px; padding: 6px 12px;">
+                                        <span>📥</span> Excel
+                                    </button>
                                     <button class="btn-secondary" onclick="loadUserData(true)"
                                         title="Segarkan Data Pengguna"
                                         style="display: flex; align-items: center; gap: 4px; padding: 6px 12px;">
@@ -2370,19 +2407,20 @@
                                     <thead>
                                         <tr>
                                             <th style="width: 40px; text-align: center;">No</th>
-                                            <th>Username</th>
+                                            <th>Nama &amp; No. Telp</th>
+                                            <th>NIK / NUPTK</th>
+                                            <th>Mapel / Bidang Tugas</th>
+                                            <th>Email (Akses Login)</th>
                                             <th>Password</th>
-                                            <th>Nama Lengkap</th>
-                                            <th style="width: 110px; text-align: center;">Hak Akses</th>
-                                            <th>Terakhir Diperbarui</th>
-                                            <th style="width: 100px; text-align: center;">Aksi</th>
+                                            <th style="width: 130px; text-align: center;">Hak Akses</th>
+                                            <th style="width: 120px; text-align: center;">Aksi</th>
                                         </tr>
                                     </thead>
                                     <tbody id="tbody-data-pengguna">
                                         <tr>
-                                            <td colspan="7"
+                                            <td colspan="8"
                                                 style="text-align: center; padding: 24px; color: var(--text-muted);">
-                                                Memuat data pengguna...
+                                                Memuat data guru &amp; tenaga kependidikan...
                                             </td>
                                         </tr>
                                     </tbody>

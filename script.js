@@ -576,7 +576,22 @@
             });
         }
 
-        // Global function untuk kontrol hak akses Admin vs Guru vs Siswa
+        const TENDIK_ALLOWED_VIEWS = new Set([
+            'dashboard',
+            'pelaksanaan-datasiswa',
+            'pelaksanaan-kartu',
+            'pelaksanaan-cetak-jurnal',
+            'pelaksanaan-rekap',
+            'pelaksanaan-g7kaih',
+            'analitik-progress'
+        ]);
+
+        function isTendikRole(roleStr) {
+            const rl = String(roleStr || '').trim().toLowerCase();
+            return rl === 'tenaga kependidikan' || rl === 'tendik';
+        }
+
+        // Global function untuk kontrol hak akses Admin vs Guru vs Tenaga Kependidikan vs Siswa
         window.applyUserRoleAccess = function (user) {
             if (!user) return;
             document.body.classList.add('is-authenticated');
@@ -584,6 +599,7 @@
             const roleLower = role.toLowerCase();
             const isAdmin = roleLower === 'admin';
             const isStudent = roleLower === 'siswa';
+            const isTendik = isTendikRole(role);
 
             // 1. Update Topbar Profile
             const avatarEl = document.getElementById('topbar-avatar');
@@ -591,10 +607,13 @@
             const roleEl = document.getElementById('topbar-user-role');
 
             if (avatarEl) avatarEl.textContent = (user.nama || user.username || 'U').charAt(0).toUpperCase();
-            if (nameEl) nameEl.textContent = user.nama || user.username || 'Pengguna';
+            if (nameEl) nameEl.textContent = user.nama || user.email || user.username || 'Pengguna';
             if (roleEl) {
-                roleEl.textContent = isAdmin ? 'Admin' : (isStudent ? 'Siswa' : 'Guru');
-                roleEl.className = isAdmin ? 'badge-role-admin' : (isStudent ? 'badge-role-siswa' : 'badge-role-guru');
+                roleEl.textContent = isAdmin ? 'Admin' : (isStudent ? 'Siswa' : (isTendik ? 'Tendik' : 'Guru'));
+                roleEl.className = isAdmin
+                    ? 'badge-role-admin'
+                    : (isStudent ? 'badge-role-siswa' : (isTendik ? 'badge-role-tendik' : 'badge-role-guru'));
+                if (user.mapel) roleEl.title = `${role} • ${user.mapel}`;
             }
 
             if (isStudent) {
@@ -606,7 +625,19 @@
 
             document.body.classList.remove('student-portal-mode');
 
-            // 2. Kontrol visibilitas menu Pengaturan Admin & tombol Atur KKM
+            // Reset seluruh item navigasi sebelum filter role
+            document.querySelectorAll('.sidebar-nav .nav-item[data-target]').forEach(nav => {
+                nav.style.display = 'flex';
+            });
+            ['nav-section-perencanaan', 'nav-section-pelaksanaan', 'nav-section-penilaian', 'nav-section-guru-wali', 'nav-section-analitik', 'nav-section-pengaturan'].forEach(secId => {
+                const secEl = document.getElementById(secId);
+                if (secEl) secEl.style.display = 'block';
+            });
+            document.querySelectorAll('#mobile-bottom-nav .mobile-nav-btn[data-target]').forEach(btn => {
+                btn.style.display = 'flex';
+            });
+
+            // 2. Kontrol visibilitas menu Pengaturan Admin & tombol Atur KKM & akses Tenaga Kependidikan
             const navSectionPengaturan = document.getElementById('nav-section-pengaturan');
             const navItemPengaturan = document.getElementById('nav-item-pengaturan');
             const btnAdminKkm = document.getElementById('btn-admin-atur-kkm');
@@ -615,6 +646,20 @@
                 if (navSectionPengaturan) navSectionPengaturan.style.display = 'block';
                 if (navItemPengaturan) navItemPengaturan.style.display = 'flex';
                 if (btnAdminKkm) btnAdminKkm.style.display = 'inline-flex';
+            } else if (isTendik) {
+                document.querySelectorAll('.sidebar-nav .nav-item[data-target]').forEach(nav => {
+                    const tgt = nav.getAttribute('data-target');
+                    nav.style.display = TENDIK_ALLOWED_VIEWS.has(tgt) ? 'flex' : 'none';
+                });
+                ['nav-section-perencanaan', 'nav-section-penilaian', 'nav-section-guru-wali', 'nav-section-pengaturan'].forEach(secId => {
+                    const secEl = document.getElementById(secId);
+                    if (secEl) secEl.style.display = 'none';
+                });
+                document.querySelectorAll('#mobile-bottom-nav .mobile-nav-btn[data-target]').forEach(btn => {
+                    const tgt = btn.getAttribute('data-target');
+                    btn.style.display = TENDIK_ALLOWED_VIEWS.has(tgt) ? 'flex' : 'none';
+                });
+                if (btnAdminKkm) btnAdminKkm.style.display = 'none';
             } else {
                 // Guru: Sembunyikan seluruh fitur/menu Pengaturan Admin & Atur KKM
                 if (navSectionPengaturan) navSectionPengaturan.style.display = 'none';
@@ -623,7 +668,8 @@
             }
 
             const activeView = document.querySelector('.view-section.active');
-            if (!activeView || activeView.id === 'portal-siswa' || (!isAdmin && activeView.id === 'pengaturan')) {
+            const blockedForTendik = isTendik && activeView && !TENDIK_ALLOWED_VIEWS.has(activeView.id);
+            if (!activeView || activeView.id === 'portal-siswa' || (!isAdmin && activeView.id === 'pengaturan') || blockedForTendik) {
                 document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
                 document.getElementById('dashboard')?.classList.add('active');
                 document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
@@ -772,17 +818,24 @@
 
                 e.preventDefault();
 
-                // Proteksi akses menu Pengaturan hanya untuk Admin
-                if (targetId === 'pengaturan') {
-                    const currentUser = window.appData.currentUser;
-                    if (!currentUser || String(currentUser.role || '').toLowerCase() !== 'admin') {
-                        Swal.fire({
-                            icon: 'warning',
-                            title: 'Akses Terbatas',
-                            text: 'Halaman Pengaturan Admin hanya dapat diakses oleh akun Administrator.'
-                        });
-                        return;
-                    }
+                // Proteksi akses menu Pengaturan hanya untuk Admin & pembatasan Tenaga Kependidikan
+                const currentUser = window.appData.currentUser;
+                const curRoleLower = String(currentUser?.role || '').trim().toLowerCase();
+                if (targetId === 'pengaturan' && curRoleLower !== 'admin') {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Akses Terbatas',
+                        text: 'Halaman Pengaturan Admin hanya dapat diakses oleh akun Administrator.'
+                    });
+                    return;
+                }
+                if (isTendikRole(curRoleLower) && !TENDIK_ALLOWED_VIEWS.has(targetId)) {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Akses Terbatas',
+                        text: 'Menu pembelajaran/penilaian ini khusus untuk akun Guru & Administrator.'
+                    });
+                    return;
                 }
 
                 if (window.innerWidth <= 900 && sidebar && sidebar.classList.contains('open')) {
@@ -14825,8 +14878,69 @@
             btnPengguna?.classList.add('active');
             if (paneSekolah) paneSekolah.style.display = 'none';
             if (panePengguna) panePengguna.style.display = 'block';
+            if (typeof window.populateMapelGuruDatalist === 'function') window.populateMapelGuruDatalist();
+            const pwdInput = document.getElementById('user-password');
+            const isEdit = document.getElementById('user-is-edit')?.value === 'true';
+            if (!isEdit && pwdInput && !pwdInput.value && typeof window.fillGeneratedStaffPassword === 'function') {
+                window.fillGeneratedStaffPassword();
+            }
             loadUserData();
         }
+    };
+
+    window.generateRandomStaffPassword = function () {
+        const digits = '0123456789';
+        const lowers = 'abcdefghijkmnopqrstuvwxyz';
+        const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        const chars = [];
+        for (let i = 0; i < 6; i++) {
+            chars.push(digits.charAt(Math.floor(Math.random() * digits.length)));
+        }
+        chars.push(lowers.charAt(Math.floor(Math.random() * lowers.length)));
+        chars.push(uppers.charAt(Math.floor(Math.random() * uppers.length)));
+        for (let i = chars.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = chars[i];
+            chars[i] = chars[j];
+            chars[j] = tmp;
+        }
+        return chars.join('');
+    };
+
+    window.fillGeneratedStaffPassword = function () {
+        const pwdEl = document.getElementById('user-password');
+        if (!pwdEl) return '';
+        const newPwd = window.generateRandomStaffPassword();
+        pwdEl.value = newPwd;
+        pwdEl.type = 'text';
+        return newPwd;
+    };
+
+    window.onUserRoleSelectChange = function () {
+        const role = document.getElementById('user-role')?.value || 'Guru';
+        const lbl = document.getElementById('user-mapel-label');
+        const inp = document.getElementById('user-mapel');
+        const isTendik = String(role).toLowerCase() === 'tenaga kependidikan';
+        if (lbl) lbl.textContent = isTendik ? 'Bidang Tugas / Jabatan (Tendik)' : 'Mata Pelajaran yang Diampu';
+        if (inp) inp.placeholder = isTendik ? 'Misal: Operator Sekolah / Kepala TU / Pustakawan' : 'Pilih atau ketik Mata Pelajaran (mis. Biologi)';
+    };
+
+    window.populateMapelGuruDatalist = function () {
+        const dl = document.getElementById('list-mapel-guru');
+        if (!dl) return;
+        const set = new Set([
+            'Pendidikan Agama Islam', 'Pendidikan Pancasila', 'Bahasa Indonesia', 'Matematika',
+            'Bahasa Inggris', 'Fisika', 'Kimia', 'Biologi', 'Sejarah', 'Geografi', 'Ekonomi',
+            'Sosiologi', 'Informatika', 'PJOK', 'Seni Budaya', 'Prakarya', 'Bahasa Arab',
+            'Tahfidz', 'Bimbingan Konseling',
+            'Kepala Tata Usaha', 'Operator Sekolah', 'Staf Tata Usaha', 'Pustakawan', 'Laboran'
+        ]);
+        (window.appData?.daftarMapel || []).forEach(m => { if (m) set.add(String(m).trim()); });
+        (window.appData?.atp || []).forEach(a => { if (a.mapel) set.add(String(a.mapel).trim()); });
+        (window.appData?.nilaiData || []).forEach(n => { if (n.mapel) set.add(String(n.mapel).trim()); });
+        (window.appData?.usersCache || []).forEach(u => { if (u.mapel) set.add(String(u.mapel).trim()); });
+        dl.innerHTML = Array.from(set).sort((a, b) => a.localeCompare(b, 'id'))
+            .map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
     };
 
     window.togglePasswordVisibility = function (inputId, btnEl) {
@@ -14846,8 +14960,8 @@
         if (tbody) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">
-                        <span class="icon">⏳</span> Mengambil data pengguna dari database spreadsheet...
+                    <td colspan="8" style="text-align: center; padding: 24px; color: var(--text-muted);">
+                        <span class="icon">⏳</span> Mengambil data guru &amp; tenaga kependidikan dari spreadsheet...
                     </td>
                 </tr>
             `;
@@ -14860,13 +14974,14 @@
                     console.log('Respon getDataPengguna:', res);
                     if (res && res.success) {
                         window.appData.usersCache = res.data || [];
+                        if (typeof window.populateMapelGuruDatalist === 'function') window.populateMapelGuruDatalist();
                         renderUserTable();
                     } else {
                         if (tbody) {
                             tbody.innerHTML = `
                                 <tr>
-                                    <td colspan="7" style="text-align: center; padding: 24px; color: #ef4444;">
-                                        <div><strong>Gagal Memuat Data Pengguna:</strong> ${escapeHtml(res?.message || 'Terjadi kesalahan sistem.')}</div>
+                                    <td colspan="8" style="text-align: center; padding: 24px; color: #ef4444;">
+                                        <div><strong>Gagal Memuat Data Guru &amp; Tendik:</strong> ${escapeHtml(res?.message || 'Terjadi kesalahan sistem.')}</div>
                                         <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
                                             <span>🔄</span> Coba Lagi
                                         </button>
@@ -14881,7 +14996,7 @@
                     if (tbody) {
                         tbody.innerHTML = `
                             <tr>
-                                <td colspan="7" style="text-align: center; padding: 24px; color: #ef4444;">
+                                <td colspan="8" style="text-align: center; padding: 24px; color: #ef4444;">
                                     <div><strong>Gagal Terhubung ke Backend:</strong> ${escapeHtml(err.message || String(err))}</div>
                                     <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Pastikan Anda telah menyalin dan menyimpan file <code>code.gs</code> terbaru ke Google Apps Script Editor.</div>
                                     <button class="btn-secondary mt-16" onclick="loadUserData(true)" style="margin-top: 10px; display: inline-flex; align-items: center; gap: 6px;">
@@ -14895,27 +15010,40 @@
                 .getDataPengguna();
         } else {
             window.appData.usersCache = [
-                { username: 'admin', password: '••••••••', nama: 'Administrator', role: 'Admin', timestamp: '2026-08-18' },
-                { username: 'guru', password: '••••••••', nama: 'Guru Mata Pelajaran', role: 'Guru', timestamp: '2026-08-18' }
+                { username: 'admin', email: '', password: '••••••••', nama: 'Administrator', role: 'Admin', telp: '', nik: '', nuptk: '', mapel: '', timestamp: '2026-08-18' },
+                { username: 'guru@sekolah.sch.id', email: 'guru@sekolah.sch.id', password: '••••••••', nama: 'Guru Mata Pelajaran', role: 'Guru', telp: '081234567890', nik: '3273011234560001', nuptk: '1234567890123456', mapel: 'Biologi', timestamp: '2026-08-18' }
             ];
             renderUserTable();
         }
     };
 
+    function getFilteredUsersList() {
+        const searchQuery = (document.getElementById('filter-user-search')?.value || '').trim().toLowerCase();
+        const roleFilter = (document.getElementById('filter-user-role')?.value || '').trim().toLowerCase();
+        let users = window.appData.usersCache || [];
+        if (roleFilter) {
+            users = users.filter(u => String(u.role || '').trim().toLowerCase() === roleFilter);
+        }
+        if (searchQuery) {
+            users = users.filter(u =>
+                (u.username || '').toLowerCase().includes(searchQuery) ||
+                (u.email || '').toLowerCase().includes(searchQuery) ||
+                (u.nama || '').toLowerCase().includes(searchQuery) ||
+                (u.telp || '').toLowerCase().includes(searchQuery) ||
+                (u.nik || '').toLowerCase().includes(searchQuery) ||
+                (u.nuptk || '').toLowerCase().includes(searchQuery) ||
+                (u.mapel || '').toLowerCase().includes(searchQuery) ||
+                (u.role || '').toLowerCase().includes(searchQuery)
+            );
+        }
+        return users;
+    }
+
     window.renderUserTable = function () {
         const tbody = document.getElementById('tbody-data-pengguna');
         if (!tbody) return;
 
-        const searchQuery = (document.getElementById('filter-user-search')?.value || '').trim().toLowerCase();
-        let users = window.appData.usersCache || [];
-
-        if (searchQuery) {
-            users = users.filter(u =>
-                (u.username || '').toLowerCase().includes(searchQuery) ||
-                (u.nama || '').toLowerCase().includes(searchQuery) ||
-                (u.role || '').toLowerCase().includes(searchQuery)
-            );
-        }
+        const users = getFilteredUsersList();
 
         const totalUsers = users.length;
         const perPage = window.appData.userPerPage || 10;
@@ -14929,34 +15057,25 @@
         const endIndex = Math.min(startIndex + perPage, totalUsers);
         const paginatedUsers = users.slice(startIndex, endIndex);
 
-        // Update Pagination Controls UI
         const infoEl = document.getElementById('user-pagination-info');
         const pagesEl = document.getElementById('user-pagination-pages');
         const prevBtn = document.getElementById('user-prev-btn');
         const nextBtn = document.getElementById('user-next-btn');
 
         if (infoEl) {
-            if (totalUsers === 0) {
-                infoEl.textContent = 'Menampilkan 0-0 dari 0 data';
-            } else {
-                infoEl.textContent = `Menampilkan ${startIndex + 1}-${endIndex} dari ${totalUsers} data`;
-            }
+            infoEl.textContent = totalUsers === 0
+                ? 'Menampilkan 0-0 dari 0 data'
+                : `Menampilkan ${startIndex + 1}-${endIndex} dari ${totalUsers} data`;
         }
-        if (pagesEl) {
-            pagesEl.textContent = `Halaman ${currentPage} dari ${totalPages}`;
-        }
-        if (prevBtn) {
-            prevBtn.disabled = (currentPage <= 1);
-        }
-        if (nextBtn) {
-            nextBtn.disabled = (currentPage >= totalPages);
-        }
+        if (pagesEl) pagesEl.textContent = `Halaman ${currentPage} dari ${totalPages}`;
+        if (prevBtn) prevBtn.disabled = (currentPage <= 1);
+        if (nextBtn) nextBtn.disabled = (currentPage >= totalPages);
 
         if (totalUsers === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">
-                        Belum ada data pengguna yang sesuai.
+                    <td colspan="8" style="text-align: center; padding: 24px; color: var(--text-muted);">
+                        Belum ada data guru / tenaga kependidikan yang sesuai.
                     </td>
                 </tr>
             `;
@@ -14966,38 +15085,54 @@
         let html = '';
         paginatedUsers.forEach((u, idx) => {
             const rowNumber = startIndex + idx + 1;
-            const isAdmin = (u.role || '').toLowerCase() === 'admin';
+            const rl = String(u.role || 'Guru').trim().toLowerCase();
+            const isAdmin = rl === 'admin';
+            const isTendik = rl === 'tenaga kependidikan' || rl === 'tendik';
             const roleBadge = isAdmin
                 ? `<span class="badge-role-admin">Admin</span>`
-                : `<span class="badge-role-guru">Guru</span>`;
+                : (isTendik ? `<span class="badge-role-tendik">Tendik</span>` : `<span class="badge-role-guru">Guru</span>`);
 
             const pwdMaskId = `pwd-mask-${rowNumber}`;
             const pwdVal = String(u.password || '');
             const maskedPwd = '•'.repeat(Math.min(Math.max(pwdVal.length, 6), 10));
+            const loginKey = u.email || u.username;
+            const encodedKey = encodeURIComponent(u.username || u.email);
 
             html += `
                 <tr>
                     <td style="text-align: center; font-weight: 500;">${rowNumber}</td>
                     <td>
-                        <div style="font-weight: 600; color: var(--text-main); font-family: monospace;">${escapeHtml(u.username)}</div>
+                        <div style="font-weight: 600; color: var(--text-main);">${escapeHtml(u.nama)}</div>
+                        ${u.telp ? `<div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">📞 ${escapeHtml(u.telp)}</div>` : ''}
                     </td>
                     <td>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <span id="${pwdMaskId}" style="font-family: monospace; font-size: 13px; color: var(--text-muted);">${maskedPwd}</span>
+                        <div style="font-size: 11.5px; font-family: monospace; color: var(--text-main);">NIK: ${escapeHtml(u.nik || '-')}</div>
+                        <div style="font-size: 11.5px; font-family: monospace; color: var(--text-muted); margin-top: 2px;">NUPTK: ${escapeHtml(u.nuptk || '-')}</div>
+                    </td>
+                    <td>
+                        ${u.mapel ? `<span class="tp-atp-badge">${escapeHtml(u.mapel)}</span>` : '<span style="color:var(--text-muted); font-size:12px;">-</span>'}
+                    </td>
+                    <td>
+                        <div style="font-weight: 600; color: var(--text-main); font-family: monospace; font-size: 12px;">${escapeHtml(loginKey)}</div>
+                    </td>
+                    <td>
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                            <span id="${pwdMaskId}" style="font-family: monospace; font-size: 12.5px; color: var(--text-muted);">${maskedPwd}</span>
                             <button type="button" onclick="toggleTableRowPassword('${pwdMaskId}', decodeURIComponent('${encodeURIComponent(pwdVal)}'), this)" title="Lihat/Sembunyikan" style="background: transparent; border: none; cursor: pointer; font-size: 14px; padding: 2px;">
                                 👁️
                             </button>
                         </div>
                     </td>
-                    <td style="font-weight: 500;">${escapeHtml(u.nama)}</td>
                     <td style="text-align: center;">${roleBadge}</td>
-                    <td style="font-size: 12px; color: var(--text-muted);">${escapeHtml(u.timestamp || '-')}</td>
                     <td style="text-align: center;">
-                        <div style="display: flex; gap: 6px; justify-content: center;">
-                            <button type="button" class="btn-secondary" onclick="editUser(decodeURIComponent('${encodeURIComponent(u.username)}'))" style="padding: 4px 8px; font-size: 12px;" title="Edit Data">
+                        <div style="display: flex; gap: 5px; justify-content: center;">
+                            <button type="button" class="btn-secondary" onclick="copyStaffLoginWa(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px; color: #10b981;" title="Salin Akun Login (Email & Password)">
+                                📋
+                            </button>
+                            <button type="button" class="btn-secondary" onclick="editUser(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px;" title="Edit Data">
                                 ✏️
                             </button>
-                            <button type="button" class="btn-secondary" onclick="deleteUser(decodeURIComponent('${encodeURIComponent(u.username)}'))" style="padding: 4px 8px; font-size: 12px; color: #ef4444;" title="Hapus Pengguna">
+                            <button type="button" class="btn-secondary" onclick="deleteUser(decodeURIComponent('${encodedKey}'))" style="padding: 4px 7px; font-size: 12px; color: #ef4444;" title="Hapus Pengguna">
                                 🗑️
                             </button>
                         </div>
@@ -15010,21 +15145,71 @@
     };
 
     window.changeUserPage = function (delta) {
-        let users = window.appData.usersCache || [];
-        const searchQuery = (document.getElementById('filter-user-search')?.value || '').trim().toLowerCase();
-        if (searchQuery) {
-            users = users.filter(u =>
-                (u.username || '').toLowerCase().includes(searchQuery) ||
-                (u.nama || '').toLowerCase().includes(searchQuery) ||
-                (u.role || '').toLowerCase().includes(searchQuery)
-            );
-        }
+        const users = getFilteredUsersList();
         const totalPages = Math.max(1, Math.ceil(users.length / (window.appData.userPerPage || 10)));
         const newPage = (window.appData.userPage || 1) + delta;
         if (newPage >= 1 && newPage <= totalPages) {
             window.appData.userPage = newPage;
             renderUserTable();
         }
+    };
+
+    window.copyStaffLoginWa = function (key) {
+        const norm = String(key || '').trim().toLowerCase();
+        const user = (window.appData.usersCache || []).find(u =>
+            String(u.username || '').trim().toLowerCase() === norm ||
+            String(u.email || '').trim().toLowerCase() === norm
+        );
+        if (!user) return;
+        const p = window.appData.pengaturan || {};
+        const sekolah = p['Nama Sekolah'] || 'Sekolah';
+        const loginEmail = user.email || user.username;
+        const text = [
+            `*AKUN LOGIN APLIKASI ADMINISTRASI*`,
+            sekolah,
+            `Nama : ${user.nama}`,
+            `Hak Akses : ${user.role}${user.mapel ? ' (' + user.mapel + ')' : ''}`,
+            ``,
+            `Email Login : ${loginEmail}`,
+            `Password : ${user.password}`,
+            ``,
+            `Silakan login menggunakan email dan password di atas.`
+        ].join('\n');
+        if (typeof copyTextToClipboard === 'function') {
+            copyTextToClipboard(text, `Akun login ${user.nama} disalin!`);
+        } else if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+                Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `Akun login ${user.nama} disalin!`, timer: 2000, showConfirmButton: false });
+            });
+        }
+    };
+
+    window.exportDataGuruExcel = function () {
+        const list = getFilteredUsersList();
+        if (!list.length) {
+            Swal.fire('Info', 'Tidak ada data guru/tenaga kependidikan untuk diekspor.', 'info');
+            return;
+        }
+        if (typeof XLSX === 'undefined') {
+            Swal.fire('Info', 'Library Excel belum siap.', 'warning');
+            return;
+        }
+        const rows = list.map((u, idx) => ({
+            No: idx + 1,
+            'Nama Lengkap': u.nama || '',
+            'Hak Akses': u.role || '',
+            'Mata Pelajaran / Bidang Tugas': u.mapel || '',
+            'Email Login': u.email || u.username || '',
+            Password: u.password || '',
+            'No. Telp / WA': u.telp || '',
+            NIK: u.nik || '',
+            NUPTK: u.nuptk || '',
+            'Terakhir Diperbarui': u.timestamp || ''
+        }));
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Data_Guru_Tendik');
+        XLSX.writeFile(wb, `Data_Guru_Tendik_${getLocalYmdDate()}.xlsx`);
     };
 
     window.toggleTableRowPassword = function (spanId, rawPassword, btnEl) {
@@ -15046,13 +15231,28 @@
 
         const isEdit = document.getElementById('user-is-edit').value === 'true';
         const oldUsername = document.getElementById('user-old-username').value;
-        const username = document.getElementById('user-username').value.trim();
-        const password = document.getElementById('user-password').value.trim();
-        const nama = document.getElementById('user-nama').value.trim();
-        const role = document.getElementById('user-role').value;
+        const emailVal = (document.getElementById('user-email')?.value || '').trim();
+        const hiddenUsername = (document.getElementById('user-username')?.value || '').trim();
+        let password = (document.getElementById('user-password')?.value || '').trim();
+        const nama = (document.getElementById('user-nama')?.value || '').trim();
+        const role = document.getElementById('user-role')?.value || 'Guru';
+        const telp = (document.getElementById('user-telp')?.value || '').trim();
+        const nik = (document.getElementById('user-nik')?.value || '').trim();
+        const nuptk = (document.getElementById('user-nuptk')?.value || '').trim();
+        const mapel = (document.getElementById('user-mapel')?.value || '').trim();
 
-        if (!username || !password || !nama || !role) {
-            Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Harap isi seluruh kolom yang bertanda bintang (*).' });
+        if (!password && !isEdit) {
+            password = window.fillGeneratedStaffPassword();
+        }
+
+        const isLegacyAdminKey = isEdit && String(oldUsername).toLowerCase() === 'admin' && !emailVal.includes('@');
+        const loginIdentifier = emailVal || hiddenUsername;
+        if (!loginIdentifier || !password || !nama || !role) {
+            Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Harap isi Nama Lengkap, Email Login, Password, dan Hak Akses!' });
+            return;
+        }
+        if (!isLegacyAdminKey && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+            Swal.fire({ icon: 'warning', title: 'Format Email Tidak Valid', text: 'Masukkan alamat email yang valid (contoh: nama@sekolah.sch.id) untuk akses login.' });
             return;
         }
 
@@ -15064,10 +15264,15 @@
         const payload = {
             isEdit: isEdit,
             oldUsername: oldUsername,
-            username: username,
+            username: isLegacyAdminKey ? oldUsername : emailVal.toLowerCase(),
+            email: isLegacyAdminKey ? '' : emailVal.toLowerCase(),
             password: password,
             nama: nama,
-            role: role
+            role: role,
+            telp: telp,
+            nik: nik,
+            nuptk: nuptk,
+            mapel: mapel
         };
 
         if (typeof google !== 'undefined' && google.script && google.script.run) {
@@ -15103,26 +15308,36 @@
         } else {
             submitBtn.innerHTML = origText;
             submitBtn.disabled = false;
-            Swal.fire({ icon: 'success', title: 'Berhasil (Demo)', text: 'Data pengguna tersimpan.', timer: 1500, showConfirmButton: false });
+            Swal.fire({ icon: 'success', title: 'Berhasil (Demo)', text: 'Data guru/tendik tersimpan.', timer: 1500, showConfirmButton: false });
             resetUserForm();
         }
     };
 
     window.editUser = function (username) {
-        const user = (window.appData.usersCache || []).find(u => String(u.username).trim().toLowerCase() === String(username).trim().toLowerCase());
+        const keyNorm = String(username || '').trim().toLowerCase();
+        const user = (window.appData.usersCache || []).find(u =>
+            String(u.username || '').trim().toLowerCase() === keyNorm ||
+            String(u.email || '').trim().toLowerCase() === keyNorm
+        );
         if (!user) return;
 
         document.getElementById('user-is-edit').value = 'true';
-        document.getElementById('user-old-username').value = user.username;
-        document.getElementById('user-username').value = user.username;
+        document.getElementById('user-old-username').value = user.username || user.email || '';
+        document.getElementById('user-username').value = user.username || user.email || '';
+        document.getElementById('user-email').value = user.email || user.username || '';
         document.getElementById('user-password').value = user.password || '';
         document.getElementById('user-nama').value = user.nama || '';
         document.getElementById('user-role').value = user.role || 'Guru';
+        if (document.getElementById('user-telp')) document.getElementById('user-telp').value = user.telp || '';
+        if (document.getElementById('user-nik')) document.getElementById('user-nik').value = user.nik || '';
+        if (document.getElementById('user-nuptk')) document.getElementById('user-nuptk').value = user.nuptk || '';
+        if (document.getElementById('user-mapel')) document.getElementById('user-mapel').value = user.mapel || '';
+        if (typeof window.onUserRoleSelectChange === 'function') window.onUserRoleSelectChange();
 
-        document.getElementById('user-form-title').textContent = `Edit Akun Pengguna: ${user.username}`;
+        document.getElementById('user-form-title').textContent = `Edit Data: ${user.nama || user.username}`;
         const submitBtn = document.getElementById('btn-submit-user');
         if (submitBtn) {
-            submitBtn.innerHTML = '<span class="icon">🔄</span> Update Pengguna';
+            submitBtn.innerHTML = '<span class="icon">🔄</span> Update Data &amp; Akun';
         }
 
         document.getElementById('form-user-management')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -15163,12 +15378,15 @@
     window.resetUserForm = function () {
         document.getElementById('user-is-edit').value = 'false';
         document.getElementById('user-old-username').value = '';
+        if (document.getElementById('user-username')) document.getElementById('user-username').value = '';
         document.getElementById('form-user-management')?.reset();
-        document.getElementById('user-form-title').textContent = 'Tambah Akun Pengguna Baru';
+        document.getElementById('user-form-title').textContent = 'Tambah Data Guru / Tenaga Kependidikan';
         const submitBtn = document.getElementById('btn-submit-user');
         if (submitBtn) {
-            submitBtn.innerHTML = '<span class="icon">💾</span> Simpan Pengguna';
+            submitBtn.innerHTML = '<span class="icon">💾</span> Simpan Data &amp; Akun';
         }
+        if (typeof window.onUserRoleSelectChange === 'function') window.onUserRoleSelectChange();
+        if (typeof window.fillGeneratedStaffPassword === 'function') window.fillGeneratedStaffPassword();
     };
 
     // =========================================================================

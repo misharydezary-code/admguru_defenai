@@ -3009,6 +3009,18 @@
         display: inline-block;
     }
 
+    .badge-role-tendik {
+        background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(14, 165, 233, 0.3));
+        color: #60a5fa !important;
+        border: 1px solid rgba(59, 130, 246, 0.4);
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        display: inline-block;
+    }
+
     body.light-mode .badge-role-admin {
         background: #fee2e2;
         color: #b91c1c !important;
@@ -3019,6 +3031,12 @@
         background: #d1fae5;
         color: #047857 !important;
         border-color: #6ee7b7;
+    }
+
+    body.light-mode .badge-role-tendik {
+        background: #dbeafe;
+        color: #1d4ed8 !important;
+        border-color: #93c5fd;
     }
 
     .pengaturan-pane {
