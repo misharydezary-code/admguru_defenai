@@ -26,6 +26,8 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <!-- QR Code Generator lokal di browser untuk Kartu Pelajar & Absensi -->
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <!-- HTML5 QR Code Scanner (Kamera & File Foto) untuk Absensi & Login Siswa -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
     <!-- Animate.css -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" />
@@ -119,6 +121,10 @@
                     </div>
 
                     <div id="login-student-fields" class="login-student-fields" style="display: none;">
+                        <button type="button" class="btn-qr-login" onclick="openQrScannerModal('student-login')">
+                            <span>📷</span> Scan QR Kartu Pelajar (Login Cepat)
+                        </button>
+                        <div class="login-qr-divider"><span>atau pilih kelas &amp; nama manual</span></div>
                         <div class="login-student-row">
                             <div class="form-group">
                                 <label for="login-student-kelas">Kelas</label>
@@ -977,8 +983,13 @@
                     </div>
 
                     <div class="jurnal-card mt-24">
-                        <div class="card-header">
-                            <h3>Presensi Siswa</h3>
+                        <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                <h3 style="margin: 0;">Presensi Siswa</h3>
+                                <button type="button" class="btn-qr-absensi" onclick="openQrScannerModal('attendance')">
+                                    📷 Scan QR Absensi
+                                </button>
+                            </div>
                             <div class="legend">
                                 <span class="legend-item"><span class="dot dot-h"></span> Hadir</span>
                                 <span class="legend-item"><span class="dot dot-s"></span> Sakit</span>
@@ -4275,6 +4286,105 @@
     </div>
 
     <!-- Modal removed -->
+
+    <!-- Modal Scan QR Code (Absensi Jurnal & Login Portal Siswa + Sapaan Suara) -->
+    <div class="modal-overlay" id="modalScanQr">
+        <div class="modal-container qr-modal-container">
+            <div class="modal-header">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <span style="font-size: 18px;">📷</span>
+                    <div>
+                        <h3 id="qr-modal-title" style="margin: 0;">Scan QR Absensi Siswa</h3>
+                        <div id="qr-modal-subtitle" style="font-size: 11px; color: var(--text-muted);">Arahkan QR Kartu Pelajar ke kamera atau tempel dengan USB Scanner</div>
+                    </div>
+                </div>
+                <button type="button" class="modal-close" onclick="closeQrScannerModal()" title="Tutup Scanner">&times;</button>
+            </div>
+            <div class="modal-body qr-modal-body">
+                <!-- Pengaturan Suara & Template Sapaan Hangat -->
+                <div class="qr-voice-bar">
+                    <div class="qr-voice-row">
+                        <button type="button" id="btn-qr-voice-toggle" class="qr-voice-pill active" onclick="toggleQrVoiceEnabled()">
+                            🔊 Suara Aktif
+                        </button>
+                        <select id="qr-greeting-template" class="qr-greeting-select" onchange="onQrGreetingTemplateChange()" title="Pilih template ucapan suara saat scan berhasil">
+                            <option value="random">🎲 Acak Variasi Sapaan</option>
+                            <option value="assalamualaikum">🕌 Assalamualaikum, {nama}...</option>
+                            <option value="selamat_datang">👋 Selamat datang, {nama}...</option>
+                            <option value="semangat">🔥 Semangat hari ini, {nama}...</option>
+                            <option value="pagi_cerah">🌟 Terima kasih tepat waktu, {nama}...</option>
+                            <option value="custom">✏️ Template Kustom Sendiri...</option>
+                        </select>
+                        <button type="button" class="btn-secondary qr-test-voice-btn" onclick="testQrVoiceGreeting()" title="Uji coba ucapan suara">
+                            ▶️ Uji Suara
+                        </button>
+                    </div>
+                    <div id="qr-greeting-custom-wrap" style="display: none; margin-top: 7px;">
+                        <input type="text" id="qr-greeting-custom" placeholder="Contoh: Assalamualaikum {nama}, selamat belajar hari ini!" oninput="saveQrGreetingPreference()" style="width: 100%; padding: 6px 10px; font-size: 12px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main);">
+                    </div>
+                </div>
+
+                <!-- Opsi Khusus Mode Absensi -->
+                <div id="qr-absensi-options" class="qr-absensi-options">
+                    <label class="qr-alpha-check">
+                        <input type="checkbox" id="qr-mark-alpha-init" checked>
+                        <span>Set siswa belum discan menjadi <b>Alpha (A)</b> saat scan pertama</span>
+                    </label>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span id="qr-absensi-counter" class="qr-counter-badge">Hadir: 0 / 0</span>
+                        <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 11px; flex: 0 0 auto;" onclick="resetAllJurnalToAlpha()">
+                            Reset Semua ke A
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Area Kamera Scanner -->
+                <div class="qr-camera-section">
+                    <div class="qr-camera-controls">
+                        <select id="qr-camera-select" class="qr-camera-select">
+                            <option value="">Memuat daftar kamera...</option>
+                        </select>
+                        <button type="button" id="btn-qr-cam-toggle" class="btn-primary" style="padding: 6px 12px; font-size: 12px;" onclick="toggleQrCamera()">
+                            ▶️ Nyalakan Kamera
+                        </button>
+                        <button type="button" class="btn-secondary" style="padding: 6px 11px; font-size: 12px; flex: 0 0 auto;" onclick="document.getElementById('qr-scan-file-input').click()" title="Scan dari foto/gambar kartu pelajar">
+                            🖼️ Scan dari Foto
+                        </button>
+                        <input type="file" id="qr-scan-file-input" accept="image/*" style="display: none;" onchange="handleQrFileUpload(this)">
+                    </div>
+
+                    <div id="qr-scanner-region" class="qr-reader-frame">
+                        <div class="qr-reader-placeholder">
+                            <span style="font-size: 28px;">📷</span>
+                            <span>Menunggu kamera aktif...</span>
+                        </div>
+                    </div>
+
+                    <!-- Fallback USB Barcode/QR Scanner & Paste -->
+                    <div class="qr-manual-row">
+                        <input type="text" id="qr-manual-input" placeholder="Atau scan dengan alat USB Barcode/QR Scanner / ketik NIS lalu tekan Enter..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); submitQrManualInput(); }">
+                        <button type="button" class="btn-secondary" style="flex: 0 0 auto; padding: 7px 12px;" onclick="submitQrManualInput()">Proses</button>
+                    </div>
+                </div>
+
+                <!-- Banner Hasil Scan Terakhir + Ucapan Sapaan -->
+                <div id="qr-last-result" class="qr-last-result" style="display: none;"></div>
+
+                <!-- Riwayat Scan Absensi Sesi Ini -->
+                <div id="qr-history-wrap" style="display: none; margin-top: 10px;">
+                    <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 5px;">
+                        Riwayat Scan Kehadiran Sesi Ini
+                    </div>
+                    <div id="qr-scan-history" class="qr-history-list"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-primary" onclick="closeQrScannerModal()">
+                    ✅ Selesai / Tutup
+                </button>
+            </div>
+        </div>
+    </div>
 
     <!-- Konfigurasi URL Backend Google Apps Script & Bridge Fetch API -->
     <script src="config.js"></script>

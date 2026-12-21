@@ -788,6 +788,19 @@
             });
         });
 
+        function runStudentAuthRpc(creds, periodOpt, onOk, onErr) {
+            if (!creds || typeof google === 'undefined' || !google.script || !google.script.run) return;
+            const runner = google.script.run
+                .withSuccessHandler(onOk)
+                .withFailureHandler(onErr || (() => {}));
+            if (creds.qrPayload) {
+                runner.verifyStudentQrLogin(creds.qrPayload, periodOpt || null);
+            } else {
+                runner.verifyStudentLogin(creds.nama, creds.nisn, creds.kelas || '', creds.menu || '', periodOpt || null);
+            }
+        }
+        window.runStudentAuthRpc = runStudentAuthRpc;
+
         // 1B. RESTORE SESSION SAAT HALAMAN DI-REFRESH
         (function restoreSessionOnReload() {
             const sess = readSavedAuthSession();
@@ -811,9 +824,11 @@
                 if (window.appData.studentPortal) {
                     window.renderStudentPortalView();
                 }
-                if (typeof google !== 'undefined' && google.script && sess.studentCreds && sess.studentCreds.nama && sess.studentCreds.nisn) {
-                    google.script.run
-                        .withSuccessHandler(res => {
+                if (typeof google !== 'undefined' && google.script && sess.studentCreds && (sess.studentCreds.qrPayload || (sess.studentCreds.nama && sess.studentCreds.nisn))) {
+                    runStudentAuthRpc(
+                        sess.studentCreds,
+                        null,
+                        res => {
                             if (res && res.success) {
                                 window.appData.currentUser = res.user;
                                 window.appData.studentPortal = res.portalData;
@@ -828,9 +843,9 @@
                                 performClientLogout();
                                 if (res.message) Swal.fire('Sesi Berakhir', res.message, 'info');
                             }
-                        })
-                        .withFailureHandler(() => {})
-                        .verifyStudentLogin(sess.studentCreds.nama, sess.studentCreds.nisn, sess.studentCreds.kelas || '', sess.studentCreds.menu || '');
+                        },
+                        () => {}
+                    );
                 }
             } else {
                 const savedView = readSavedActiveView();
@@ -6506,7 +6521,7 @@
                 const initial = s.nama.substring(0, 1).toUpperCase();
                 const kelasTag = showKelasSub ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(s.kelas || '')}${s.menu ? ' • Menu ' + escapeHtml(s.menu) : ''}</div>` : '';
                 html += `
-                <div class="student-item" data-nis="${s.nis}" data-kelas="${escapeHtml(s.kelas || '')}">
+                <div class="student-item" data-nis="${escapeHtml(s.nis || '')}" data-nama="${escapeHtml(s.nama || '')}" data-kelas="${escapeHtml(s.kelas || '')}">
                     <div class="student-info">
                         <div class="student-avatar">${initial}</div>
                         <div>
@@ -7284,12 +7299,14 @@
 
         window.handleStudentPortalPeriodChange = function (valStr) {
             const creds = window.appData.studentCreds;
-            if (!creds || !creds.nama || !creds.nisn || !valStr) return;
+            if (!creds || (!creds.qrPayload && (!creds.nama || !creds.nisn)) || !valStr) return;
             const parts = String(valStr).split('||');
             const periodOpt = { tahunPelajaran: parts[0] || '', semester: parts[1] || '' };
             Swal.fire({ title: 'Memuat Periode...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-            google.script.run
-                .withSuccessHandler(res => {
+            runStudentAuthRpc(
+                creds,
+                periodOpt,
+                res => {
                     Swal.close();
                     if (res && res.success) {
                         window.appData.currentUser = res.user;
@@ -7298,22 +7315,24 @@
                     } else {
                         Swal.fire('Info', (res && res.message) || 'Gagal memuat nilai periode ini.', 'warning');
                     }
-                })
-                .withFailureHandler(() => {
+                },
+                () => {
                     Swal.close();
                     Swal.fire('Error', 'Gagal terhubung ke server.', 'error');
-                })
-                .verifyStudentLogin(creds.nama, creds.nisn, creds.kelas || '', creds.menu || '', periodOpt);
+                }
+            );
         };
 
         window.refreshStudentPortalGrades = function () {
             const creds = window.appData.studentCreds;
-            if (!creds || !creds.nama || !creds.nisn) return;
+            if (!creds || (!creds.qrPayload && (!creds.nama || !creds.nisn))) return;
             const portal = window.appData.studentPortal || {};
             const selP = portal.selectedPeriod || null;
             Swal.fire({ title: 'Memuat Nilai...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-            google.script.run
-                .withSuccessHandler(res => {
+            runStudentAuthRpc(
+                creds,
+                selP,
+                res => {
                     Swal.close();
                     if (res && res.success) {
                         window.appData.currentUser = res.user;
@@ -7329,12 +7348,12 @@
                     } else {
                         Swal.fire('Info', (res && res.message) || 'Gagal memuat ulang nilai.', 'warning');
                     }
-                })
-                .withFailureHandler(() => {
+                },
+                () => {
                     Swal.close();
                     Swal.fire('Error', 'Gagal terhubung ke server.', 'error');
-                })
-                .verifyStudentLogin(creds.nama, creds.nisn, creds.kelas || '', creds.menu || '', selP);
+                }
+            );
         };
 
         // ==========================================
@@ -14848,4 +14867,597 @@
             window.addEventListener('afterprint', cleanupAuto);
         }
     });
+
+    // =========================================================================
+    // SCAN QR CODE (ABSENSI JURNAL & LOGIN SISWA) + NOTIFIKASI SAPAAN SUARA
+    // =========================================================================
+    const QR_VOICE_PREF_KEY = 'admguru-qr-voice-prefs';
+    const SPEECH_GREETING_TEMPLATES = {
+        assalamualaikum: 'Assalamualaikum, {nama}. Selamat datang dan semangat belajar hari ini!',
+        selamat_datang: 'Selamat datang, {nama}. Kehadiranmu sudah tercatat dengan baik.',
+        semangat: 'Semangat hari ini, {nama}! Semoga ilmumu berkah dan harimu menyenangkan.',
+        pagi_cerah: 'Halo {nama}, terima kasih sudah hadir tepat waktu. Terus berprestasi ya!'
+    };
+    const QR_SCANNER_STATE = {
+        mode: 'attendance',
+        html5Qr: null,
+        isScanning: false,
+        alphaInitializedForBatch: false,
+        lastScanByStudent: {},
+        scanHistory: [],
+        randomCursor: 0,
+        voicePrefs: {
+            enabled: true,
+            templateKey: 'random',
+            customText: 'Assalamualaikum {nama}, selamat datang dan semangat hari ini!'
+        }
+    };
+
+    function loadQrVoicePreferences() {
+        try {
+            const raw = localStorage.getItem(QR_VOICE_PREF_KEY);
+            if (raw) {
+                const p = JSON.parse(raw);
+                if (typeof p.enabled === 'boolean') QR_SCANNER_STATE.voicePrefs.enabled = p.enabled;
+                if (p.templateKey) QR_SCANNER_STATE.voicePrefs.templateKey = String(p.templateKey);
+                if (p.customText) QR_SCANNER_STATE.voicePrefs.customText = String(p.customText);
+            }
+        } catch (_e) {}
+    }
+    loadQrVoicePreferences();
+
+    window.saveQrGreetingPreference = function () {
+        const sel = document.getElementById('qr-greeting-template');
+        const customInput = document.getElementById('qr-greeting-custom');
+        if (sel) QR_SCANNER_STATE.voicePrefs.templateKey = sel.value || 'random';
+        if (customInput && customInput.value.trim()) {
+            QR_SCANNER_STATE.voicePrefs.customText = customInput.value.trim();
+        }
+        try {
+            localStorage.setItem(QR_VOICE_PREF_KEY, JSON.stringify(QR_SCANNER_STATE.voicePrefs));
+        } catch (_e) {}
+    };
+
+    function syncQrVoiceToolbarUI() {
+        const btn = document.getElementById('btn-qr-voice-toggle');
+        const sel = document.getElementById('qr-greeting-template');
+        const customWrap = document.getElementById('qr-greeting-custom-wrap');
+        const customInput = document.getElementById('qr-greeting-custom');
+        const vp = QR_SCANNER_STATE.voicePrefs;
+
+        if (btn) {
+            btn.classList.toggle('active', Boolean(vp.enabled));
+            btn.textContent = vp.enabled ? '🔊 Suara Aktif' : '🔇 Suara Mati';
+        }
+        if (sel && Array.from(sel.options || []).some(o => o.value === vp.templateKey)) {
+            sel.value = vp.templateKey;
+        }
+        if (customInput && !customInput.value) {
+            customInput.value = vp.customText;
+        }
+        if (customWrap) {
+            customWrap.style.display = vp.templateKey === 'custom' ? 'block' : 'none';
+        }
+    }
+
+    window.toggleQrVoiceEnabled = function () {
+        QR_SCANNER_STATE.voicePrefs.enabled = !QR_SCANNER_STATE.voicePrefs.enabled;
+        window.saveQrGreetingPreference();
+        syncQrVoiceToolbarUI();
+        if (QR_SCANNER_STATE.voicePrefs.enabled) {
+            playQrBeepSound(false);
+        }
+    };
+
+    window.onQrGreetingTemplateChange = function () {
+        window.saveQrGreetingPreference();
+        syncQrVoiceToolbarUI();
+    };
+
+    function formatNameForSpeech(rawName) {
+        const clean = String(rawName || '').trim().replace(/\s+/g, ' ');
+        if (!clean) return 'Ananda';
+        return clean.split(' ').map(w => {
+            if (!w) return '';
+            return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+        }).join(' ');
+    }
+    window.formatNameForSpeech = formatNameForSpeech;
+
+    function buildQrGreetingMessage(rawName, mode) {
+        const spokenName = formatNameForSpeech(rawName);
+        if (mode === 'student-login') {
+            return `Selamat datang di portal siswa, ${spokenName}. Semangat belajar hari ini!`;
+        }
+        const vp = QR_SCANNER_STATE.voicePrefs;
+        let tpl = '';
+        if (vp.templateKey === 'custom') {
+            tpl = vp.customText || SPEECH_GREETING_TEMPLATES.assalamualaikum;
+        } else if (vp.templateKey === 'random') {
+            const keys = Object.keys(SPEECH_GREETING_TEMPLATES);
+            const chosenKey = keys[QR_SCANNER_STATE.randomCursor % keys.length];
+            QR_SCANNER_STATE.randomCursor++;
+            tpl = SPEECH_GREETING_TEMPLATES[chosenKey];
+        } else {
+            tpl = SPEECH_GREETING_TEMPLATES[vp.templateKey] || SPEECH_GREETING_TEMPLATES.assalamualaikum;
+        }
+        if (!/\{nama\}/i.test(tpl)) {
+            return `${tpl.trim()} ${spokenName}`;
+        }
+        return tpl.replace(/\{nama\}/gi, spokenName);
+    }
+    window.buildQrGreetingMessage = buildQrGreetingMessage;
+
+    function playQrBeepSound(isError) {
+        if (!QR_SCANNER_STATE.voicePrefs.enabled) return;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            const now = ctx.currentTime;
+            const playTone = (freq, startOffset, dur) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = isError ? 'sawtooth' : 'sine';
+                osc.frequency.setValueAtTime(freq, now + startOffset);
+                gain.gain.setValueAtTime(0.001, now + startOffset);
+                gain.gain.exponentialRampToValueAtTime(0.14, now + startOffset + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + startOffset);
+                osc.stop(now + startOffset + dur);
+            };
+            if (isError) {
+                playTone(290, 0, 0.22);
+            } else {
+                playTone(880, 0, 0.11);
+                playTone(1318.5, 0.1, 0.16);
+            }
+            setTimeout(() => { if (ctx && typeof ctx.close === 'function') ctx.close().catch(() => {}); }, 600);
+        } catch (_e) {}
+    }
+
+    function speakQrGreeting(text) {
+        if (!QR_SCANNER_STATE.voicePrefs.enabled || !text) return;
+        try {
+            if (typeof window.speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') return;
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'id-ID';
+            utter.rate = 1.0;
+            utter.pitch = 1.05;
+            const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+            const idVoice = voices.find(v => /^id/i.test(String(v.lang || '')) || /indones/i.test(String(v.name || '')));
+            if (idVoice) utter.voice = idVoice;
+            window.speechSynthesis.speak(utter);
+        } catch (_e) {}
+    }
+    window.speakQrGreeting = speakQrGreeting;
+
+    window.testQrVoiceGreeting = function () {
+        if (!QR_SCANNER_STATE.voicePrefs.enabled) {
+            QR_SCANNER_STATE.voicePrefs.enabled = true;
+            syncQrVoiceToolbarUI();
+        }
+        const sampleMsg = buildQrGreetingMessage('Adinda Anbar', QR_SCANNER_STATE.mode);
+        playQrBeepSound(false);
+        setTimeout(() => speakQrGreeting(sampleMsg), 150);
+    };
+
+    function showQrBanner(isError, titleText, subText) {
+        const box = document.getElementById('qr-last-result');
+        if (!box) return;
+        box.className = `qr-last-result ${isError ? 'is-error' : ''}`;
+        box.style.display = 'flex';
+        box.innerHTML = `
+            <div style="font-size: 22px; flex-shrink: 0;">${isError ? '⚠️' : '✅'}</div>
+            <div style="min-width: 0; flex: 1;">
+                <div style="font-size: 13px; font-weight: 700; color: ${isError ? '#ef4444' : '#047857'};">${escapeHtml(titleText)}</div>
+                <div style="font-size: 11.5px; color: var(--text-main); margin-top: 2px;">${escapeHtml(subText || '')}</div>
+            </div>
+        `;
+    }
+
+    function updateQrAbsensiCounterUI() {
+        const counter = document.getElementById('qr-absensi-counter');
+        const container = document.getElementById('student-list-container');
+        if (!counter || !container) return;
+        const items = container.querySelectorAll('.student-item');
+        const hadirCount = container.querySelectorAll('.student-item .chip.h.active').length;
+        counter.textContent = `Hadir: ${hadirCount} / ${items.length}`;
+    }
+
+    window.resetAllJurnalToAlpha = function () {
+        const container = document.getElementById('student-list-container');
+        if (!container) return;
+        const items = container.querySelectorAll('.student-item');
+        items.forEach(item => {
+            item.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+            const chipA = item.querySelector('.chip.a');
+            if (chipA) chipA.classList.add('active');
+        });
+        QR_SCANNER_STATE.alphaInitializedForBatch = true;
+        updateQrAbsensiCounterUI();
+    };
+
+    function renderQrHistoryList() {
+        const wrap = document.getElementById('qr-history-wrap');
+        const listEl = document.getElementById('qr-scan-history');
+        if (!wrap || !listEl) return;
+        const hist = QR_SCANNER_STATE.scanHistory || [];
+        if (QR_SCANNER_STATE.mode !== 'attendance' || hist.length === 0) {
+            wrap.style.display = 'none';
+            return;
+        }
+        wrap.style.display = 'block';
+        listEl.innerHTML = hist.slice(0, 15).map(h => `
+            <div class="qr-history-item">
+                <div>
+                    <strong>${escapeHtml(h.nama)}</strong>
+                    <span style="color: var(--text-muted); font-size: 11px;"> • ${escapeHtml(h.kelas)} (${escapeHtml(h.nis || '-')})</span>
+                </div>
+                <span style="color: #10b981; font-weight: 700; white-space: nowrap;">HADIR • ${escapeHtml(h.time)}</span>
+            </div>
+        `).join('');
+    }
+
+    function resolveStudentFromQr(decodedText) {
+        const parsed = typeof window.parseStudentQrPayload === 'function' ? window.parseStudentQrPayload(decodedText) : null;
+        if (!parsed) return null;
+        const siswaList = (window.appData && Array.isArray(window.appData.siswa)) ? window.appData.siswa : [];
+        const normCode = v => String(v || '').replace(/[\u200B-\u200D\uFEFF\s]+/g, '').replace(/^'+/, '').toLowerCase();
+        const sameNis = (a, b) => {
+            const sa = normCode(a);
+            const sb = normCode(b);
+            if (!sa || !sb) return false;
+            if (sa === sb) return true;
+            const da = sa.replace(/^0+/, '');
+            const db = sb.replace(/^0+/, '');
+            return Boolean(da && db && da === db);
+        };
+        const normName = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+        if (parsed.type === 'nis') {
+            return siswaList.find(s => sameNis(s.nis, parsed.nis)) || null;
+        }
+        if (parsed.type === 'nama') {
+            return siswaList.find(s =>
+                normName(s.nama) === normName(parsed.nama) &&
+                (!parsed.kelas || normName(s.kelas) === normName(parsed.kelas))
+            ) || null;
+        }
+        return null;
+    }
+
+    function handleQrAttendanceScan(decodedText) {
+        const student = resolveStudentFromQr(decodedText);
+        if (!student) {
+            playQrBeepSound(true);
+            showQrBanner(true, 'Kartu Tidak Dikenali', `QR (${decodedText}) tidak ditemukan di Data Siswa periode ini.`);
+            return false;
+        }
+
+        const sKey = `${student.nis || ''}::${student.kelas || ''}::${student.nama || ''}`;
+        const now = Date.now();
+        if (QR_SCANNER_STATE.lastScanByStudent[sKey] && (now - QR_SCANNER_STATE.lastScanByStudent[sKey]) < 2500) {
+            return false; // Cooldown anti double-scan
+        }
+        QR_SCANNER_STATE.lastScanByStudent[sKey] = now;
+
+        const kelasSel = document.getElementById('jurnal-kelas');
+        const menuSel = document.getElementById('jurnal-menu');
+        const container = document.getElementById('student-list-container');
+        const normCode = v => String(v || '').replace(/\s+/g, '').replace(/^0+/, '').toLowerCase();
+        const findRenderedItem = () => {
+            if (!container) return null;
+            const items = Array.from(container.querySelectorAll('.student-item'));
+            return items.find(el => {
+                const elNis = el.getAttribute('data-nis') || '';
+                const elNama = (el.getAttribute('data-nama') || '').trim().toLowerCase();
+                if (student.nis && elNis && normCode(elNis) === normCode(student.nis)) return true;
+                return elNama && elNama === String(student.nama || '').trim().toLowerCase();
+            }) || null;
+        };
+
+        let targetEl = findRenderedItem();
+        if (!targetEl && kelasSel) {
+            kelasSel.value = student.kelas;
+            if (menuSel && menuSel.value && student.menu !== menuSel.value) {
+                menuSel.value = '';
+            }
+            if (typeof window.getSiswaByKelas === 'function') {
+                // Memastikan daftar siswa kelas tersebut ter-render
+                kelasSel.dispatchEvent(new Event('change'));
+            }
+            targetEl = findRenderedItem();
+        }
+
+        const markAlphaInit = document.getElementById('qr-mark-alpha-init')?.checked;
+        if (markAlphaInit && !QR_SCANNER_STATE.alphaInitializedForBatch) {
+            window.resetAllJurnalToAlpha();
+        }
+
+        if (targetEl) {
+            targetEl.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+            const chipH = targetEl.querySelector('.chip.h');
+            if (chipH) chipH.classList.add('active');
+            targetEl.classList.add('qr-just-scanned');
+            if (typeof targetEl.scrollIntoView === 'function') {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            setTimeout(() => targetEl.classList.remove('qr-just-scanned'), 1800);
+        }
+
+        const greetingMsg = buildQrGreetingMessage(student.nama, 'attendance');
+        const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        QR_SCANNER_STATE.scanHistory.unshift({
+            nama: student.nama,
+            kelas: student.kelas,
+            nis: student.nis,
+            time: timeStr
+        });
+
+        updateQrAbsensiCounterUI();
+        renderQrHistoryList();
+        showQrBanner(false, `${student.nama} (${student.kelas}) — HADIR`, `🔊 "${greetingMsg}"`);
+        playQrBeepSound(false);
+        setTimeout(() => speakQrGreeting(greetingMsg), 160);
+        return true;
+    }
+    window.handleQrAttendanceScan = handleQrAttendanceScan;
+
+    function handleQrStudentLoginScan(decodedText) {
+        if (QR_SCANNER_STATE.loginInFlight) return;
+        const parsed = typeof window.parseStudentQrPayload === 'function' ? window.parseStudentQrPayload(decodedText) : null;
+        if (!parsed) {
+            playQrBeepSound(true);
+            showQrBanner(true, 'QR Tidak Valid', 'Gunakan QR Code pada Kartu Pelajar resmi.');
+            return;
+        }
+
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+            showQrBanner(true, 'Mode Lokal', 'Koneksi Google Apps Script belum aktif untuk verifikasi login siswa.');
+            return;
+        }
+
+        QR_SCANNER_STATE.loginInFlight = true;
+        window.stopQrCamera();
+        showQrBanner(false, 'Memverifikasi Kartu Pelajar...', 'Mohon tunggu sebentar, membuka dashboard nilai Anda.');
+
+        google.script.run
+            .withSuccessHandler(res => {
+                QR_SCANNER_STATE.loginInFlight = false;
+                if (res && res.success) {
+                    const greetingMsg = buildQrGreetingMessage(res.user?.nama || 'Siswa', 'student-login');
+                    playQrBeepSound(false);
+                    setTimeout(() => speakQrGreeting(greetingMsg), 140);
+
+                    window.appData.currentUser = res.user;
+                    window.appData.studentPortal = res.portalData || null;
+                    window.appData.studentCreds = {
+                        mode: 'qr',
+                        qrPayload: decodedText,
+                        nama: res.user?.nama || '',
+                        nisn: res.user?.nisn || res.user?.nis || '',
+                        kelas: res.user?.kelas || '',
+                        menu: res.user?.menu || ''
+                    };
+                    if (typeof saveAuthSession === 'function') {
+                        saveAuthSession({
+                            mode: 'student',
+                            user: res.user,
+                            portalData: res.portalData,
+                            studentCreds: window.appData.studentCreds
+                        });
+                    }
+                    window.closeQrScannerModal();
+                    const lw = document.getElementById('login-wrapper');
+                    const ma = document.getElementById('main-app');
+                    if (lw) {
+                        lw.classList.add('hidden');
+                        lw.style.display = 'none';
+                    }
+                    if (ma) ma.style.display = 'flex';
+                    document.body.classList.remove('session-restoring');
+                    if (typeof window.applyUserRoleAccess === 'function') {
+                        window.applyUserRoleAccess(res.user);
+                    }
+                    if (typeof window.renderStudentPortalView === 'function') {
+                        window.renderStudentPortalView();
+                    }
+                    Swal.fire({ icon: 'success', title: `Selamat Datang, ${res.user?.nama || 'Siswa'}!`, text: 'Login via QR Kartu Pelajar berhasil.', timer: 1800, showConfirmButton: false });
+                } else {
+                    playQrBeepSound(true);
+                    const msg = (res && res.message) || 'Kartu Pelajar tidak cocok dengan database siswa.';
+                    showQrBanner(true, 'Login QR Gagal', msg);
+                }
+            })
+            .withFailureHandler(err => {
+                QR_SCANNER_STATE.loginInFlight = false;
+                playQrBeepSound(true);
+                const msg = (err && err.message) || 'Gagal menghubungi server.';
+                const hint = /tidak dikenali/i.test(msg)
+                    ? 'Server Code.gs perlu di-deploy ulang versi terbaru agar endpoint verifyStudentQrLogin aktif.'
+                    : msg;
+                showQrBanner(true, 'Koneksi Gagal', hint);
+            })
+            .verifyStudentQrLogin(decodedText, null);
+    }
+
+    window.handleQrDecodedText = function (decodedText) {
+        const clean = String(decodedText || '').trim();
+        if (!clean) return;
+        if (QR_SCANNER_STATE.mode === 'student-login') {
+            handleQrStudentLoginScan(clean);
+        } else {
+            handleQrAttendanceScan(clean);
+        }
+    };
+
+    window.submitQrManualInput = function () {
+        const input = document.getElementById('qr-manual-input');
+        if (!input) return;
+        const val = input.value.trim();
+        if (!val) return;
+        input.value = '';
+        window.handleQrDecodedText(val);
+    };
+
+    window.stopQrCamera = async function () {
+        const btn = document.getElementById('btn-qr-cam-toggle');
+        if (QR_SCANNER_STATE.html5Qr && QR_SCANNER_STATE.isScanning) {
+            try {
+                await QR_SCANNER_STATE.html5Qr.stop();
+            } catch (_e) {}
+        }
+        QR_SCANNER_STATE.isScanning = false;
+        if (btn) btn.innerHTML = '▶️ Nyalakan Kamera';
+    };
+
+    async function populateQrCameras() {
+        const sel = document.getElementById('qr-camera-select');
+        if (!sel) return [];
+        if (typeof Html5Qrcode === 'undefined' || typeof Html5Qrcode.getCameras !== 'function') {
+            sel.innerHTML = '<option value="">Scanner kamera siap ({ facingMode })</option>';
+            return [];
+        }
+        try {
+            const cams = await Html5Qrcode.getCameras();
+            if (!cams || cams.length === 0) {
+                sel.innerHTML = '<option value="">Kamera tidak ditemukan (gunakan foto / USB scanner)</option>';
+                return [];
+            }
+            sel.innerHTML = cams.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label || ('Kamera ' + c.id))}</option>`).join('');
+            const rearCam = cams.find(c => /back|rear|belakang|environment/i.test(String(c.label || '')));
+            if (rearCam) sel.value = rearCam.id;
+            return cams;
+        } catch (_err) {
+            sel.innerHTML = '<option value="">Izin kamera diperlukan / gunakan foto</option>';
+            return [];
+        }
+    }
+
+    window.startQrCamera = async function () {
+        const regionId = 'qr-scanner-region';
+        const btn = document.getElementById('btn-qr-cam-toggle');
+        if (typeof Html5Qrcode === 'undefined') {
+            showQrBanner(true, 'Library Scanner Belum Siap', 'Periksa koneksi internet atau gunakan input USB Scanner / Upload Foto.');
+            return;
+        }
+        if (QR_SCANNER_STATE.isScanning) {
+            await window.stopQrCamera();
+        }
+        try {
+            if (!QR_SCANNER_STATE.html5Qr) {
+                QR_SCANNER_STATE.html5Qr = new Html5Qrcode(regionId);
+            }
+            const cams = await populateQrCameras();
+            const selVal = document.getElementById('qr-camera-select')?.value;
+            const cameraConfig = (cams.length > 0 && selVal) ? selVal : { facingMode: 'environment' };
+            await QR_SCANNER_STATE.html5Qr.start(
+                cameraConfig,
+                { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.333 },
+                (decodedText) => window.handleQrDecodedText(decodedText),
+                () => {}
+            );
+            QR_SCANNER_STATE.isScanning = true;
+            if (btn) btn.innerHTML = '⏹️ Matikan Kamera';
+        } catch (err) {
+            QR_SCANNER_STATE.isScanning = false;
+            if (btn) btn.innerHTML = '▶️ Coba Lagi Kamera';
+            const msg = String((err && err.message) || err || '');
+            showQrBanner(true, 'Kamera Tidak Dapat Diakses', `${msg ? msg + '. ' : ''}Anda tetap dapat memakai "🖼️ Scan dari Foto" atau USB Barcode Scanner.`);
+        }
+    };
+
+    window.toggleQrCamera = function () {
+        if (QR_SCANNER_STATE.isScanning) {
+            window.stopQrCamera();
+        } else {
+            window.startQrCamera();
+        }
+    };
+
+    window.handleQrFileUpload = async function (inputEl) {
+        const file = inputEl && inputEl.files && inputEl.files[0];
+        if (!file) return;
+        if (typeof Html5Qrcode === 'undefined') {
+            showQrBanner(true, 'Scanner Belum Siap', 'Library QR tidak termuat.');
+            return;
+        }
+        try {
+            await window.stopQrCamera();
+            if (!QR_SCANNER_STATE.html5Qr) {
+                QR_SCANNER_STATE.html5Qr = new Html5Qrcode('qr-scanner-region');
+            }
+            const decodedText = await QR_SCANNER_STATE.html5Qr.scanFile(file, true);
+            window.handleQrDecodedText(decodedText);
+        } catch (_err) {
+            playQrBeepSound(true);
+            showQrBanner(true, 'QR Tidak Terbaca di Foto', 'Pastikan foto QR Code Kartu Pelajar jelas, terang, dan tidak terpotong.');
+        } finally {
+            inputEl.value = '';
+        }
+    };
+
+    window.openQrScannerModal = function (mode) {
+        const m = mode === 'student-login' ? 'student-login' : 'attendance';
+        if (m === 'student-login') {
+            const statusRaw = String((window.appData.pengaturan && window.appData.pengaturan['Login Siswa Aktif']) || 'Nonaktif').trim().toLowerCase();
+            const isEnabled = (statusRaw === 'aktif' || statusRaw === 'true' || statusRaw === 'ya' || statusRaw === '1');
+            if (!isEnabled) {
+                Swal.fire('Akses Ditutup', 'Fitur Login Siswa saat ini dinonaktifkan oleh Admin.', 'warning');
+                return;
+            }
+        }
+
+        QR_SCANNER_STATE.mode = m;
+        QR_SCANNER_STATE.loginInFlight = false;
+        QR_SCANNER_STATE.alphaInitializedForBatch = false;
+        QR_SCANNER_STATE.lastScanByStudent = {};
+        if (m === 'attendance') {
+            QR_SCANNER_STATE.scanHistory = [];
+        }
+
+        const modal = document.getElementById('modalScanQr');
+        const titleEl = document.getElementById('qr-modal-title');
+        const subEl = document.getElementById('qr-modal-subtitle');
+        const absensiOpts = document.getElementById('qr-absensi-options');
+        const lastRes = document.getElementById('qr-last-result');
+        const histWrap = document.getElementById('qr-history-wrap');
+
+        if (titleEl) {
+            titleEl.textContent = m === 'student-login' ? 'Scan QR Login Dashboard Siswa' : 'Scan QR Absensi Jurnal Mengajar';
+        }
+        if (subEl) {
+            subEl.textContent = m === 'student-login'
+                ? 'Arahkan QR Code pada Kartu Pelajar Anda untuk masuk ke Portal Nilai'
+                : 'Arahkan QR Kartu Pelajar ke kamera, foto, atau USB Scanner — sapaan suara aktif';
+        }
+        if (absensiOpts) absensiOpts.style.display = m === 'attendance' ? 'flex' : 'none';
+        if (lastRes) lastRes.style.display = 'none';
+        if (histWrap) histWrap.style.display = 'none';
+
+        syncQrVoiceToolbarUI();
+        updateQrAbsensiCounterUI();
+        if (modal) modal.classList.add('active');
+
+        // Warm-up daftar suara browser setelah user gesture klik tombol Scan
+        try {
+            if (window.speechSynthesis && window.speechSynthesis.getVoices) {
+                window.speechSynthesis.getVoices();
+            }
+        } catch (_e) {}
+
+        setTimeout(() => {
+            window.startQrCamera();
+        }, 180);
+    };
+
+    window.closeQrScannerModal = function () {
+        window.stopQrCamera();
+        const modal = document.getElementById('modalScanQr');
+        if (modal) modal.classList.remove('active');
+    };
 
