@@ -116,7 +116,7 @@
         'dashboard': { section: 'Ringkasan', title: 'Dashboard Utama' },
         'perencanaan-cp': { section: 'Perencanaan', title: 'Capaian & Alur Tujuan Pembelajaran' },
         'pelaksanaan-datasiswa': { section: 'Pelaksanaan', title: 'Data Siswa & Kelas' },
-        'pelaksanaan-kartu': { section: 'Pelaksanaan', title: 'Cetak Kartu Pelajar & QR Absensi' },
+        'pelaksanaan-kartu': { section: 'Pelaksanaan', title: 'Cetak Kartu Pelajar & Identitas Guru' },
         'pelaksanaan-jurnal': { section: 'Pelaksanaan', title: 'Jurnal Mengajar Harian' },
         'pelaksanaan-cetak-jurnal': { section: 'Pelaksanaan', title: 'Riwayat & Cetak Jurnal' },
         'pelaksanaan-rekap': { section: 'Pelaksanaan', title: 'Presensi & Rekap Kehadiran' },
@@ -15097,13 +15097,24 @@
             const maskedPwd = '•'.repeat(Math.min(Math.max(pwdVal.length, 6), 10));
             const loginKey = u.email || u.username;
             const encodedKey = encodeURIComponent(u.username || u.email);
+            const rawFoto = String(u.foto || '').trim();
+            const normFoto = rawFoto && typeof normalizeWaliFotoUrl === 'function' ? normalizeWaliFotoUrl(rawFoto) : rawFoto;
+            const initChar = escapeHtml((u.nama || 'G').charAt(0).toUpperCase());
+            const avatarHtml = normFoto
+                ? `<div class="staff-table-avatar"><img src="${escapeHtml(normFoto)}" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='inline';"><span style="display:none;">${initChar}</span></div>`
+                : `<div class="staff-table-avatar">${initChar}</div>`;
 
             html += `
                 <tr>
                     <td style="text-align: center; font-weight: 500;">${rowNumber}</td>
                     <td>
-                        <div style="font-weight: 600; color: var(--text-main);">${escapeHtml(u.nama)}</div>
-                        ${u.telp ? `<div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">📞 ${escapeHtml(u.telp)}</div>` : ''}
+                        <div style="display: flex; align-items: center; gap: 9px;">
+                            ${avatarHtml}
+                            <div>
+                                <div style="font-weight: 600; color: var(--text-main);">${escapeHtml(u.nama)}</div>
+                                ${u.telp ? `<div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">📞 ${escapeHtml(u.telp)}</div>` : ''}
+                            </div>
+                        </div>
                     </td>
                     <td>
                         <div style="font-size: 11.5px; font-family: monospace; color: var(--text-main);">NIK: ${escapeHtml(u.nik || '-')}</div>
@@ -15204,6 +15215,7 @@
             'No. Telp / WA': u.telp || '',
             NIK: u.nik || '',
             NUPTK: u.nuptk || '',
+            'Link Foto': u.foto || '',
             'Terakhir Diperbarui': u.timestamp || ''
         }));
         const ws = XLSX.utils.json_to_sheet(rows);
@@ -15226,6 +15238,79 @@
         }
     };
 
+    window.previewStaffFotoInput = function (rawUrl) {
+        const box = document.getElementById('user-foto-preview');
+        if (!box) return;
+        const clean = String(rawUrl || '').trim();
+        const url = clean && typeof normalizeWaliFotoUrl === 'function' ? normalizeWaliFotoUrl(clean) : clean;
+        if (!url) {
+            box.innerHTML = '<span>👤</span>';
+            return;
+        }
+        box.innerHTML = `<img src="${escapeHtml(url)}" referrerpolicy="no-referrer" alt="Foto" onerror="this.parentElement.innerHTML='<span>👤</span>';">`;
+    };
+
+    window.uploadStaffFotoFile = function (inputEl) {
+        const file = inputEl && inputEl.files && inputEl.files[0];
+        if (!file) return;
+        if (!/^image\//i.test(file.type || '')) {
+            Swal.fire('Format Tidak Didukung', 'Pilih file gambar (.jpg, .png, .webp).', 'warning');
+            inputEl.value = '';
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+            const img = new Image();
+            img.onload = function () {
+                const maxSide = 480;
+                let w = img.width || maxSide;
+                let h = img.height || maxSide;
+                if (w > h && w > maxSide) { h = Math.round((h * maxSide) / w); w = maxSide; }
+                else if (h >= w && h > maxSide) { w = Math.round((w * maxSide) / h); h = maxSide; }
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+                const base64 = dataUrl.split(',')[1] || '';
+
+                const fotoInput = document.getElementById('user-foto');
+                const namaRaw = (document.getElementById('user-nama')?.value || 'Guru').replace(/[^a-zA-Z0-9_-]+/g, '_');
+                const fileName = `Foto_${namaRaw}_${Date.now()}.jpg`;
+                const folderId = (window.appData?.pengaturan && window.appData.pengaturan['ID Folder Drive']) || '';
+
+                if (typeof google !== 'undefined' && google.script && google.script.run) {
+                    Swal.fire({ title: 'Mengunggah Foto...', text: 'Menyimpan foto profil ke Google Drive...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    google.script.run
+                        .withSuccessHandler(urlRes => {
+                            Swal.close();
+                            const finalUrl = (typeof urlRes === 'string' && urlRes.trim())
+                                ? urlRes.trim()
+                                : (urlRes && urlRes.url ? String(urlRes.url).trim() : '');
+                            if (fotoInput) fotoInput.value = finalUrl || dataUrl;
+                            window.previewStaffFotoInput(finalUrl || dataUrl);
+                            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: finalUrl ? 'Foto diunggah ke Drive!' : 'Foto dimuat!', timer: 2000, showConfirmButton: false });
+                        })
+                        .withFailureHandler(() => {
+                            Swal.close();
+                            if (fotoInput) fotoInput.value = dataUrl;
+                            window.previewStaffFotoInput(dataUrl);
+                            Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: 'Upload Drive gagal; foto disimpan ringkas lokal.', timer: 2200, showConfirmButton: false });
+                        })
+                        .uploadFileToDrive(base64, fileName, 'image/jpeg', folderId);
+                } else {
+                    if (fotoInput) fotoInput.value = dataUrl;
+                    window.previewStaffFotoInput(dataUrl);
+                }
+                inputEl.value = '';
+            };
+            img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+    };
+
     window.handleUserFormSubmit = function (event) {
         event.preventDefault();
 
@@ -15240,6 +15325,7 @@
         const nik = (document.getElementById('user-nik')?.value || '').trim();
         const nuptk = (document.getElementById('user-nuptk')?.value || '').trim();
         const mapel = (document.getElementById('user-mapel')?.value || '').trim();
+        const foto = (document.getElementById('user-foto')?.value || '').trim();
 
         if (!password && !isEdit) {
             password = window.fillGeneratedStaffPassword();
@@ -15272,7 +15358,8 @@
             telp: telp,
             nik: nik,
             nuptk: nuptk,
-            mapel: mapel
+            mapel: mapel,
+            foto: foto
         };
 
         if (typeof google !== 'undefined' && google.script && google.script.run) {
@@ -15282,6 +15369,7 @@
                     submitBtn.disabled = false;
 
                     if (res && res.success) {
+                        window.appData.guruKartuCache = null;
                         Swal.fire({
                             icon: 'success',
                             title: 'Berhasil!',
@@ -15332,6 +15420,8 @@
         if (document.getElementById('user-nik')) document.getElementById('user-nik').value = user.nik || '';
         if (document.getElementById('user-nuptk')) document.getElementById('user-nuptk').value = user.nuptk || '';
         if (document.getElementById('user-mapel')) document.getElementById('user-mapel').value = user.mapel || '';
+        if (document.getElementById('user-foto')) document.getElementById('user-foto').value = user.foto || '';
+        if (typeof window.previewStaffFotoInput === 'function') window.previewStaffFotoInput(user.foto || '');
         if (typeof window.onUserRoleSelectChange === 'function') window.onUserRoleSelectChange();
 
         document.getElementById('user-form-title').textContent = `Edit Data: ${user.nama || user.username}`;
@@ -15379,7 +15469,9 @@
         document.getElementById('user-is-edit').value = 'false';
         document.getElementById('user-old-username').value = '';
         if (document.getElementById('user-username')) document.getElementById('user-username').value = '';
+        if (document.getElementById('user-foto-file')) document.getElementById('user-foto-file').value = '';
         document.getElementById('form-user-management')?.reset();
+        if (typeof window.previewStaffFotoInput === 'function') window.previewStaffFotoInput('');
         document.getElementById('user-form-title').textContent = 'Tambah Data Guru / Tenaga Kependidikan';
         const submitBtn = document.getElementById('btn-submit-user');
         if (submitBtn) {
@@ -15678,6 +15770,33 @@
             .getGuruWaliData('Wali_Profil_Murid', '');
     };
 
+    window.switchKartuTab = function (tabName) {
+        const tgt = tabName === 'guru' ? 'guru' : 'siswa';
+        window.appData.activeKartuTab = tgt;
+
+        document.getElementById('tab-kartu-siswa')?.classList.toggle('active', tgt === 'siswa');
+        document.getElementById('tab-kartu-guru')?.classList.toggle('active', tgt === 'guru');
+        const paneSiswa = document.getElementById('kartu-pane-siswa');
+        const paneGuru = document.getElementById('kartu-pane-guru');
+        const actSiswa = document.getElementById('kartu-siswa-actions');
+        const actGuru = document.getElementById('kartu-guru-actions');
+
+        if (paneSiswa) paneSiswa.style.display = tgt === 'siswa' ? 'block' : 'none';
+        if (paneGuru) paneGuru.style.display = tgt === 'guru' ? 'block' : 'none';
+        if (actSiswa) actSiswa.style.display = tgt === 'siswa' ? 'flex' : 'none';
+        if (actGuru) actGuru.style.display = tgt === 'guru' ? 'flex' : 'none';
+
+        if (tgt === 'guru') {
+            if (!Array.isArray(window.appData.guruKartuCache)) {
+                window.loadKartuGuruDirectory(false);
+            } else {
+                window.renderKartuGuru();
+            }
+        } else {
+            window.renderKartuPelajar();
+        }
+    };
+
     window.initKartuPelajarView = function () {
         const kelasSel = document.getElementById('kartu-kelas');
         if (kelasSel && kelasSel.options.length <= 1 && (window.appData.kelasList || []).length > 0) {
@@ -15687,13 +15806,277 @@
         if (kelasSel && !kelasSel.value) {
             kelasSel.value = 'Semua Kelas';
         }
-        window.renderKartuPelajar();
+        window.switchKartuTab(window.appData.activeKartuTab || 'siswa');
 
         const cachedProfil = window.appData.guruWali?.cache?.['Wali_Profil_Murid'] || [];
         if (cachedProfil.length === 0 && !window.__kartuPhotoLoadedOnce) {
             window.__kartuPhotoLoadedOnce = true;
             window.refreshKartuPelajarPhotos(true);
         }
+    };
+
+    // =========================================================================
+    // KARTU IDENTITAS GURU & TENAGA KEPENDIDIKAN (PORTRAIT CR80 CENTERED + QR)
+    // =========================================================================
+    window.buildGuruQrPayload = function (guru) {
+        if (!guru) return '';
+        const idVal = String(guru.email || guru.username || guru.nuptk || guru.nama || '').trim();
+        return `ADMGURU|GURU|${idVal}`;
+    };
+
+    function getKartuGuruKey(guru) {
+        const k = String(guru?.email || guru?.username || guru?.nama || '').trim().toLowerCase();
+        return `guru:${k}`;
+    }
+
+    function getKartuFilteredGuruList() {
+        const roleVal = String(document.getElementById('kartu-guru-role')?.value || '').trim().toLowerCase();
+        const searchVal = String(document.getElementById('kartu-guru-search')?.value || '').trim().toLowerCase();
+        const raw = Array.isArray(window.appData.guruKartuCache)
+            ? window.appData.guruKartuCache
+            : (Array.isArray(window.appData.usersCache) ? window.appData.usersCache : []);
+
+        let list = raw.slice();
+        if (roleVal) {
+            list = list.filter(g => String(g.role || '').trim().toLowerCase() === roleVal);
+        }
+        if (searchVal) {
+            list = list.filter(g =>
+                String(g.nama || '').toLowerCase().includes(searchVal) ||
+                String(g.mapel || '').toLowerCase().includes(searchVal) ||
+                String(g.nuptk || '').toLowerCase().includes(searchVal) ||
+                String(g.nik || '').toLowerCase().includes(searchVal) ||
+                String(g.email || '').toLowerCase().includes(searchVal)
+            );
+        }
+        return list.sort((a, b) => String(a.nama || '').localeCompare(String(b.nama || ''), 'id'));
+    }
+
+    function updateKartuGuruSelectionUI(visibleList) {
+        const selectedSet = window.appData.selectedKartuGuruKeys instanceof Set
+            ? window.appData.selectedKartuGuruKeys
+            : (window.appData.selectedKartuGuruKeys = new Set());
+        const visibleSelected = visibleList.filter(g => selectedSet.has(getKartuGuruKey(g))).length;
+        const countEl = document.getElementById('kartu-guru-selected-count');
+        if (countEl) countEl.textContent = String(visibleSelected);
+
+        const sumSelEl = document.getElementById('kartu-guru-summary-selected');
+        if (sumSelEl) sumSelEl.textContent = String(visibleSelected);
+        const sumTotEl = document.getElementById('kartu-guru-summary-total');
+        if (sumTotEl) sumTotEl.textContent = String(visibleList.length);
+
+        const allChecked = visibleList.length > 0 && visibleSelected === visibleList.length;
+        const masterCb = document.getElementById('kartu-guru-select-all-checkbox');
+        if (masterCb) {
+            masterCb.checked = allChecked;
+            masterCb.indeterminate = visibleSelected > 0 && visibleSelected < visibleList.length;
+        }
+        const toggleBtn = document.getElementById('btn-kartu-guru-toggle-all');
+        if (toggleBtn) {
+            toggleBtn.innerHTML = allChecked ? '✖️ Batal Pilih' : '☑️ Pilih Semua';
+        }
+    }
+
+    window.toggleKartuGuruSelection = function (key, isChecked) {
+        if (!(window.appData.selectedKartuGuruKeys instanceof Set)) {
+            window.appData.selectedKartuGuruKeys = new Set();
+        }
+        if (isChecked) window.appData.selectedKartuGuruKeys.add(key);
+        else window.appData.selectedKartuGuruKeys.delete(key);
+
+        const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(key) : key.replace(/"/g, '\\"');
+        const pairEl = document.querySelector(`#kartu-guru-grid .idcard-pair[data-kartu-key="${escapedKey}"]`);
+        if (pairEl) pairEl.classList.toggle('is-selected', Boolean(isChecked));
+        updateKartuGuruSelectionUI(getKartuFilteredGuruList());
+    };
+
+    window.toggleSelectAllKartuGuru = function (forceState) {
+        const list = getKartuFilteredGuruList();
+        if (!list.length) return;
+        if (!(window.appData.selectedKartuGuruKeys instanceof Set)) {
+            window.appData.selectedKartuGuruKeys = new Set();
+        }
+        const selectedSet = window.appData.selectedKartuGuruKeys;
+        const shouldSelect = typeof forceState === 'boolean'
+            ? forceState
+            : !list.every(g => selectedSet.has(getKartuGuruKey(g)));
+        list.forEach(g => {
+            const key = getKartuGuruKey(g);
+            if (shouldSelect) selectedSet.add(key);
+            else selectedSet.delete(key);
+        });
+        window.renderKartuGuru();
+    };
+
+    window.loadKartuGuruDirectory = function (showToast) {
+        const grid = document.getElementById('kartu-guru-grid');
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+            if (!Array.isArray(window.appData.guruKartuCache)) {
+                window.appData.guruKartuCache = Array.isArray(window.appData.usersCache) ? window.appData.usersCache.slice() : [];
+            }
+            window.renderKartuGuru();
+            return;
+        }
+        if (grid && !Array.isArray(window.appData.guruKartuCache)) {
+            grid.innerHTML = `<div class="empty-state" style="width:100%;">⏳ Memuat data foto &amp; profil Guru/Tendik...</div>`;
+        }
+        google.script.run
+            .withSuccessHandler(res => {
+                if (res && res.success) {
+                    window.appData.guruKartuCache = Array.isArray(res.data) ? res.data : [];
+                    if (showToast) {
+                        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `Dimuat ${window.appData.guruKartuCache.length} kartu guru/tendik`, timer: 1600, showConfirmButton: false });
+                    }
+                }
+                window.renderKartuGuru();
+            })
+            .withFailureHandler(() => {
+                window.renderKartuGuru();
+            })
+            .getGuruKartuDirectory();
+    };
+
+    window.renderKartuGuru = function () {
+        const grid = document.getElementById('kartu-guru-grid');
+        if (!grid) return;
+
+        const list = getKartuFilteredGuruList();
+        const sideMode = document.getElementById('kartu-guru-side-mode')?.value || 'front';
+        const accent = document.getElementById('kartu-guru-accent')?.value || '#0b57d0';
+        const settings = window.appData.pengaturan || {};
+        const schoolName = String(settings['Nama Sekolah'] || 'SMART TEACHER SCHOOL').trim();
+        const schoolLogo = String(settings['Link Logo'] || '').trim();
+        const logoThumbUrl = schoolLogo ? normalizeWaliFotoUrl(schoolLogo) : '';
+
+        updateKartuGuruSelectionUI(list);
+
+        if (list.length === 0) {
+            grid.innerHTML = `<div class="empty-state" style="width:100%;">Belum ada data Guru / Tenaga Kependidikan yang sesuai filter. Tambahkan di Pengaturan Admin → Data Guru, Tendik &amp; Akun.</div>`;
+            return;
+        }
+
+        if (!(window.appData.selectedKartuGuruKeys instanceof Set)) {
+            window.appData.selectedKartuGuruKeys = new Set();
+        }
+        const selectedSet = window.appData.selectedKartuGuruKeys;
+
+        const headerLogoHtml = logoThumbUrl
+            ? `<img src="${escapeHtml(logoThumbUrl)}" class="idcard-school-logo" referrerpolicy="no-referrer" alt="Logo" onerror="this.style.display='none'">`
+            : `<div class="idcard-school-logo">🏫</div>`;
+
+        const backLogoHtml = logoThumbUrl
+            ? `<div class="idcard-back-logo-wrap"><img src="${escapeHtml(logoThumbUrl)}" referrerpolicy="no-referrer" alt="Logo"></div>`
+            : `<div class="idcard-back-logo-wrap">🏫</div>`;
+
+        grid.innerHTML = list.map(g => {
+            const key = getKartuGuruKey(g);
+            const isSelected = selectedSet.has(key);
+            const rawFoto = String(g.foto || '').trim();
+            const fotoUrl = rawFoto && typeof normalizeWaliFotoUrl === 'function' ? normalizeWaliFotoUrl(rawFoto) : rawFoto;
+            const qrPayload = window.buildGuruQrPayload(g);
+            const qrSvg = generateStudentQrSvg(qrPayload);
+
+            const roleStr = String(g.role || 'Guru').trim();
+            const isTendik = /tendik|tenaga kependidikan/i.test(roleStr);
+            const docTitle = isTendik ? 'KARTU TENDIK' : 'KARTU IDENTITAS GURU';
+            const mapelText = String(g.mapel || '').trim() || roleStr;
+            const subIdText = g.nuptk ? `NUPTK: ${g.nuptk}` : (g.nik ? `NIK: ${g.nik}` : roleStr);
+
+            const photoHtml = fotoUrl
+                ? `<img src="${escapeHtml(fotoUrl)}" alt="${escapeHtml(g.nama)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"><div class="idcard-photo-silhouette" style="display:none;">${IDCARD_SILHOUETTE_SVG}</div>`
+                : `<div class="idcard-photo-silhouette">${IDCARD_SILHOUETTE_SVG}</div>`;
+
+            const frontCardHtml = `
+                <div class="idcard-card idcard-portrait idcard-front" style="--idcard-accent: ${escapeHtml(accent)};">
+                    <div class="idcard-header">
+                        ${headerLogoHtml}
+                        <div class="idcard-header-text">
+                            <div class="idcard-school-name">${escapeHtml(schoolName)}</div>
+                            <div class="idcard-doc-title">${docTitle}</div>
+                        </div>
+                    </div>
+                    <div class="idcard-portrait-body">
+                        <div class="idcard-portrait-photo">${photoHtml}</div>
+                        <div class="idcard-portrait-info">
+                            <div class="idcard-portrait-name">${escapeHtml(g.nama || '-')}</div>
+                            <div class="idcard-portrait-sub">${escapeHtml(subIdText)}</div>
+                            <div class="idcard-portrait-mapel" title="${escapeHtml(mapelText)}">${escapeHtml(mapelText)}</div>
+                        </div>
+                        <div class="idcard-portrait-qr-wrap">
+                            <div class="idcard-portrait-qr-box" title="${escapeHtml(qrPayload)}">${qrSvg}</div>
+                            <div class="idcard-qr-caption">QR IDENTITAS</div>
+                        </div>
+                    </div>
+                    <div class="idcard-footer">KARTU IDENTITAS PENDIDIK &amp; TENDIK</div>
+                </div>
+            `;
+
+            const backCardHtml = sideMode === 'both' ? `
+                <div class="idcard-card idcard-portrait idcard-back" style="--idcard-accent: ${escapeHtml(accent)};">
+                    <div>
+                        ${backLogoHtml}
+                        <div class="idcard-back-school">${escapeHtml(schoolName)}</div>
+                    </div>
+                    <div class="idcard-back-desc">
+                        Kartu ini adalah identitas resmi Guru / Tenaga Kependidikan.<br><br>
+                        Email: ${escapeHtml(g.email || g.username || '-')}<br>
+                        ${g.telp ? 'Telp: ' + escapeHtml(g.telp) : ''}
+                    </div>
+                    <div class="idcard-back-note">Desain Portrait Resmi • QR Identitas Digital</div>
+                </div>
+            ` : '';
+
+            return `
+                <div class="idcard-pair ${isSelected ? 'is-selected' : ''}" data-kartu-key="${escapeHtml(key)}">
+                    <div class="idcard-pair-bar">
+                        <label class="idcard-select-label">
+                            <input type="checkbox" ${isSelected ? 'checked' : ''} data-kartu-key="${escapeHtml(key)}" onchange="toggleKartuGuruSelection(this.getAttribute('data-kartu-key'), this.checked)">
+                            <span>${escapeHtml(g.nama || '-')}</span>
+                        </label>
+                        <span>${escapeHtml(mapelText)}</span>
+                    </div>
+                    <div class="idcard-cards-row">
+                        ${frontCardHtml}
+                        ${backCardHtml}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    };
+
+    window.printKartuGuru = function (onlySelected) {
+        const list = getKartuFilteredGuruList();
+        if (!list.length) {
+            Swal.fire({ icon: 'info', title: 'Tidak Ada Kartu', text: 'Tidak ada data guru/tendik yang ditampilkan untuk dicetak.' });
+            return;
+        }
+        const selectedSet = window.appData.selectedKartuGuruKeys instanceof Set ? window.appData.selectedKartuGuruKeys : new Set();
+        if (onlySelected) {
+            const count = list.filter(g => selectedSet.has(getKartuGuruKey(g))).length;
+            if (count === 0) {
+                Swal.fire({ icon: 'warning', title: 'Belum Ada yang Dipilih', text: 'Centang minimal 1 kartu guru atau klik "Cetak Semua / PDF".' });
+                return;
+            }
+        }
+
+        const sideMode = document.getElementById('kartu-guru-side-mode')?.value || 'front';
+        document.body.classList.add('printing-idcards', 'printing-guru-idcards');
+        if (onlySelected) document.body.classList.add('printing-selected-idcards');
+        if (sideMode === 'both') document.body.classList.add('printing-both-sides');
+
+        let cleaned = false;
+        const cleanupPrintClasses = () => {
+            if (cleaned) return;
+            cleaned = true;
+            document.body.classList.remove('printing-idcards', 'printing-guru-idcards', 'printing-selected-idcards', 'printing-both-sides');
+            window.removeEventListener('afterprint', cleanupPrintClasses);
+            window.removeEventListener('pointerdown', cleanupPrintClasses);
+        };
+        window.addEventListener('afterprint', cleanupPrintClasses);
+        setTimeout(() => {
+            window.addEventListener('pointerdown', cleanupPrintClasses, { once: true });
+            window.print();
+        }, 120);
     };
 
     window.printKartuPelajar = function (onlySelected) {
@@ -15712,6 +16095,7 @@
         }
 
         const sideMode = document.getElementById('kartu-side-mode')?.value || 'front';
+        document.body.classList.remove('printing-guru-idcards');
         document.body.classList.add('printing-idcards');
         if (onlySelected) document.body.classList.add('printing-selected-idcards');
         if (sideMode === 'both') document.body.classList.add('printing-both-sides');
@@ -15720,7 +16104,7 @@
         const cleanupPrintClasses = () => {
             if (cleaned) return;
             cleaned = true;
-            document.body.classList.remove('printing-idcards', 'printing-selected-idcards', 'printing-both-sides');
+            document.body.classList.remove('printing-idcards', 'printing-guru-idcards', 'printing-selected-idcards', 'printing-both-sides');
             window.removeEventListener('afterprint', cleanupPrintClasses);
             window.removeEventListener('pointerdown', cleanupPrintClasses);
         };
@@ -15736,11 +16120,13 @@
         const waliModal = document.getElementById('modalWaliReport');
         const waliOpen = waliModal && waliModal.classList.contains('active');
         if (!waliOpen && kartuSec && kartuSec.classList.contains('active') && !document.body.classList.contains('printing-idcards')) {
-            const sideMode = document.getElementById('kartu-side-mode')?.value || 'front';
+            const isGuruTab = window.appData.activeKartuTab === 'guru';
+            const sideMode = document.getElementById(isGuruTab ? 'kartu-guru-side-mode' : 'kartu-side-mode')?.value || 'front';
             document.body.classList.add('printing-idcards');
+            if (isGuruTab) document.body.classList.add('printing-guru-idcards');
             if (sideMode === 'both') document.body.classList.add('printing-both-sides');
             const cleanupAuto = () => {
-                document.body.classList.remove('printing-idcards', 'printing-selected-idcards', 'printing-both-sides');
+                document.body.classList.remove('printing-idcards', 'printing-guru-idcards', 'printing-selected-idcards', 'printing-both-sides');
                 window.removeEventListener('afterprint', cleanupAuto);
             };
             window.addEventListener('afterprint', cleanupAuto);

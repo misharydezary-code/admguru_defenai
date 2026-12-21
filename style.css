@@ -5254,6 +5254,206 @@
         body.printing-idcards.printing-selected-idcards .idcard-pair:not(.is-selected) {
             display: none !important;
         }
+        body.printing-idcards:not(.printing-guru-idcards) #kartu-pane-guru,
+        body.printing-idcards.printing-guru-idcards #kartu-pane-siswa,
+        body.printing-idcards #pelaksanaan-kartu .bn-tabs-bar,
+        body.printing-idcards #pelaksanaan-kartu #kartu-guru-summary {
+            display: none !important;
+            visibility: hidden !important;
+        }
+        body.printing-idcards.printing-guru-idcards .idcard-grid-portrait {
+            display: grid !important;
+            grid-template-columns: repeat(3, 53.98mm) !important;
+            gap: 4.5mm !important;
+            justify-content: center !important;
+        }
+        body.printing-idcards.printing-guru-idcards.printing-both-sides .idcard-grid-portrait {
+            grid-template-columns: 1fr !important;
+            justify-items: center !important;
+        }
+    }
+
+    /* Foto Guru & Kartu Identitas Guru / Tendik Portrait (Center-Aligned) */
+    .staff-foto-preview {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        border: 1.5px solid var(--border-color);
+        background: var(--muted-bg);
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 18px;
+        color: var(--text-muted);
+    }
+
+    .staff-foto-preview img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .staff-table-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1px solid var(--border-color);
+        flex-shrink: 0;
+        background: var(--muted-bg);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 13px;
+        color: var(--primary-color);
+        overflow: hidden;
+    }
+
+    .staff-table-avatar img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .idcard-grid-portrait {
+        grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    }
+
+    .idcard-card.idcard-portrait {
+        width: 53.98mm;
+        height: 85.6mm;
+        min-width: 53.98mm;
+        min-height: 85.6mm;
+    }
+
+    .idcard-portrait .idcard-header {
+        justify-content: center;
+        text-align: center;
+        padding: 2.2mm 3mm;
+        min-height: 10.5mm;
+    }
+
+    .idcard-portrait .idcard-header-text {
+        align-items: center;
+        text-align: center;
+    }
+
+    .idcard-portrait-body {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        text-align: center;
+        padding: 2.8mm 3.2mm 2.4mm 3.2mm;
+        background: #ffffff;
+        min-height: 0;
+        gap: 1.4mm;
+    }
+
+    .idcard-portrait-photo {
+        width: 21mm;
+        height: 24.5mm;
+        border-radius: 2.6mm;
+        border: 0.5mm solid var(--idcard-accent, #0b57d0);
+        background: #e2e8f0;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+    }
+
+    .idcard-portrait-photo img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .idcard-portrait-info {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 0.7mm;
+    }
+
+    .idcard-portrait-name {
+        font-size: 7.9pt;
+        font-weight: 800;
+        color: #0f172a;
+        line-height: 1.15;
+        text-align: center;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+    }
+
+    .idcard-portrait-sub {
+        font-size: 5.5pt;
+        color: #64748b;
+        font-weight: 600;
+        text-align: center;
+    }
+
+    .idcard-portrait-mapel {
+        display: inline-block;
+        font-size: 6.4pt;
+        font-weight: 700;
+        color: var(--idcard-accent, #0b57d0);
+        background: rgba(11, 87, 208, 0.08);
+        border: 0.25mm solid rgba(11, 87, 208, 0.25);
+        border-radius: 999px;
+        padding: 0.65mm 2.8mm;
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .idcard-portrait-qr-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5mm;
+    }
+
+    .idcard-portrait-qr-box {
+        width: 17.5mm;
+        height: 17.5mm;
+        padding: 0.8mm;
+        border: 0.35mm solid #cbd5e1;
+        border-radius: 1.5mm;
+        background: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .idcard-portrait-qr-box svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+    }
+
+    .idcard-card.idcard-portrait.idcard-back {
+        padding: 5mm 4mm;
+    }
+
+    .idcard-card.idcard-portrait .idcard-back-desc {
+        max-width: 45mm;
+        font-size: 5.9pt;
     }
 
     /* =====================================================================
