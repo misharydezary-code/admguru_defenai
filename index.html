@@ -38,14 +38,14 @@
         (function () {
             try {
                 const savedTheme = localStorage.getItem('admguru-theme');
-                if (savedTheme === 'light') {
+                if (savedTheme !== 'dark') {
                     document.body.classList.add('light-mode');
                 }
                 const rawSession = localStorage.getItem('admguru-auth-session');
                 if (rawSession) {
                     const sess = JSON.parse(rawSession);
                     if (sess && sess.user && (!sess.expiresAt || Date.now() < sess.expiresAt)) {
-                        document.body.classList.add('session-restoring');
+                        document.body.classList.add('session-restoring', 'is-authenticated');
                         if (sess.mode === 'student') {
                             document.body.classList.add('student-portal-mode');
                         }
@@ -165,7 +165,10 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <div class="logo-icon">ST</div>
-                <h2>SMART Teacher</h2>
+                <div class="sidebar-brand-text">
+                    <h2>SMART Teacher</h2>
+                    <span class="sidebar-brand-sub" id="sidebar-subtitle">Cepat • Tertib • Real-Time</span>
+                </div>
             </div>
 
             <nav class="sidebar-nav">
@@ -222,10 +225,17 @@
                 </a>
             </nav>
 
-            <div class="sidebar-footer" style="padding: 16px; border-top: 1px solid var(--border-color);">
-                <a href="#" class="nav-item" onclick="logout()" style="color: #ef4444; margin-bottom: 0;">
-                    <span class="icon" style="color: #ef4444;">🚪</span> Keluar
-                </a>
+            <div class="sidebar-footer">
+                <div class="user-profile sidebar-user-profile">
+                    <div class="avatar" id="topbar-avatar">A</div>
+                    <div class="sidebar-user-meta">
+                        <span id="topbar-user-name">Administrator</span>
+                        <span id="topbar-user-role">Admin</span>
+                    </div>
+                </div>
+                <button type="button" class="sidebar-logout-btn" onclick="logout()" title="Keluar dari Aplikasi">
+                    <span>🚪</span> Keluar
+                </button>
             </div>
         </aside>
 
@@ -234,17 +244,18 @@
             <!-- Topbar -->
             <header class="topbar">
                 <div class="topbar-left">
-                    <button class="hamburger-btn" id="hamburger-btn">
-                        <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <button class="hamburger-btn" id="hamburger-btn" aria-label="Buka Menu">
+                        <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M4 6h16M4 12h16M4 18h16"></path>
                         </svg>
                     </button>
-                    <div class="search-bar">
-                        <input type="text" placeholder="Cari data kelas, siswa, dll...">
+                    <div class="topbar-title-group">
+                        <div class="topbar-breadcrumb" id="topbar-breadcrumb">Smart Teacher <span class="bc-sep">›</span> <span class="bc-active">Dashboard</span></div>
+                        <div class="topbar-page-title" id="topbar-page-title">Dashboard Utama</div>
                     </div>
                 </div>
-                <div class="topbar-right-group" style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+                <div class="topbar-right-group">
                     <div class="period-switcher-pill" id="topbar-period-wrapper" title="Pilih Tahun Pelajaran &amp; Semester untuk melihat periode aktif atau arsip">
                         <span class="period-pill-icon">🗓️</span>
                         <select id="topbar-period-select" onchange="handleTopbarPeriodChange(this.value)">
@@ -252,12 +263,15 @@
                         </select>
                         <span id="topbar-period-badge" class="period-status-badge period-status-active">AKTIF</span>
                     </div>
-                    <div class="user-profile">
-                        <div class="avatar" id="topbar-avatar">A</div>
-                        <div style="display: flex; flex-direction: column; line-height: 1.2;">
-                            <span id="topbar-user-name" style="font-weight: 600;">Administrator</span>
-                            <span id="topbar-user-role"
-                                style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(0, 210, 255, 0.2); color: var(--primary-color); display: inline-block; width: fit-content; margin-top: 2px;">Admin</span>
+                    <button type="button" id="topbar-theme-btn" class="topbar-theme-pill" onclick="toggleTheme()" title="Ganti Mode Terang / Gelap">
+                        <span id="topbar-theme-icon">🌙</span>
+                        <span id="topbar-theme-label">Gelap</span>
+                    </button>
+                    <div class="topbar-school-pill" title="Sekolah Aktif">
+                        <div class="topbar-school-icon">🏫</div>
+                        <div class="topbar-school-meta">
+                            <span class="topbar-school-kicker">SEKOLAH AKTIF</span>
+                            <span class="topbar-school-name" id="topbar-school-name">SMART Teacher</span>
                         </div>
                     </div>
                 </div>
@@ -364,50 +378,75 @@
 
                 <!-- Dashboard View -->
                 <div class="view-section active" id="dashboard">
-                    <div class="page-header" style="margin-bottom: 18px;">
-                        <div>
-                            <h1>Dashboard Utama</h1>
-                            <p class="subtitle">Ringkasan statistik Modul Ajar/ATP, Data Siswa, Presensi, dan Rekap Nilai secara real-time.</p>
-                        </div>
+                    <div class="dash-toolbar-row">
+                        <div id="dash-system-badges" class="dash-system-badges"></div>
                         <div class="dash-quick-actions">
-                            <button type="button" class="btn-secondary" onclick="navigateDashboardTo('perencanaan-cp', true)">➕ Tambah ATP</button>
+                            <button type="button" class="btn-secondary" onclick="navigateDashboardTo('perencanaan-cp', true)">➕ ATP</button>
                             <button type="button" class="btn-secondary" onclick="navigateDashboardTo('pelaksanaan-jurnal')">📝 Jurnal</button>
                             <button type="button" class="btn-secondary" onclick="navigateDashboardTo('penilaian-buku-nilai')">📈 Buku Nilai</button>
                             <button type="button" class="btn-primary" onclick="navigateDashboardTo('penilaian-rekap-nilai')">📋 Rekap Nilai</button>
                         </div>
                     </div>
 
-                    <div id="dash-system-badges" class="dash-system-badges"></div>
-
                     <div class="stats-grid dash-kpi-grid">
                         <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-datasiswa')">
-                            <h3>Total Kelas</h3>
-                            <div class="value" id="dash-total-kelas">0</div>
+                            <div class="kpi-top-row">
+                                <div class="kpi-meta-col">
+                                    <h3>Total Kelas</h3>
+                                    <div class="value" id="dash-total-kelas">0</div>
+                                </div>
+                                <div class="kpi-icon-badge kpi-tone-amber">🏫</div>
+                            </div>
                             <div class="dash-stat-sub" id="dash-sub-kelas">Rombel terdaftar</div>
                         </div>
                         <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-datasiswa')">
-                            <h3>Total Siswa</h3>
-                            <div class="value" id="dash-total-siswa">0</div>
+                            <div class="kpi-top-row">
+                                <div class="kpi-meta-col">
+                                    <h3>Total Siswa</h3>
+                                    <div class="value" id="dash-total-siswa">0</div>
+                                </div>
+                                <div class="kpi-icon-badge kpi-tone-emerald">👥</div>
+                            </div>
                             <div class="dash-stat-sub" id="dash-sub-siswa">Memuat rincian...</div>
                         </div>
                         <div class="stat-card dash-clickable" onclick="navigateDashboardTo('perencanaan-cp')">
-                            <h3>Modul Ajar &amp; ATP</h3>
-                            <div class="value" id="dash-total-atp">0</div>
+                            <div class="kpi-top-row">
+                                <div class="kpi-meta-col">
+                                    <h3>Modul &amp; ATP</h3>
+                                    <div class="value" id="dash-total-atp">0</div>
+                                </div>
+                                <div class="kpi-icon-badge kpi-tone-blue">📘</div>
+                            </div>
                             <div class="dash-stat-sub" id="dash-sub-atp">0 File Modul • 0 JP</div>
                         </div>
                         <div class="stat-card dash-clickable" onclick="navigateDashboardTo('penilaian-rekap-nilai')">
-                            <h3>Rata-rata Nilai</h3>
-                            <div class="value" id="dash-avg-nilai">-</div>
+                            <div class="kpi-top-row">
+                                <div class="kpi-meta-col">
+                                    <h3>Rata-rata Nilai</h3>
+                                    <div class="value" id="dash-avg-nilai">-</div>
+                                </div>
+                                <div class="kpi-icon-badge kpi-tone-indigo">🎯</div>
+                            </div>
                             <div class="dash-stat-sub" id="dash-sub-avg">Ketuntasan KKM: -</div>
                         </div>
                         <div class="stat-card dash-clickable" onclick="navigateDashboardTo('penilaian-buku-nilai')">
-                            <h3>Data Nilai Masuk</h3>
-                            <div class="value" id="dash-nilai-count">0</div>
+                            <div class="kpi-top-row">
+                                <div class="kpi-meta-col">
+                                    <h3>Nilai Masuk</h3>
+                                    <div class="value" id="dash-nilai-count">0</div>
+                                </div>
+                                <div class="kpi-icon-badge kpi-tone-cyan">📈</div>
+                            </div>
                             <div class="dash-stat-sub" id="dash-sub-nilai">Formatif • Sumatif • PSAS</div>
                         </div>
                         <div class="stat-card dash-clickable" onclick="navigateDashboardTo('pelaksanaan-rekap-presensi')">
-                            <h3>Presensi &amp; G7KAIH</h3>
-                            <div class="value" id="dash-presensi-persen">-</div>
+                            <div class="kpi-top-row">
+                                <div class="kpi-meta-col">
+                                    <h3>Presensi</h3>
+                                    <div class="value" id="dash-presensi-persen">-</div>
+                                </div>
+                                <div class="kpi-icon-badge kpi-tone-purple">🌟</div>
+                            </div>
                             <div class="dash-stat-sub" id="dash-sub-presensi">Observasi G7KAIH: 0</div>
                         </div>
                     </div>

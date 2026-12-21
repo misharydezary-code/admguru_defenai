@@ -66,36 +66,74 @@
         }
     }
 
-    // Theme logic
-    function toggleTheme() {
-        const body = document.body;
-        const icon = document.getElementById('theme-toggle-icon');
-        if (!icon) return;
-
-        body.classList.toggle('light-mode');
-        const isLight = body.classList.contains('light-mode');
-        localStorage.setItem('admguru-theme', isLight ? 'light' : 'dark');
-
-        if (isLight) {
-            // Tampilkan ikon Bulan (untuk switch ke dark mode)
-            icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>';
-        } else {
-            // Tampilkan ikon Matahari (untuk switch ke light mode)
-            icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>';
-        }
-    }
-
-    // Initialize theme icon on DOM Load
-    document.addEventListener('DOMContentLoaded', () => {
-        const savedTheme = localStorage.getItem('admguru-theme');
+    // Theme logic (Light clean SaaS default unless user picks dark)
+    function syncThemeToggleUI() {
+        const isLight = document.body.classList.contains('light-mode');
         const icon = document.getElementById('theme-toggle-icon');
         if (icon) {
-            if (savedTheme === 'light') {
+            if (isLight) {
                 icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>';
             } else {
                 icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>';
             }
         }
+        const topIcon = document.getElementById('topbar-theme-icon');
+        const topLabel = document.getElementById('topbar-theme-label');
+        if (topIcon) topIcon.textContent = isLight ? '🌙' : '☀️';
+        if (topLabel) topLabel.textContent = isLight ? 'Gelap' : 'Terang';
+    }
+
+    function toggleTheme() {
+        const body = document.body;
+        body.classList.toggle('light-mode');
+        const isLight = body.classList.contains('light-mode');
+        try {
+            localStorage.setItem('admguru-theme', isLight ? 'light' : 'dark');
+        } catch (_e) {}
+        syncThemeToggleUI();
+    }
+
+    const VIEW_HEADER_META = {
+        'dashboard': { section: 'Ringkasan', title: 'Dashboard Utama' },
+        'perencanaan-cp': { section: 'Perencanaan', title: 'Capaian & Alur Tujuan Pembelajaran' },
+        'pelaksanaan-datasiswa': { section: 'Pelaksanaan', title: 'Data Siswa & Kelas' },
+        'pelaksanaan-jurnal': { section: 'Pelaksanaan', title: 'Jurnal Mengajar & Presensi' },
+        'pelaksanaan-cetak-jurnal': { section: 'Pelaksanaan', title: 'Riwayat & Cetak Jurnal' },
+        'pelaksanaan-rekap': { section: 'Pelaksanaan', title: 'Rekapitulasi Presensi' },
+        'pelaksanaan-g7kaih': { section: 'Pelaksanaan', title: 'Observasi Karakter G7KAIH' },
+        'penilaian-buku-nilai': { section: 'Penilaian', title: 'Buku Nilai & Asesmen' },
+        'penilaian-rekap-nilai': { section: 'Penilaian', title: 'Rekapitulasi Nilai Rapor' },
+        'penilaian-rapor': { section: 'Penilaian', title: 'Rapor & Deskripsi Capaian' },
+        'guru-wali': { section: 'Guru Wali', title: 'Administrasi Guru Wali' },
+        'analitik-progress': { section: 'Analitik', title: 'Analitik & Progress Belajar' },
+        'pengaturan': { section: 'Sistem', title: 'Pengaturan Admin' },
+        'portal-siswa': { section: 'Portal', title: 'Portal Nilai Siswa' }
+    };
+
+    function updateTopbarTitle(targetId) {
+        const meta = VIEW_HEADER_META[targetId] || VIEW_HEADER_META['dashboard'];
+        const bcEl = document.getElementById('topbar-breadcrumb');
+        const titleEl = document.getElementById('topbar-page-title');
+        const appTitle = (window.appData && window.appData.pengaturan && window.appData.pengaturan['Judul Aplikasi']) || 'Smart Teacher';
+        if (bcEl) {
+            bcEl.innerHTML = `${escapeHtml(appTitle)} <span class="bc-sep">›</span> ${escapeHtml(meta.section)} <span class="bc-sep">›</span> <span class="bc-active">${escapeHtml(meta.title)}</span>`;
+        }
+        if (titleEl) {
+            titleEl.textContent = meta.title;
+        }
+    }
+    window.updateTopbarTitle = updateTopbarTitle;
+
+    // Initialize theme icon on DOM Load
+    document.addEventListener('DOMContentLoaded', () => {
+        const savedTheme = localStorage.getItem('admguru-theme');
+        if (savedTheme === 'dark') {
+            document.body.classList.remove('light-mode');
+        } else {
+            document.body.classList.add('light-mode');
+        }
+        syncThemeToggleUI();
+        updateTopbarTitle('dashboard');
     });
 
     window.appData = {
@@ -461,6 +499,7 @@
         // Global function untuk kontrol hak akses Admin vs Guru vs Siswa
         window.applyUserRoleAccess = function (user) {
             if (!user) return;
+            document.body.classList.add('is-authenticated');
             const role = String(user.role || 'Guru').trim();
             const roleLower = role.toLowerCase();
             const isAdmin = roleLower === 'admin';
@@ -509,6 +548,7 @@
                 document.getElementById('dashboard')?.classList.add('active');
                 document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
                 document.querySelector('.nav-item[data-target="dashboard"]')?.classList.add('active');
+                updateTopbarTitle('dashboard');
             }
         };
 
@@ -516,6 +556,7 @@
             const lw = document.getElementById('login-wrapper');
             const ma = document.getElementById('main-app');
             clearSavedAuthSession();
+            document.body.classList.remove('is-authenticated');
             if (lw && ma) {
                 document.body.classList.remove('student-portal-mode');
                 ma.style.display = 'none';
@@ -626,6 +667,7 @@
                 if (targetSection) {
                     targetSection.classList.add('active');
                     saveActiveView(targetId);
+                    updateTopbarTitle(targetId);
 
                     if (targetId === 'analitik-progress') {
                         if (typeof initAnalitikFilters === 'function') {
@@ -725,6 +767,7 @@
                         savedNav.classList.add('active');
                         viewSections.forEach(sec => sec.classList.remove('active'));
                         savedSection.classList.add('active');
+                        updateTopbarTitle(savedView);
                         if (savedView === 'guru-wali' && typeof initGuruWaliView === 'function') {
                             initGuruWaliView();
                         } else if (savedView === 'pengaturan' && typeof loadUserData === 'function') {
@@ -1824,6 +1867,10 @@
                 if (loginSchoolName) {
                     loginSchoolName.textContent = namaSekolah;
                 }
+                const topbarSchoolName = document.getElementById('topbar-school-name');
+                if (topbarSchoolName) {
+                    topbarSchoolName.textContent = namaSekolah;
+                }
 
                 // Regex for SD/MI, SMP/MTS and equivalents
                 const isSDorSMP = /\b(SD|SDN|SDIT|MI|MIN|Ibtidaiyah|SMP|SMPN|SMPIT|MTS|MTSN|Tsanawiyah)\b/i.test(namaSekolah);
@@ -1843,7 +1890,7 @@
 
             if (data['Nama Guru']) {
                 const profileName = document.querySelector('.user-profile span');
-                if (profileName) profileName.textContent = `Halo, ${data['Nama Guru']}!`;
+                if (profileName) profileName.textContent = data['Nama Guru'];
             }
 
             if (data['Link Logo']) {
