@@ -378,26 +378,39 @@
         });
 
         window.setLoginMode = function (mode) {
-            const isStudent = mode === 'student';
-            window.appData.loginMode = isStudent ? 'student' : 'staff';
+            const normMode = (mode === 'student' || mode === 'kiosk') ? mode : 'staff';
+            const isStudent = normMode === 'student';
+            const isKiosk = normMode === 'kiosk';
+            const isStaff = normMode === 'staff';
+            window.appData.loginMode = normMode;
 
             const tabStaff = document.getElementById('login-tab-staff');
             const tabStudent = document.getElementById('login-tab-student');
+            const tabKiosk = document.getElementById('login-tab-kiosk');
             const staffFields = document.getElementById('login-staff-fields');
             const studentFields = document.getElementById('login-student-fields');
+            const kioskFields = document.getElementById('login-kiosk-fields');
+            const passGroup = document.getElementById('login-password-group');
             const passLabel = document.getElementById('login-password-label');
             const userInput = document.getElementById('login-username');
             const passInput = document.getElementById('login-password');
+            const btnSubmit = document.getElementById('btn-login-submit');
             const kelasSelect = document.getElementById('login-student-kelas');
             const namaSelect = document.getElementById('login-student-nama');
             const subText = document.getElementById('login-subtitle-text');
 
-            if (tabStaff) tabStaff.classList.toggle('active', !isStudent);
+            if (tabStaff) tabStaff.classList.toggle('active', isStaff);
             if (tabStudent) tabStudent.classList.toggle('active', isStudent);
-            if (staffFields) staffFields.style.display = isStudent ? 'none' : '';
-            if (studentFields) studentFields.style.display = isStudent ? 'flex' : 'none';
+            if (tabKiosk) tabKiosk.classList.toggle('active', isKiosk);
 
-            if (userInput) userInput.required = !isStudent;
+            if (staffFields) staffFields.style.display = isStaff ? '' : 'none';
+            if (studentFields) studentFields.style.display = isStudent ? 'flex' : 'none';
+            if (kioskFields) kioskFields.style.display = isKiosk ? 'flex' : 'none';
+            if (passGroup) passGroup.style.display = isKiosk ? 'none' : '';
+            if (btnSubmit) btnSubmit.style.display = isKiosk ? 'none' : '';
+
+            if (userInput) userInput.required = isStaff;
+            if (passInput) passInput.required = !isKiosk;
             if (kelasSelect) kelasSelect.required = isStudent;
             if (namaSelect) namaSelect.required = isStudent;
             if (passInput) passInput.value = '';
@@ -408,13 +421,37 @@
                 const passPlaceholder = passMode === 'NISN Wajib' ? 'Masukkan NISN Anda' : (passMode === 'Gunakan NIS' ? 'Masukkan NIS Anda' : 'Masukkan NISN atau NIS Anda');
                 if (passLabel) passLabel.textContent = passLabelText;
                 if (passInput) passInput.placeholder = passPlaceholder;
-                if (subText) subText.textContent = 'Pilih kelas, menu, dan nama Anda lalu masukkan NISN/NIS';
+                if (subText) subText.textContent = 'Jalur Portal Nilai — Scan QR Kartu Pelajar atau pilih manual';
                 loadStudentLoginDirectory();
+            } else if (isKiosk) {
+                const hasPin = Boolean(String((window.appData.pengaturan && window.appData.pengaturan['PIN Pos Absensi QR']) || '').trim());
+                const pinGroup = document.getElementById('login-kiosk-pin-group');
+                if (pinGroup) pinGroup.style.display = hasPin ? '' : 'none';
+                if (subText) subText.textContent = 'Jalur Pos Absensi QR — Scan Kartu Pelajar untuk mencatat Hadir';
             } else {
                 if (passLabel) passLabel.textContent = 'Password';
                 if (userInput) userInput.placeholder = 'Masukkan username (admin)';
                 if (passInput) passInput.placeholder = 'Masukkan password (admin123)';
                 if (subText) subText.textContent = 'Silakan masuk ke akun Anda';
+            }
+        };
+
+        window.launchKioskQrAttendance = function () {
+            const p = window.appData.pengaturan || {};
+            const kioskRaw = String(p['Absensi QR Kiosk Aktif'] || 'Aktif').trim().toLowerCase();
+            const kioskEnabled = !(kioskRaw === 'nonaktif' || kioskRaw === 'false' || kioskRaw === 'tidak' || kioskRaw === '0');
+            if (!kioskEnabled) {
+                Swal.fire('Akses Ditutup', 'Pos Absensi QR saat ini dinonaktifkan oleh Admin.', 'warning');
+                return;
+            }
+            const expectedPin = String(p['PIN Pos Absensi QR'] || '').trim();
+            const enteredPin = String(document.getElementById('login-kiosk-pin')?.value || '').trim();
+            if (expectedPin && enteredPin !== expectedPin) {
+                Swal.fire('PIN Salah', 'Masukkan PIN Pos Absensi QR yang benar dari Admin.', 'warning');
+                return;
+            }
+            if (typeof window.openQrScannerModal === 'function') {
+                window.openQrScannerModal('kiosk-attendance', { kioskPin: enteredPin });
             }
         };
 
@@ -2034,7 +2071,8 @@
                 'Label Nama Siswa', 'Label Sumatif Semester',
                 'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                 'Login Siswa Aktif', 'Password Login Siswa',
-                'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip'
+                'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip',
+                'Absensi QR Kiosk Aktif', 'PIN Pos Absensi QR'
             ];
 
             keys.forEach(key => {
@@ -2053,15 +2091,26 @@
                 }
             });
 
-            // Kontrol visibilitas tab Login Siswa di halaman login
+            // Kontrol visibilitas tab Login Siswa (Portal Nilai) & Absensi QR (Kiosk) di halaman login
             const loginModeTabs = document.getElementById('login-mode-tabs');
+            const tabStudentBtn = document.getElementById('login-tab-student');
+            const tabKioskBtn = document.getElementById('login-tab-kiosk');
             const statusStudentRaw = String(data['Login Siswa Aktif'] || 'Nonaktif').trim().toLowerCase();
             const isStudentLoginEnabled = (statusStudentRaw === 'aktif' || statusStudentRaw === 'true' || statusStudentRaw === 'ya' || statusStudentRaw === '1');
+            const statusKioskRaw = String(data['Absensi QR Kiosk Aktif'] || 'Aktif').trim().toLowerCase();
+            const isKioskEnabled = !(statusKioskRaw === 'nonaktif' || statusKioskRaw === 'false' || statusKioskRaw === 'tidak' || statusKioskRaw === '0');
+
+            if (tabStudentBtn) tabStudentBtn.style.display = isStudentLoginEnabled ? '' : 'none';
+            if (tabKioskBtn) tabKioskBtn.style.display = isKioskEnabled ? '' : 'none';
             if (loginModeTabs) {
-                loginModeTabs.style.display = isStudentLoginEnabled ? 'grid' : 'none';
+                loginModeTabs.style.display = (isStudentLoginEnabled || isKioskEnabled) ? 'grid' : 'none';
             }
-            if (!isStudentLoginEnabled && typeof window.setLoginMode === 'function') {
-                window.setLoginMode('staff');
+            const pinGroup = document.getElementById('login-kiosk-pin-group');
+            if (pinGroup) {
+                pinGroup.style.display = String(data['PIN Pos Absensi QR'] || '').trim() ? '' : 'none';
+            }
+            if ((!isStudentLoginEnabled && window.appData.loginMode === 'student') || (!isKioskEnabled && window.appData.loginMode === 'kiosk')) {
+                if (typeof window.setLoginMode === 'function') window.setLoginMode('staff');
             }
 
             if (typeof window.renderSettingsKKMMapelGrid === 'function') {
@@ -6549,7 +6598,125 @@
                     this.classList.add('active');
                 });
             });
+
+            // Tarik otomatis data Scan QR hari ini jika ada (siswa belum scan otomatis Alfa)
+            if (typeof window.loadAbsensiHarianToJurnal === 'function') {
+                window.loadAbsensiHarianToJurnal(false);
+            }
         }
+
+        document.getElementById('jurnal-tanggal')?.addEventListener('change', () => {
+            if (document.getElementById('jurnal-kelas')?.value && typeof window.loadAbsensiHarianToJurnal === 'function') {
+                window.loadAbsensiHarianToJurnal(false);
+            }
+        });
+
+        window.loadAbsensiHarianToJurnal = function (showFeedback) {
+            const kelas = document.getElementById('jurnal-kelas')?.value;
+            const tanggal = document.getElementById('jurnal-tanggal')?.value || new Date().toISOString().slice(0, 10);
+            const container = document.getElementById('student-list-container');
+            if (!kelas || !container) {
+                if (showFeedback) Swal.fire('Info', 'Pilih kelas terlebih dahulu untuk menyinkronkan data Scan QR.', 'info');
+                return;
+            }
+            if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+
+            const periodOpt = typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null;
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (!res || !res.success) return;
+                    const recs = Array.isArray(res.data) ? res.data : [];
+                    if (recs.length === 0) {
+                        if (showFeedback) {
+                            Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: `Belum ada data absensi pada ${tanggal}`, showConfirmButton: false, timer: 2000 });
+                        }
+                        return;
+                    }
+
+                    const normCode = v => String(v || '').replace(/[\s']+/g, '').replace(/^0+/, '').toLowerCase();
+                    const normNm = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                    const items = Array.from(container.querySelectorAll('.student-item'));
+
+                    let hadirCount = 0;
+                    let alfaCount = 0;
+                    items.forEach(item => {
+                        const iNis = item.getAttribute('data-nis') || '';
+                        const iNama = item.getAttribute('data-nama') || '';
+                        const match = recs.find(r => {
+                            if (iNis && r.nis && normCode(iNis) === normCode(r.nis)) return true;
+                            return normNm(iNama) && normNm(iNama) === normNm(r.nama);
+                        });
+                        // Siswa yang tidak absen/scan QR otomatis Alfa (A)
+                        const status = match ? String(match.status || 'A').toUpperCase() : 'A';
+                        item.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+                        const targetChip = item.querySelector(`.chip.${status.toLowerCase()}`) || item.querySelector('.chip.a');
+                        if (targetChip) targetChip.classList.add('active');
+
+                        const existingBadge = item.querySelector('.qr-scan-badge');
+                        if (existingBadge) existingBadge.remove();
+                        if (match && status === 'H' && match.timeRecorded) {
+                            const nisEl = item.querySelector('.student-nis');
+                            if (nisEl) {
+                                nisEl.insertAdjacentHTML('beforeend', ` <span class="qr-scan-badge">✓ QR ${escapeHtml(match.timeRecorded)}</span>`);
+                            }
+                        }
+                        if (status === 'H') hadirCount++;
+                        else if (status === 'A') alfaCount++;
+                    });
+
+                    if (typeof window.updateQrAbsensiCounterUI === 'function') {
+                        window.updateQrAbsensiCounterUI();
+                    }
+                    if (showFeedback) {
+                        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `Sinkron selesai: ${hadirCount} Hadir, ${alfaCount} otomatis Alfa`, showConfirmButton: false, timer: 2500 });
+                    }
+                })
+                .withFailureHandler(() => {})
+                .getAbsensiHarian(kelas, tanggal, periodOpt);
+        };
+
+        window.saveManualPresensiOnly = function () {
+            if (typeof window.guardArchiveWriteAction === 'function' && window.guardArchiveWriteAction('Simpan Presensi Manual')) return;
+            const kelas = document.getElementById('jurnal-kelas')?.value;
+            const tanggal = document.getElementById('jurnal-tanggal')?.value || new Date().toISOString().slice(0, 10);
+            if (!kelas) {
+                Swal.fire('Pilih Kelas', 'Silakan pilih kelas terlebih dahulu.', 'warning');
+                return;
+            }
+            const items = document.querySelectorAll('#pelaksanaan-jurnal .student-item');
+            if (!items || items.length === 0) {
+                Swal.fire('Info', 'Daftar siswa masih kosong.', 'info');
+                return;
+            }
+            const absensiData = [];
+            items.forEach(item => {
+                const nis = item.getAttribute('data-nis') || '';
+                const realKelas = item.getAttribute('data-kelas') || kelas;
+                const nama = item.querySelector('.student-name')?.textContent || '';
+                const activeChip = item.querySelector('.attendance-chips .chip.active');
+                const status = activeChip ? activeChip.textContent.trim().toUpperCase() : 'A';
+                absensiData.push({ nis, nama, kelas: realKelas, status });
+            });
+
+            if (typeof google === 'undefined' || !google.script || !google.script.run) {
+                Swal.fire('Mode Lokal', 'Simulasi presensi manual (H/S/I/A) tercatat.', 'info');
+                return;
+            }
+            Swal.fire({ title: 'Menyimpan Presensi...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            const periodOpt = typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null;
+            google.script.run
+                .withSuccessHandler(res => {
+                    if (res && res.success) {
+                        Swal.fire({ icon: 'success', title: 'Tersimpan', text: res.message || 'Status Hadir/Sakit/Izin/Alfa diperbarui.', timer: 1800, showConfirmButton: false });
+                    } else {
+                        Swal.fire('Gagal', (res && res.message) || 'Tidak dapat menyimpan presensi.', 'error');
+                    }
+                })
+                .withFailureHandler(err => {
+                    Swal.fire('Error', (err && err.message) || 'Gagal menghubungi server.', 'error');
+                })
+                .simpanPresensiManual(tanggal, kelas, absensiData, periodOpt);
+        };
 
         // 2. Render untuk Observasi G7KAIH
         function renderG7Students(kelas) {
@@ -6956,7 +7123,8 @@
                     'Label Nama Siswa', 'Label Sumatif Semester',
                     'Bobot Formatif', 'Bobot Sumatif Materi', 'Bobot Sumatif Semester',
                     'Login Siswa Aktif', 'Password Login Siswa',
-                    'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip'
+                    'Siswa Tampil Rincian TP', 'Siswa Tampil Deskripsi', 'Siswa Boleh Lihat Arsip',
+                    'Absensi QR Kiosk Aktif', 'PIN Pos Absensi QR'
                 ];
 
                 let dataPengaturan = {};
@@ -15133,7 +15301,7 @@
         const listEl = document.getElementById('qr-scan-history');
         if (!wrap || !listEl) return;
         const hist = QR_SCANNER_STATE.scanHistory || [];
-        if (QR_SCANNER_STATE.mode !== 'attendance' || hist.length === 0) {
+        if ((QR_SCANNER_STATE.mode !== 'attendance' && QR_SCANNER_STATE.mode !== 'kiosk-attendance') || hist.length === 0) {
             wrap.style.display = 'none';
             return;
         }
@@ -15177,27 +15345,15 @@
         return null;
     }
 
-    function handleQrAttendanceScan(decodedText) {
-        const student = resolveStudentFromQr(decodedText);
-        if (!student) {
-            playQrBeepSound(true);
-            showQrBanner(true, 'Kartu Tidak Dikenali', `QR (${decodedText}) tidak ditemukan di Data Siswa periode ini.`);
-            return false;
-        }
-
-        const sKey = `${student.nis || ''}::${student.kelas || ''}::${student.nama || ''}`;
-        const now = Date.now();
-        if (QR_SCANNER_STATE.lastScanByStudent[sKey] && (now - QR_SCANNER_STATE.lastScanByStudent[sKey]) < 2500) {
-            return false; // Cooldown anti double-scan
-        }
-        QR_SCANNER_STATE.lastScanByStudent[sKey] = now;
-
+    function applyJurnalChipFromQrRecord(student, statusCode, timeRecorded) {
+        if (!student) return;
         const kelasSel = document.getElementById('jurnal-kelas');
         const menuSel = document.getElementById('jurnal-menu');
         const container = document.getElementById('student-list-container');
+        if (!container) return;
+
         const normCode = v => String(v || '').replace(/\s+/g, '').replace(/^0+/, '').toLowerCase();
         const findRenderedItem = () => {
-            if (!container) return null;
             const items = Array.from(container.querySelectorAll('.student-item'));
             return items.find(el => {
                 const elNis = el.getAttribute('data-nis') || '';
@@ -15208,13 +15364,12 @@
         };
 
         let targetEl = findRenderedItem();
-        if (!targetEl && kelasSel) {
+        if (!targetEl && kelasSel && student.kelas) {
             kelasSel.value = student.kelas;
             if (menuSel && menuSel.value && student.menu !== menuSel.value) {
                 menuSel.value = '';
             }
             if (typeof window.getSiswaByKelas === 'function') {
-                // Memastikan daftar siswa kelas tersebut ter-render
                 kelasSel.dispatchEvent(new Event('change'));
             }
             targetEl = findRenderedItem();
@@ -15226,26 +15381,135 @@
         }
 
         if (targetEl) {
+            const stLower = String(statusCode || 'H').trim().toLowerCase();
             targetEl.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-            const chipH = targetEl.querySelector('.chip.h');
-            if (chipH) chipH.classList.add('active');
+            const targetChip = targetEl.querySelector(`.chip.${stLower}`) || targetEl.querySelector('.chip.h');
+            if (targetChip) targetChip.classList.add('active');
+
+            const oldBadge = targetEl.querySelector('.qr-scan-badge');
+            if (oldBadge) oldBadge.remove();
+            if (stLower === 'h' && timeRecorded) {
+                const nisEl = targetEl.querySelector('.student-nis');
+                if (nisEl) {
+                    nisEl.insertAdjacentHTML('beforeend', ` <span class="qr-scan-badge">✓ QR ${escapeHtml(timeRecorded)}</span>`);
+                }
+            }
             targetEl.classList.add('qr-just-scanned');
             if (typeof targetEl.scrollIntoView === 'function') {
                 targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
             setTimeout(() => targetEl.classList.remove('qr-just-scanned'), 1800);
         }
-
-        const greetingMsg = buildQrGreetingMessage(student.nama, 'attendance');
-        const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        QR_SCANNER_STATE.scanHistory.unshift({
-            nama: student.nama,
-            kelas: student.kelas,
-            nis: student.nis,
-            time: timeStr
-        });
-
         updateQrAbsensiCounterUI();
+    }
+
+    function handleQrAttendanceScan(decodedText) {
+        const parsed = typeof window.parseStudentQrPayload === 'function' ? window.parseStudentQrPayload(decodedText) : null;
+        if (!parsed) {
+            playQrBeepSound(true);
+            showQrBanner(true, 'QR Tidak Valid', 'Gunakan QR Code pada Kartu Pelajar resmi.');
+            return false;
+        }
+
+        const isKiosk = QR_SCANNER_STATE.mode === 'kiosk-attendance';
+        const now = Date.now();
+        const cooldownKey = String(decodedText).trim().toLowerCase();
+        if (QR_SCANNER_STATE.lastScanByStudent[cooldownKey] && (now - QR_SCANNER_STATE.lastScanByStudent[cooldownKey]) < 2800) {
+            return false;
+        }
+        if (QR_SCANNER_STATE.attendanceInFlight) return false;
+        QR_SCANNER_STATE.lastScanByStudent[cooldownKey] = now;
+
+        const targetDate = (!isKiosk ? document.getElementById('jurnal-tanggal')?.value : '') || new Date().toISOString().slice(0, 10);
+
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+            QR_SCANNER_STATE.attendanceInFlight = true;
+            showQrBanner(false, 'Mencatat Kehadiran...', 'Memeriksa & menyimpan data absensi ke server...');
+            const periodOpt = typeof window.getViewingPeriodPayload === 'function' ? window.getViewingPeriodPayload() : null;
+
+            google.script.run
+                .withSuccessHandler(res => {
+                    QR_SCANNER_STATE.attendanceInFlight = false;
+                    if (!res || !res.success) {
+                        playQrBeepSound(true);
+                        showQrBanner(true, 'Absensi Ditolak', (res && res.message) || 'Data siswa pada QR tidak ditemukan.');
+                        return;
+                    }
+
+                    const stu = res.student || {};
+                    if (res.alreadyRecorded) {
+                        if (!isKiosk) {
+                            applyJurnalChipFromQrRecord(stu, res.status || 'H', res.timeRecorded);
+                        }
+                        const spokenWarn = `Maaf, ${formatNameForSpeech(stu.nama)} sudah melakukan absensi hari ini.`;
+                        playQrBeepSound(true);
+                        setTimeout(() => speakQrGreeting(spokenWarn), 160);
+                        showQrBanner(true, `${stu.nama} (${stu.kelas || '-'}) — Sudah Absen`, res.message || 'Tidak bisa absen dua kali di hari yang sama.');
+                        return;
+                    }
+
+                    if (!isKiosk) {
+                        applyJurnalChipFromQrRecord(stu, 'H', res.timeRecorded);
+                    }
+                    const greetingMsg = buildQrGreetingMessage(stu.nama, 'attendance');
+                    QR_SCANNER_STATE.scanHistory.unshift({
+                        nama: stu.nama,
+                        kelas: stu.kelas,
+                        nis: stu.nis,
+                        time: res.timeRecorded || new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                    });
+                    renderQrHistoryList();
+                    showQrBanner(false, `${stu.nama} (${stu.kelas || '-'}) — HADIR`, `🔊 "${greetingMsg}"`);
+                    playQrBeepSound(false);
+                    setTimeout(() => speakQrGreeting(greetingMsg), 160);
+                })
+                .withFailureHandler(err => {
+                    QR_SCANNER_STATE.attendanceInFlight = false;
+                    const msg = (err && err.message) || 'Gagal menghubungi server.';
+                    if (!isKiosk && /tidak dikenali/i.test(msg)) {
+                        // Fallback lokal UI Jurnal jika Code.gs belum di-deploy ulang
+                        const localStu = resolveStudentFromQr(decodedText);
+                        if (localStu) {
+                            const localTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                            applyJurnalChipFromQrRecord(localStu, 'H', localTime);
+                            const greetingMsg = buildQrGreetingMessage(localStu.nama, 'attendance');
+                            QR_SCANNER_STATE.scanHistory.unshift({ nama: localStu.nama, kelas: localStu.kelas, nis: localStu.nis, time: localTime });
+                            renderQrHistoryList();
+                            showQrBanner(false, `${localStu.nama} (${localStu.kelas}) — HADIR (Lokal)`, `🔊 "${greetingMsg}" • Deploy Code.gs agar tersimpan otomatis.`);
+                            playQrBeepSound(false);
+                            setTimeout(() => speakQrGreeting(greetingMsg), 160);
+                            return;
+                        }
+                    }
+                    playQrBeepSound(true);
+                    showQrBanner(true, 'Gagal Mencatat Absensi', /tidak dikenali/i.test(msg) ? 'Server Code.gs perlu di-deploy ulang (versi terbaru) agar Absensi QR aktif.' : msg);
+                })
+                .recordQrAttendance(decodedText, {
+                    fromKiosk: isKiosk,
+                    kioskPin: QR_SCANNER_STATE.kioskPin || '',
+                    tanggal: targetDate,
+                    period: isKiosk ? null : periodOpt
+                });
+            return true;
+        }
+
+        // Mode Dev Lokal tanpa GAS
+        const student = resolveStudentFromQr(decodedText);
+        if (!student) {
+            playQrBeepSound(true);
+            showQrBanner(true, 'Kartu Tidak Dikenali', `QR (${decodedText}) tidak ditemukan di Data Siswa periode ini.`);
+            return false;
+        }
+        const localKey = `local::${student.nis || student.nama}`;
+        if (QR_SCANNER_STATE.scanHistory.some(h => h._localKey === localKey)) {
+            playQrBeepSound(true);
+            showQrBanner(true, `${student.nama} (${student.kelas}) — Sudah Absen`, 'Siswa sudah tercatat hadir hari ini — tidak dapat absen dua kali.');
+            return false;
+        }
+        const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        applyJurnalChipFromQrRecord(student, 'H', timeStr.slice(0, 5));
+        const greetingMsg = buildQrGreetingMessage(student.nama, 'attendance');
+        QR_SCANNER_STATE.scanHistory.unshift({ _localKey: localKey, nama: student.nama, kelas: student.kelas, nis: student.nis, time: timeStr });
         renderQrHistoryList();
         showQrBanner(false, `${student.nama} (${student.kelas}) — HADIR`, `🔊 "${greetingMsg}"`);
         playQrBeepSound(false);
@@ -15490,22 +15754,25 @@
         }
     };
 
-    window.openQrScannerModal = function (mode) {
-        const m = mode === 'student-login' ? 'student-login' : 'attendance';
+    window.openQrScannerModal = function (mode, opts) {
+        const m = (mode === 'student-login' || mode === 'kiosk-attendance') ? mode : 'attendance';
+        const options = opts || {};
         if (m === 'student-login') {
             const statusRaw = String((window.appData.pengaturan && window.appData.pengaturan['Login Siswa Aktif']) || 'Nonaktif').trim().toLowerCase();
             const isEnabled = (statusRaw === 'aktif' || statusRaw === 'true' || statusRaw === 'ya' || statusRaw === '1');
             if (!isEnabled) {
-                Swal.fire('Akses Ditutup', 'Fitur Login Siswa saat ini dinonaktifkan oleh Admin.', 'warning');
+                Swal.fire('Akses Ditutup', 'Fitur Portal Nilai Siswa saat ini dinonaktifkan oleh Admin.', 'warning');
                 return;
             }
         }
 
         QR_SCANNER_STATE.mode = m;
+        QR_SCANNER_STATE.kioskPin = options.kioskPin || '';
         QR_SCANNER_STATE.loginInFlight = false;
+        QR_SCANNER_STATE.attendanceInFlight = false;
         QR_SCANNER_STATE.alphaInitializedForBatch = false;
         QR_SCANNER_STATE.lastScanByStudent = {};
-        if (m === 'attendance') {
+        if (m === 'attendance' || m === 'kiosk-attendance') {
             QR_SCANNER_STATE.scanHistory = [];
         }
 
@@ -15517,12 +15784,14 @@
         const histWrap = document.getElementById('qr-history-wrap');
 
         if (titleEl) {
-            titleEl.textContent = m === 'student-login' ? 'Scan QR Login Dashboard Siswa' : 'Scan QR Absensi Jurnal Mengajar';
+            titleEl.textContent = m === 'student-login'
+                ? 'Scan QR Login Portal Nilai Siswa'
+                : (m === 'kiosk-attendance' ? 'Pos Absensi QR Code Siswa' : 'Scan QR Absensi Portal Guru');
         }
         if (subEl) {
             subEl.textContent = m === 'student-login'
                 ? 'Arahkan QR Code pada Kartu Pelajar Anda untuk masuk ke Portal Nilai'
-                : 'Arahkan QR Kartu Pelajar ke kamera, foto, atau USB Scanner — sapaan suara aktif';
+                : 'Setiap siswa hanya dapat absen 1× per hari. Sapaan suara & pencatatan otomatis ke Data_Absensi aktif.';
         }
         if (absensiOpts) absensiOpts.style.display = m === 'attendance' ? 'flex' : 'none';
         if (lastRes) lastRes.style.display = 'none';

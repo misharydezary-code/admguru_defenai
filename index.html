@@ -103,12 +103,15 @@
                 <h2>Welcome Back!</h2>
                 <p class="login-subtitle" id="login-subtitle-text">Silakan masuk ke akun Anda</p>
 
-                <div id="login-mode-tabs" class="login-mode-tabs" style="display: none;">
+                <div id="login-mode-tabs" class="login-mode-tabs">
                     <button type="button" class="login-mode-btn active" id="login-tab-staff" onclick="setLoginMode('staff')">
                         👨‍🏫 Guru / Admin
                     </button>
-                    <button type="button" class="login-mode-btn" id="login-tab-student" onclick="setLoginMode('student')">
-                        🎓 Siswa / Santri
+                    <button type="button" class="login-mode-btn" id="login-tab-student" onclick="setLoginMode('student')" style="display: none;">
+                        🎓 Portal Nilai
+                    </button>
+                    <button type="button" class="login-mode-btn" id="login-tab-kiosk" onclick="setLoginMode('kiosk')">
+                        📷 Absensi QR
                     </button>
                 </div>
 
@@ -117,6 +120,27 @@
                         <div class="form-group">
                             <label id="login-username-label">Username</label>
                             <input type="text" id="login-username" required placeholder="Masukkan username (admin)">
+                        </div>
+                    </div>
+
+                    <div id="login-kiosk-fields" class="login-kiosk-fields" style="display: none;">
+                        <div class="kiosk-info-box">
+                            <div style="font-weight: 700; font-size: 13px; color: var(--text-main); margin-bottom: 4px;">
+                                📷 Jalur Pos Absensi QR Siswa
+                            </div>
+                            <div style="font-size: 11.5px; color: var(--text-muted); line-height: 1.45;">
+                                Scan kartu pelajar untuk mencatat kehadiran <b>Hadir (H)</b> hari ini langsung ke sistem. Maksimal <b>1× absen per hari</b>.
+                            </div>
+                        </div>
+                        <div class="form-group" id="login-kiosk-pin-group" style="display: none;">
+                            <label for="login-kiosk-pin">PIN Pos Absensi QR</label>
+                            <input type="password" id="login-kiosk-pin" placeholder="Masukkan PIN Pos Absensi dari Admin">
+                        </div>
+                        <button type="button" class="btn-qr-login" onclick="launchKioskQrAttendance()">
+                            <span>📷</span> Buka Scanner Absensi QR
+                        </button>
+                        <div style="font-size: 11px; color: var(--text-muted); text-align: center; line-height: 1.4;">
+                            💡 Siswa yang tidak absen otomatis tercatat <b>Alfa (A)</b>. Pengisian manual <b>Sakit / Izin / Alfa</b> dilakukan di Portal Guru.
                         </div>
                     </div>
 
@@ -147,7 +171,7 @@
                         </div>
                     </div>
 
-                    <div class="form-group">
+                    <div class="form-group" id="login-password-group">
                         <label id="login-password-label" for="login-password">Password</label>
                         <div class="login-pass-wrapper">
                             <input type="password" id="login-password" required placeholder="Masukkan password (admin123)">
@@ -984,10 +1008,16 @@
 
                     <div class="jurnal-card mt-24">
                         <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
-                            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                 <h3 style="margin: 0;">Presensi Siswa</h3>
                                 <button type="button" class="btn-qr-absensi" onclick="openQrScannerModal('attendance')">
                                     📷 Scan QR Absensi
+                                </button>
+                                <button type="button" class="btn-secondary" style="padding: 5px 10px; font-size: 11.5px; flex: 0 0 auto;" onclick="loadAbsensiHarianToJurnal(true)" title="Tarik data Scan QR hari ini &amp; tandai siswa belum absen sebagai Alfa (A)">
+                                    🔄 Muat Scan QR Hari Ini
+                                </button>
+                                <button type="button" class="btn-secondary" style="padding: 5px 10px; font-size: 11.5px; flex: 0 0 auto; border-color: rgba(16,185,129,0.45); color: #10b981;" onclick="saveManualPresensiOnly()" title="Simpan perubahan status Hadir/Sakit/Izin/Alfa ke Data_Absensi tanpa wajib isi form Jurnal">
+                                    💾 Simpan Presensi (H/S/I/A)
                                 </button>
                             </div>
                             <div class="legend">
@@ -2005,6 +2035,19 @@
                                         <option value="Ya">Ya, Siswa Dapat Memilih Periode Arsip</option>
                                         <option value="Tidak">Tidak, Hanya Periode Aktif Saat Ini</option>
                                     </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Jalur Pos Absensi QR di Halaman Awal</label>
+                                    <select id="setting-Absensi QR Kiosk Aktif">
+                                        <option value="Aktif">Aktif (Tampil Tab Absensi QR)</option>
+                                        <option value="Nonaktif">Nonaktif (Hanya dari Portal Guru)</option>
+                                    </select>
+                                    <small style="display:block; margin-top:4px; color:var(--text-light); font-size:11.5px;">Mengaktifkan tab Absensi QR di layar awal terpisah dari Portal Nilai Siswa.</small>
+                                </div>
+                                <div class="form-group">
+                                    <label>PIN Pos Absensi QR (Opsional)</label>
+                                    <input type="text" id="setting-PIN Pos Absensi QR" placeholder="Kosongkan jika bebas tanpa PIN (contoh: 1234)">
+                                    <small style="display:block; margin-top:4px; color:var(--text-light); font-size:11.5px;">Jika diisi, petugas/perangkat piket wajib memasukkan PIN ini saat membuka Pos Absensi QR di layar awal.</small>
                                 </div>
 
                                 <hr class="full-width"

@@ -3532,13 +3532,38 @@
     /* Login Mode Switcher (Guru/Admin vs Siswa) */
     .login-mode-tabs {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-        padding: 5px;
+        grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
+        gap: 6px;
+        padding: 4px;
         border-radius: 12px;
         background: var(--muted-bg);
         border: 1px solid var(--border-color);
-        margin-bottom: 18px;
+        margin-bottom: 16px;
+    }
+
+    .login-kiosk-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+
+    .kiosk-info-box {
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(14, 165, 233, 0.08);
+        border: 1px solid rgba(14, 165, 233, 0.28);
+    }
+
+    .qr-scan-badge {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 9.5px;
+        font-weight: 700;
+        background: rgba(16, 185, 129, 0.14);
+        color: #10b981;
+        margin-left: 4px;
     }
 
     .login-mode-btn {
